@@ -1,11 +1,6 @@
 [
   {
     "channel": "facebook",
-    "id": "4a19bca2057d8e7edf79f43fdb1934d6048c5dba26b89f4e3454fc38b4d3b66e",
-    "at": "2026-11-20T17:00:15.581Z"
-  },
-  {
-    "channel": "facebook",
     "id": "ad76276297bcda445d6828c3c70507f37450b426982cfce2ae10a9b4eb398d00",
     "at": "2026-11-21T17:00:11.823Z"
   },
@@ -73,5 +68,20 @@
     "channel": "facebook",
     "id": "d74eba9b6c6b3691a803280d7e17de9f3a993226628a5fbd1834af5b4b88248c",
     "at": "2026-11-27T00:00:21.735Z"
+  },
+  {
+    "channel": "tiktok",
+    "id": "b0096f2ea4eb85dd40b7d614f08c7de6467181acba2617d0cbc2e0d590153ed1",
+    "at": "2026-11-28T01:00:14.269Z"
+  },
+  {
+    "channel": "instagram",
+    "id": "ef8898ec53c92f960d6877cf63c1d5671375c2107cfeea371957d728886425f8",
+    "at": "2026-11-28T01:00:16.036Z"
+  },
+  {
+    "channel": "facebook",
+    "id": "54b744fc93018ec1c86095bef27b61cbe9d76d225907655d02d5b2193ee02c48",
+    "at": "2026-11-28T01:00:17.803Z"
   }
 ]
