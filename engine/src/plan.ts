@@ -9,6 +9,17 @@ import neverUse from "../never-use.json";
 export type Platform = "tiktok" | "instagram" | "facebook";
 export const PLATFORMS: Platform[] = ["tiktok", "instagram", "facebook"];
 
+/** Which service a piece shows, for her mix ruling (porch-and-party brain, 20 Nov 2026). */
+export type Shows = "porch" | "romantic" | "celebration" | "event" | "other";
+export const SHOWS: Shows[] = ["porch", "romantic", "celebration", "event", "other"];
+/** At least one of each of these in any window (20 Nov 2026: "not just porches"). */
+const MUST_SHOW: Shows[] = ["romantic", "celebration", "event"];
+/** Porch decor at most 2 of 7 pieces (20 Nov 2026). */
+const PORCH_IN_SEVEN = 2;
+const MIX_WINDOW = 7;
+/** A candle alight in the same sentence as the candle: "lit" as its own word, so "unlit" passes. */
+const OPEN_FLAME = /\blit\b[^.]*\b(candle|candles|taper|tapers)\b|\b(candle|candles|taper|tapers)\b[^.]*\blit\b/i;
+
 export interface PlanPic {
   /** "real:<file>" = our own job photo, may be touched up (called "our real setup"); "ai:<path>" = an existing AI scene; "gen:<file>" = a scene engine/imagine.mjs makes from plan.generate (AI scenes are what we can set up, never a job we did). */
   src: string;
@@ -20,6 +31,8 @@ export interface PlanPic {
 export interface PlanPiece {
   id: string;
   format: string;
+  /** What this piece shows. Required, and checked across the plan, when the plan sets `mix`. */
+  shows?: Shows;
   /** Local time in the plan's zone, "YYYY-MM-DD HH:mm". */
   at: string;
   platforms: Platform[];
@@ -41,6 +54,8 @@ export interface Plan {
   tz: string;
   /** Local hours a post may go out, [from, to) (Memphis evening for P&P). */
   window: [number, number];
+  /** Check her service mix across the plan (20 Nov 2026); every piece then needs a `shows` tag. */
+  mix?: boolean;
   /** Where the pictures live on the Mac: real (our job photos) and ai (AI-made scenes). Never committed. */
   sources?: Partial<Record<"real" | "ai" | "gen", string>>;
   /** Prompts for the gen: pictures, by file name (engine/imagine.mjs adds the fixed no-people rules); {prompt, ref} edits another gen picture (FLUX.2). */
@@ -155,6 +170,39 @@ export function validatePlan(plan: Plan, now: number): string[] {
       const seen = lastSeen.get(k);
       if (seen && t - seen.t < 7 * 86_400_000) out.push(`${p.id}: real setup "${k}" was in ${seen.id} less than a week before`);
       lastSeen.set(k, { id: p.id, t });
+    }
+  }
+  // Her service mix (porch-and-party brain, 20 Nov 2026: "doing a variety of our services ---not just
+  // porches but also proposals, romantic hotel setups, baby showers, other types of parties too").
+  // A plan that sets `mix` tags every piece with what it shows; then in any seven pieces in a row at
+  // most two are porch decor and at least one each is romantic, a celebration, and another party or
+  // event. The 20 Nov review found three December weeks short of one of the three, so it is a check
+  // here and not a habit; a window of consecutive pieces spreads the variety instead of clumping it.
+  if (plan.mix) {
+    for (const p of plan.pieces) if (!p.shows || !SHOWS.includes(p.shows)) out.push(`${p.id}: shows must be one of ${SHOWS.join(", ")}`);
+    const tags = sorted.map((p) => p.shows);
+    const size = Math.min(MIX_WINDOW, sorted.length);
+    for (let i = 0; size && i + size <= tags.length; i++) {
+      const win = tags.slice(i, i + size);
+      const n = (t: Shows) => win.filter((x) => x === t).length;
+      const where = `${sorted[i].id}..${sorted[i + size - 1].id}`;
+      if (n("porch") > PORCH_IN_SEVEN) out.push(`${where}: ${n("porch")} of these ${size} pieces are porch decor, at most ${PORCH_IN_SEVEN} (20 Nov 2026)`);
+      for (const t of MUST_SHOW) if (!n(t)) out.push(`${where}: no ${t} piece in these ${size} (20 Nov 2026)`);
+    }
+  }
+  // LED candles only in a room we set up (porch-and-party brain, 8 Nov 2026: "LED candles only
+  // (never open flame)"), and we say so in the captions. So a scene we ask the picture model to make
+  // for a romantic piece never has a candle alight: "LED pillar candles with steady warm flames" is
+  // how a lit-looking LED is written, and "unlit" tapers are fine. Only a scene we are about to make
+  // is checked; a lantern on a porch is settled and outdoors, so porch pieces are not in scope.
+  for (const p of plan.pieces) {
+    if (p.shows !== "romantic") continue;
+    for (const pic of p.pics) {
+      if (!pic.src.startsWith("gen:")) continue;
+      const file = pic.src.slice(4);
+      const entry = plan.generate?.[file];
+      const prompt = typeof entry === "string" ? entry : entry?.prompt;
+      if (prompt && OPEN_FLAME.test(prompt)) out.push(`${p.id}: ${file} asks for a candle alight in a room we set up; LED only (8 Nov 2026)`);
     }
   }
   return out;

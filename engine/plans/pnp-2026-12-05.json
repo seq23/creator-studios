@@ -1,0 +1,633 @@
+{
+  "_why": "Porch & Party, Sat 5 Dec to Thu 17 Dec 2026: the first half of the December calendar the Growth Director owns (her call 23 Nov 2026, owner open loop olp_m84qabp137xc5w7x: the calendar was empty from 30 Nov and the committed plan pnp-2026-11-21 runs out on 4 Dec). The season decides the order: Christmas porch setups close around 15 Dec, so 5-14 Dec sells the porch with the January takedown included (the top angle in her 21 Nov audience research), and from 15 Dec the money moves inside the house: grazing and holiday tables, hotel-room surprises, game rentals while family is in town, the office party, and New Year's Eve. Instagram is the only channel that has produced a request so far (2 of 2 in the 28 days read 28 Nov 2026), so every piece goes to Instagram, with TikTok and the Facebook Page alongside. Her 20 Nov ruling on the service mix is enforced in code here (mix: true, the shows tag): at most 2 porch pieces and at least one romantic, one celebration and one other party or event in any 7 consecutive pieces. real: = her own job photos, shown as our real setup; ai:/gen: = scenes of what we can set up, never a job we did. Pieces per channel per week stay under the studio's cap of 10: 3 in the week of 30 Nov (4 are already queued from the November plan), 9 in the week of 7 Dec, 6 in the week of 14 Dec (the 18-31 Dec plan adds 3).",
+  "studio": "sample1",
+  "brand": "pnp",
+  "tz": "America/Chicago",
+  "window": [
+    17,
+    21
+  ],
+  "mix": true,
+  "cta": "porchandparty901.com/request",
+  "sources": {
+    "real": "~/Work/porch-and-party/real-work-photos",
+    "ai": "~/GitHub/p-n-p/assets/img",
+    "gen": "~/Work/porch-and-party/engine-images"
+  },
+  "generate": {
+    "xmas-brick-porch-garland-v3.jpg": {
+      "prompt": "Edit this photograph. Take the hanging swag of greenery off the middle of the door; the black door and the transom window above it are clear. Add one fresh cedar garland with small warm-white lights tucked unevenly into it: it runs along the top of the white door frame and hangs straight down both sides of the frame, ending just above the door handle. Replace the right-hand tree with a shorter, rounder evergreen shrub in the same black pot. Replace the right-hand lantern with a smaller, shorter brass lantern with a lit candle. Keep everything else exactly the same. Add a slight natural film grain.",
+      "ref": "xmas-brick-porch-garland-v2.jpg"
+    },
+    "porch-steps-lights-close.jpg": {
+      "prompt": "A closer photograph of the porch steps of the house in the reference image, taken standing about five feet back from the bottom step and about two feet to the right of the door's centre line, camera at waist height angled slightly down, in the same blue hour just after sunset. Keep the porch, the steps, the door, the doormat, the strands of small warm-white lights along the step edges, the brass lanterns and the terracotta pot exactly as they look in the reference. The camera is closer, so the frame is narrower: the light strands run off both side edges; the terracotta pot with its small spruce tree stands right of the door; the one brass lantern on the porch floor beside the right post stands near the right edge with its white pillar candle lit; the two lanterns on the left of the porch and the lantern on the bottom step are outside the frame. The porch edge and steps, grey treads with plain white risers, fill the frame from about 40% down to about 85% down: the porch edge's light strand about 48% down, the upper step's about 60% down and the bottom step's about 76% down; the plain white riser under the upper step fills about 61-71% down; below the steps, the plain grey front walk runs to the bottom edge. Above them, the plain brown coir doormat on the porch floor and the lower part of the same stained-wood door. A few dry brown oak leaves on the steps. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+      "ref": "xmas-porch-haint-door.jpg"
+    },
+    "grazing-board-december.jpg": "A real photograph of a simple grazing board for a December party on a wooden dining table in a Memphis home, in warm evening lamp light. One long walnut board holds three cheeses cut in wedges (a white brie, an orange cheddar, a blue cheese), a short S-shaped line of overlapping salami slices, two small bunches of red grapes, a small white bowl of pecans, a short row of crackers, and three small sprigs of rosemary tucked at the board's edge. Beside the board, one small white bowl of apricot jam with a wooden spoon. Plenty of bare wood shows between the foods. Behind, out of focus, a dining room with a small lit Christmas tree. Camera at standing eye level from a three-quarter angle, the board running diagonally across the frame between about 30% and 60% down; the upper third is the soft background and the lower third is plain wooden tabletop. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "xmas-porch-haint-one-wreath.jpg": "A real photograph of the front door of a Memphis house on a December evening in the blue hour just after sunset, from the front walk at standing eye level. A deep covered front porch with painted white wood siding and a pale blue-green painted porch ceiling, the soft haint blue of old Southern porches, softly lit by the last blue evening light and a warm glow from the door's small window. A natural stained-wood front door with a small glass window and a simple brass handle on its right side. One full evergreen wreath with a deep red velvet bow on the door; the door frame, the siding and the three white-painted wooden steps are otherwise bare. A plain brown coir doormat. The painted grey porch floor either side of the door is empty boards, and the porch posts are plain white. A few dry brown oak leaves on the bottom step. The pale blue-green ceiling and plain siding above the door fill the top third of the frame as plain painted boards; the door spans about 33-75% down; the three steps fill the bottom quarter. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "xmas-porch-haint-door.jpg": {
+      "prompt": "Edit this photograph. Keep the house, ceiling, door, wreath, doormat, the shape of the steps and the camera exactly the same; the door, its handle and the wreath do not change. Add a fresh cedar garland up and over the door frame, each side hanging straight down beside the frame and ending just below the height of the door handle, with small warm-white lights tucked unevenly into it, some deep in the branches, some closer together; a strand of warm-white lights along the front edge of each step; two brass lanterns with lit white pillar candles on the top step, a tall one on the left and a shorter one on the right; a terracotta pot with a small spruce tree on each side of the door, the right one a little shorter and fuller. The new lights cast a little warm glow on the siding and steps. Add a slight natural film grain.",
+      "ref": "xmas-porch-haint-one-wreath.jpg"
+    },
+    "xmas-white-column-porch.jpg": "Photo-real vertical photograph, shot on a full-frame camera in early evening: a Southern porch with white columns in Memphis dressed for Christmas, fresh garland with warm white lights wrapped up the columns, wreaths with red ribbons on the tall windows, two white rocking chairs with red plaid blankets, lanterns glowing on the porch floor, magnolia leaves in the garland.",
+    "xmas-column-porch-dusk-v2.jpg": {
+      "prompt": "Edit this photograph. Replace the doormat with a plain brown coir doormat of the same size, with no pattern and no lettering. Keep everything else exactly the same. Add a slight natural film grain.",
+      "ref": "xmas-column-porch-dusk.jpg"
+    },
+    "office-lobby-garland.jpg": "A real photograph of the small front lobby of an ordinary Memphis office on a December evening, set for the holiday party just before anyone arrives. A plain wooden reception desk with a fresh green garland, small warm-white lights tucked unevenly into it, draped along its front edge; a small lit Christmas tree beside the desk; one upholstered armchair against the wall; a tall plain window on the side wall with the dark street outside; a grey tiled floor. The desktop is bare except for a brass table lamp, which gives warm light with the tree. Camera at standing eye level from the middle of the lobby, the desk across the middle of the frame; the top third is plain painted wall and ceiling; the lower third is plain floor. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "office-grazing-ready.jpg": "A real photograph of a long folding table in an ordinary Memphis office break room, set for a December holiday party just before anyone arrives, early evening. A plain white tablecloth; on it, laid straight down the length of the table on a runner of brown kraft paper, a grazing spread in loose groups: wedges of three cheeses, folded salami, red grapes, crackers and small sprigs of rosemary, with paper showing between the groups; a short stack of small white plates at the near end. Behind the table, a plain white wall, a window with the dusky city outside, and a small lit Christmas tree in the corner. Warm light from a floor lamp and the tree. Camera at standing eye level from one end of the table, the table running diagonally from the lower right toward the window, the food between about 30% and 60% down; the top third is wall and window; the bottom quarter is the plain white tablecloth edge and grey floor. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "office-games-breakroom-v2.jpg": {
+      "prompt": "Edit this photograph. Keep the blue four-in-a-row game exactly as it is, at the same size and in the same position: the same board, the same open holes, the same legs, and the red and yellow disc stacks beside its right leg. Replace everything around it with an ordinary Memphis office break room in the early evening, set for a December holiday party before anyone arrives. The grass becomes plain clean grey office carpet, filling the floor to the bottom of the frame. A few steps behind the game, one plain white back wall with no windows fills the background from the top of the frame down to the carpet; through every open hole in the board, the white wall shows. To the right of the game, against that wall, the near end of a long table with a plain white tablecloth, a brown kraft-paper runner and a short stack of small white plates. To the left of the game, against the same wall and partly showing beside the board, a small lit Christmas tree about four feet tall on a plain white tree skirt, and at the left edge of the frame a floor lamp with a plain white shade. Soft warm indoor light from the lamp and the tree falls on the game. Keep the camera the same. Add a slight natural film grain.",
+      "ref": "yard-connect-four-nov-v3.jpg"
+    },
+    "yard-cornhole-one.jpg": "A real photograph of one cornhole board set up on dormant straw-tan Bermuda grass in a Memphis backyard in late November at dusk. The board is lightly used natural pine with visible wood grain and a few scuffs and dirt marks on its edges, two feet wide and four feet long, with a four-inch wooden side frame. Its low front edge rests on the grass nearest the camera, and it slopes up away from the camera to its back end, which stands about one foot off the grass on two folding wooden legs. One round six-inch hole, centred side to side, about nine inches from the raised back end. Soft last daylight falls evenly on the board. Camera crouched about three feet above the grass, about seven feet in front of the board's low front edge, looking straight along it and tilted slightly down: the board sits centred, its low front edge about 58% down and its raised back end about 36% down, filling about two fifths of the frame width, the hole a wide dark oval near its far end. Behind it, open straw-tan lawn with scattered brown oak leaves runs back to a weathered wooden privacy fence across the frame about 10-25% down, with one strand of warm-white string lights along its top about 12% down, bare tree branches and a thin strip of deep blue dusk sky above it at the very top. Open straw-tan grass with scattered brown leaves fills the frame from 62% down to the bottom edge. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "yard-connect-four-nov-v3.jpg": {
+      "prompt": "Edit this photograph. On the blue game board only: paint over the row of small holes along the board's top edge, the first row of large round holes just below it, and the whole rightmost column of large round holes, with the same weathered, scuffed blue paint as the rest of the board, so those holes are gone and that part of the board is plain blue wood. The board keeps its size and position and now shows 7 columns and 6 rows of open round holes. Take every red and yellow disc off the board; all the remaining holes are empty and the yard shows through them. Keep the yard, fence, string lights, trees, the game's blue legs and bottom rail, the disc stacks on the grass and the camera exactly the same. Add a slight natural film grain.",
+      "ref": "yard-connect-four-nov.jpg"
+    },
+    "hot-cocoa-bar-kitchen.jpg": "A real photograph of a hot cocoa bar set up on a kitchen counter in an ordinary Memphis home on a December evening, ready and nobody there yet. A white quartz counter with a tall glass jar of mini marshmallows, a shorter jar of candy canes standing upright, a small white bowl of chocolate shavings, a stack of six plain white mugs two high and three across, a stainless insulated carafe to the left, and a short cedar sprig with three small warm-white lights beside it. A plain white subway-tile wall behind, and a window at the left edge with the dark street outside. Camera at standing eye level, square to the counter, the counter running across the middle third of the frame; the top third is plain tile and the underside of a cabinet, the lower third is the plain counter front and floor. 35mm lens, warm lamp light, natural colours, slight film grain, slightly imperfect white balance.",
+    "christmas-dining-table-set.jpg": "A real photograph of a dining table in an ordinary Memphis home, set for a Christmas dinner on a December evening before anyone sits down. A dark walnut table with a cream linen runner down the middle, six plain white plates each on a woven charger, folded cream napkins with a single cedar sprig laid on each, two brass candlesticks with unlit cream tapers, a low centrepiece of cedar and three small red berries, and water glasses set to the right of each plate. Six plain wooden chairs, the two nearest pulled slightly out. A plain painted wall behind with a doorway to a dark hall. Camera at standing eye level from the end of the table, looking down its length, the table filling the middle third; the top third is plain wall, the lower third is the near end of the table and the floor. 50mm lens, warm lamp light, natural colours, slight film grain, slightly imperfect white balance.",
+    "holiday-grazing-wreath-board.jpg": "A real photograph of a grazing board shaped like a wreath on a round wooden dining table in a Memphis home, in warm evening lamp light, ready and nobody there. A large round walnut board with a ring of overlapping salami slices, wedges of white brie and orange cheddar set into the ring at intervals, small bunches of red and green grapes filling the gaps, a short arc of rosemary sprigs, scattered pecans, and a small white bowl of fig jam in the middle of the ring. Two stacks of small white plates at the edge of the table and a short brass candlestick with an unlit cream taper. A plain painted wall behind. Camera high and looking down at about forty-five degrees, the board filling the middle of the frame; the top third is plain wall and the far table edge, the lower third is plain table. 50mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "xmas-porch-wreath-red-bow-evening.jpg": "A real photograph of the front door of a plain brick house in Memphis on a December evening, decorated and nobody there. A single dark-green wreath on the door with a wide red velvet bow at its top and two trailing tails hanging down; a fresh cedar garland along the top of the door frame only, with small warm-white lights tucked unevenly into it; a brass lantern with a lit white pillar candle on the top step to the left of the door; a plain brown coir doormat with no pattern; a terracotta pot with a small spruce tree to the right of the door. Three concrete steps with a strand of warm-white lights along the front edge of each. The porch light is on and casts a warm glow on the brick. Camera at standing eye level from the walk, square to the door, the door in the middle third; the top third is plain brick and porch ceiling, the lower third is the steps and the walk. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "holiday-hosting-living-room-ready.jpg": "A real photograph of the living room of an ordinary Memphis home on a December evening, ready for people to arrive and nobody there yet. A grey sofa with four cushions and a folded cream throw over one arm, two brass floor lamps lit on either side, a low wooden coffee table with a short cedar centrepiece and two stacks of small white plates, a side table with a brass tray holding six water glasses, and a lit Christmas tree with warm-white lights in the far corner. The overhead light is off; the lamps and the tree are the only light. A plain painted wall with a doorway through to a lit hall. Camera at seated eye level from the far side of the room, the sofa and coffee table across the middle third; the top third is plain wall, the lower third is a plain rug. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "romantic-hotel-room-petals-candles.jpg": "A real photograph of a hotel room in Memphis on a December evening, set up for a romantic surprise and nobody there. A king bed with crisp white bedding, a cream throw folded across the foot, and deep-red rose petals laid in a neat heart on the duvet; a trail of the same petals in a single line from the door across the carpet to the foot of the bed; nine LED pillar candles with steady warm flames, three on each nightstand and three on the dresser; a brass bucket on a stand with two upturned stemmed glasses beside it; sheer curtains drawn over a tall window with the dark city outside. The room lights are off; the candles and one small nightstand lamp are the only light. Camera at standing eye level from inside the door, the bed across the middle third; the top third is plain wall and the headboard, the lower third is plain carpet with the line of petals. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "anniversary-dinner-two-candles-table.jpg": "A real photograph of a small round table set for two in the dining corner of a Memphis home on a December evening, ready and nobody there. A round table with a cream linen cloth, two plain white plates with folded napkins and a single deep-red rose laid across each, two LED pillar candles with steady warm flames set a little apart, two water glasses, and a shallow bowl of deep-red rose petals between the candles. Two plain wooden chairs facing each other, both pushed in. A string of small warm-white lights along the wall behind, and a plain painted wall otherwise. The overhead light is off. Camera at standing eye level, square to the table, the table across the middle third; the top third is plain wall with the string of lights, the lower third is plain floor. 50mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "xmas-porch-two-trees-lanterns-dusk.jpg": "A real photograph of the front porch of a plain white clapboard house in Memphis at dusk in December, decorated and nobody there. A fresh cedar garland up and over the door frame, each side hanging straight down beside the frame and ending below the height of the door handle, with small warm-white lights tucked unevenly into it; a dark-green wreath on the door; a terracotta pot with a small spruce tree on each side of the door, the left one a little taller; three brass lanterns with lit white pillar candles on the top step, two together on the left and one on the right; a strand of warm-white lights along the front edge of each of the four steps; a plain brown coir doormat with no pattern. The sky is deep blue and the porch light is on. Camera at standing eye level from the walk, a little to the left of the door, the door in the middle third; the top third is plain siding and porch ceiling, the lower third is the steps and the walk. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "game-night-den-holiday.jpg": "A real photograph of the den of an ordinary Memphis home on a December evening, set up for a game night and nobody there yet. A low wooden table in the middle with a wooden ring-toss game set out on it and a small stack of four cork coasters; two bean-bag chairs on the rug facing the table; a wooden cornhole board leaning against the side wall; a side table with a brass bowl of popcorn and six paper cups; a lit Christmas tree with warm-white lights in the corner and a brass floor lamp lit beside the sofa. The overhead light is off. Camera at standing eye level from the doorway, the low table across the middle third; the top third is plain painted wall, the lower third is a plain rug. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "nye-party-gold-balloons-den.jpg": "A real photograph of the den of an ordinary Memphis home set up for a New Year's Eve party on a winter evening, ready and nobody there. A garland of black and gold balloons in mixed sizes arching across a plain painted wall, rising from the floor on the left to about head height on the right, with a dozen gold tassel streamers hanging unevenly below it; a low wooden console table beneath it holding a brass tray with eight upturned stemmed glasses and two short gold candlesticks with unlit cream tapers; a grey sofa to the side with two gold cushions; a brass floor lamp lit in the corner. The overhead light is off. Camera at standing eye level from across the room, square to the wall, the balloon arch across the middle third; the top third is plain painted wall above the arch, the lower third is the console table and plain floor. 35mm lens, natural colours, slight film grain, slightly imperfect white balance.",
+    "nye-grazing-sparkling-table.jpg": "A real photograph of a long table set for a New Year's Eve countdown in a Memphis home on a winter evening, ready and nobody there. A dark wooden table with a black linen runner down the middle, a long walnut grazing board holding wedges of white and orange cheese, overlapping salami slices, red grapes, pecans and a small white bowl of honey; a brass bucket on the table with two dark bottles standing in it; twelve upturned stemmed glasses in two rows of six; four short gold candlesticks with unlit cream tapers set along the runner; a small brass bowl of gold confetti. A plain painted wall behind with a string of small warm-white lights along it. Camera high and looking down at about forty degrees from one end of the table, the table filling the middle third; the top third is plain wall with the string of lights, the lower third is plain table. 50mm lens, warm lamp light, natural colours, slight film grain, slightly imperfect white balance."
+  },
+  "pieces": [
+    {
+      "id": "pnp-1205-porch-last-call",
+      "format": "quick-tip",
+      "shows": "porch",
+      "at": "2026-12-05 18:30",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "golden-hour",
+      "pics": [
+        {
+          "src": "gen:xmas-brick-porch-garland-v3.jpg"
+        },
+        {
+          "src": "gen:porch-steps-lights-close.jpg"
+        }
+      ],
+      "hook": "Two dates decide your Christmas porch.",
+      "lines": [
+        "We set up through the middle of December.",
+        "We come back for it in January.",
+        "Send your date while it is open."
+      ],
+      "captions": {
+        "tiktok": "Christmas porch dates are going for the last two weeks. You give us the date and the place, we bring everything and set it up, and we come back for it in January. porchandparty901.com/request #memphis #christmasporch",
+        "instagram": "Two dates decide a Christmas porch: the one we set it up on, and the one we take it down on. Both are handled. Tell us yours at porchandparty901.com/request #memphis #christmasporch",
+        "facebook": "If a Christmas porch is on your list this year, this is the stretch where the dates go. You give us the date and the place, we bring everything and set it up, and the January takedown is included, so you are not out there on a cold Saturday pulling garland off the rail. Tell us your date: porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1206-birthday-door-open",
+      "format": "pov",
+      "shows": "celebration",
+      "at": "2026-12-06 17:30",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "slow-glow",
+      "pics": [
+        {
+          "src": "real:birthday-32-bedroom.jpeg",
+          "fy": 0.45
+        }
+      ],
+      "hook": "POV: she opens the bedroom door on her birthday.",
+      "lines": [
+        "One of our real setups. You gave us the date."
+      ],
+      "captions": {
+        "tiktok": "A 32nd birthday, done while she was out of the house. Tell us the date and the place: porchandparty901.com/request #memphis #birthdaysurprise",
+        "instagram": "She came home and opened the door. One of our real setups here in Memphis. Give us the date and the place and we handle the rest. porchandparty901.com/request #memphis #birthdaysurprise",
+        "facebook": "One of our real setups: a 32nd birthday, done in a bedroom while she was out of the house. Somebody sent us a date and a place, and that was the whole of their part. If you have a birthday coming up this month, tell us about it: porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1206-host-without-cooking",
+      "format": "carousel",
+      "shows": "event",
+      "at": "2026-12-06 19:45",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "easy-stroll",
+      "pics": [
+        {
+          "src": "gen:grazing-board-december.jpg",
+          "label": "A board for the table"
+        },
+        {
+          "src": "ai:grazing/ai-grazing-table.webp",
+          "label": "A long spread for a crowd"
+        },
+        {
+          "src": "ai:grazing/ai-grazing-candlelit-event.webp",
+          "label": "Quieter, by candlelight"
+        }
+      ],
+      "hook": "Host without cooking.",
+      "endLine": "Tell us your date.",
+      "captions": {
+        "tiktok": "December hosting without turning the oven on. Boards and tables we can set up for your party. porchandparty901.com/request #memphis #grazingtable",
+        "instagram": "Hosting this month and not cooking? This is what a board or a full table can look like for your party. porchandparty901.com/request #memphis #grazingtable",
+        "facebook": "If you are hosting this month and the cooking is the part you dread, this is what we can set up for you: a board for the table, a long spread for a crowd, or something quieter by candlelight. You pick the date and the place. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1207-petal-details",
+      "format": "detail-zoom",
+      "shows": "romantic",
+      "at": "2026-12-07 18:30",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "slow-glow",
+      "pics": [
+        {
+          "src": "real:rose-petal-candle-hallway.jpeg"
+        }
+      ],
+      "hook": "The details make it.",
+      "spots": [
+        {
+          "fx": 0.5,
+          "fy": 0.72,
+          "label": "Petals in a line, not scattered"
+        },
+        {
+          "fx": 0.68,
+          "fy": 0.52,
+          "label": "LED candles, nothing burning"
+        },
+        {
+          "fx": 0.42,
+          "fy": 0.3,
+          "label": "Overhead light off"
+        }
+      ],
+      "captions": {
+        "tiktok": "A rose-petal hallway, one of our real setups. The candles are LED, so nothing is left burning. porchandparty901.com/request #memphis #romanticsetup",
+        "instagram": "The details are the whole thing: petals set in a line, LED candles instead of flame, the overhead light off. One of our real setups. porchandparty901.com/request #memphis #romanticsetup",
+        "facebook": "People ask what makes a romantic setup feel right, and it is almost always the small decisions. Petals laid in a line rather than scattered. LED candles, so nothing is left burning when you walk out of the room. The overhead light off and a lamp on instead. This is one of our real setups here in Memphis. Tell us your date: porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1208-one-wreath-porch",
+      "format": "do-dont",
+      "shows": "porch",
+      "at": "2026-12-08 18:30",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "easy-stroll",
+      "pics": [
+        {
+          "src": "gen:xmas-porch-haint-one-wreath.jpg",
+          "label": "One wreath, done in a hurry"
+        },
+        {
+          "src": "gen:xmas-porch-haint-door.jpg",
+          "label": "The whole door frame"
+        }
+      ],
+      "hook": "Porch mistake: one wreath and nothing else.",
+      "lines": [
+        "A wreath on its own leaves the frame bare.",
+        "Garland, step lights and a lantern fill it in."
+      ],
+      "captions": {
+        "tiktok": "One wreath on a bare door frame is the most common porch mistake. Here is what filling it in looks like. porchandparty901.com/request #memphis #porchdecor",
+        "instagram": "A wreath on its own leaves the whole door frame empty. Garland over the frame, warm lights along the steps and a lantern on the top step is what changes it. This is what we can set up for you. porchandparty901.com/request #memphis #christmasporch",
+        "facebook": "The most common Christmas porch mistake we see around Memphis is one wreath on an otherwise bare door. The wreath is fine; it just has nothing to sit against. Garland up and over the frame, warm lights along the front edge of the steps, a lantern on the top step and a small tree on each side, and the whole front of the house reads as decorated. This is what we can set up for you, and we come back for it in January. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1209-three-december-tables",
+      "format": "three-ideas",
+      "shows": "event",
+      "at": "2026-12-09 18:00",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "bright-morning",
+      "pics": [
+        {
+          "src": "gen:hot-cocoa-bar-kitchen.jpg",
+          "label": "1 Cocoa bar"
+        },
+        {
+          "src": "gen:christmas-dining-table-set.jpg",
+          "label": "2 The dinner table"
+        },
+        {
+          "src": "gen:holiday-grazing-wreath-board.jpg",
+          "label": "3 A wreath board"
+        }
+      ],
+      "hook": "3 December tables we can set up.",
+      "captions": {
+        "tiktok": "Three ways to set a table this month: a cocoa bar for the kids, the dinner table done properly, or a board shaped like a wreath. porchandparty901.com/request #memphis #holidayparty",
+        "instagram": "Three December tables we can set up for you: a cocoa bar, the dinner table, and a grazing board shaped like a wreath. Save this one for your date. porchandparty901.com/request #memphis #holidayparty",
+        "facebook": "Three December tables we can set up for you. A cocoa bar, which keeps the children busy and out of the kitchen. The dinner table, done properly, so you are not setting it while people are arriving. And a grazing board shaped like a wreath, for the evening when nobody wants a sit-down meal. You give us the date and the place. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1210-how-it-works-hotel",
+      "format": "how-it-works",
+      "shows": "celebration",
+      "at": "2026-12-10 18:30",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "sunday-best",
+      "pics": [
+        {
+          "src": "real:hotel-birthday-feliz-cumpleanos-1.png"
+        },
+        {
+          "src": "real:hotel-birthday-feliz-cumpleanos-2.png"
+        },
+        {
+          "src": "real:hotel-birthday-feliz-cumpleanos-3.png"
+        }
+      ],
+      "hook": "Surprising someone in a hotel room? You carry nothing.",
+      "lines": [
+        "1 Send us the date and the place.",
+        "2 We bring everything and set it up.",
+        "3 You walk in to it."
+      ],
+      "captions": {
+        "tiktok": "A hotel room birthday, one of our real setups. Send the date and the place, we bring the rest. porchandparty901.com/request #memphis #hotelsurprise",
+        "instagram": "Three steps: send us the date and the place, we bring everything and set it up, and you walk in to it. One of our real setups. porchandparty901.com/request #memphis #hotelsurprise",
+        "facebook": "Surprising someone in a hotel room sounds like a lot of carrying, and it is, unless somebody else does it. You send us the date and the place, we bring everything and set it up, and you walk in to it. This is one of our real setups. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1210-porch-styles",
+      "format": "carousel",
+      "shows": "porch",
+      "at": "2026-12-10 19:45",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "golden-hour",
+      "pics": [
+        {
+          "src": "gen:xmas-white-column-porch.jpg",
+          "label": "Columns and garland"
+        },
+        {
+          "src": "gen:xmas-column-porch-dusk-v2.jpg",
+          "label": "Dusk, lights on"
+        },
+        {
+          "src": "gen:xmas-porch-wreath-red-bow-evening.jpg",
+          "label": "A plain door and a bow"
+        }
+      ],
+      "hook": "Three Christmas porches, three houses.",
+      "endLine": "Dates run to the middle of December.",
+      "captions": {
+        "tiktok": "Three Christmas porches for three different front doors. This is what we can set up for yours. porchandparty901.com/request #memphis #christmasporch",
+        "instagram": "A columned porch, a brick one at dusk, and a plain door that only needed a bow. Three ideas for the front of your house. Dates run to the middle of the month. porchandparty901.com/request #memphis #christmasporch",
+        "facebook": "Three Christmas porches for three different houses, because what works on a columned porch does not work on a small brick stoop. These are ideas of what we can set up for you, and the January takedown is included either way. Dates for this season run to the middle of December. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1211-shower-one-or-two",
+      "format": "which-one",
+      "shows": "celebration",
+      "at": "2026-12-11 18:30",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "pop-up",
+      "pics": [
+        {
+          "src": "real:baby-shower-balloon-column.jpg",
+          "label": "1 Balloon column"
+        },
+        {
+          "src": "real:baby-shower-teddy-centerpiece.jpg",
+          "label": "2 Teddy centrepiece"
+        }
+      ],
+      "hook": "Which one are you, 1 or 2?",
+      "lines": [
+        "Tell us in the comments."
+      ],
+      "captions": {
+        "tiktok": "Baby shower: balloon column or teddy centrepiece? Both are our real setups. porchandparty901.com/request #memphis #babyshower",
+        "instagram": "1 or 2 for a baby shower? Both of these are our real setups here in Memphis. Tell us which one in the comments, and tell us your date here: porchandparty901.com/request #memphis #babyshower",
+        "facebook": "Baby shower, 1 or 2? A balloon column by the gift table, or a teddy centrepiece on it. Both of these are our real setups. Tell us which one you would pick, and if you have a shower coming up: porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1212-before-they-arrive",
+      "format": "checklist",
+      "shows": "event",
+      "at": "2026-12-12 17:30",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "easy-stroll",
+      "pics": [
+        {
+          "src": "gen:holiday-hosting-living-room-ready.jpg"
+        }
+      ],
+      "hook": "Hosting this month? Do these before anyone arrives.",
+      "lines": [
+        "Decide where the coats go.",
+        "Put the food where the kitchen is not.",
+        "Big lights off, lamps on.",
+        "Music on before the first knock."
+      ],
+      "captions": {
+        "tiktok": "Four things to do before anyone knocks. Save it for your next one. porchandparty901.com/request #memphis #hostingtips",
+        "instagram": "Four things worth doing before the first knock: coats, where the food goes, lamps instead of the big light, and music on early. If you would rather not do the setting up at all, that part we can take. porchandparty901.com/request #memphis #hostingtips",
+        "facebook": "Four things worth doing before anyone knocks. Decide where the coats go, or they end up on your bed. Put the food somewhere that is not the kitchen, so people are not standing where you need to be. Turn the overhead lights off and the lamps on. And have the music going before the first knock, because a quiet room makes the first guests feel early. If you would rather not do the setting up at all, that is the part we can take: porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1212-romantic-december",
+      "format": "carousel",
+      "shows": "romantic",
+      "at": "2026-12-12 19:45",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "slow-glow",
+      "pics": [
+        {
+          "src": "real:anniversary-fireplace.jpeg",
+          "label": "Our real setup",
+          "fy": 0.45
+        },
+        {
+          "src": "gen:romantic-hotel-room-petals-candles.jpg",
+          "label": "Idea: a hotel room"
+        },
+        {
+          "src": "gen:anniversary-dinner-two-candles-table.jpg",
+          "label": "Idea: a table for two"
+        }
+      ],
+      "hook": "A quiet night in December.",
+      "endLine": "Give us the date and the place.",
+      "captions": {
+        "tiktok": "December is quietly full of anniversaries. The first photo is one of ours; the other two are ideas. porchandparty901.com/request #memphis #romanticsetup",
+        "instagram": "The first photo is a setup of ours, in front of a fireplace. The other two are ideas of what else a quiet December night can look like: a hotel room with petals and LED candles, or a table set for two at home. porchandparty901.com/request #memphis #romanticsetup",
+        "facebook": "December is quietly one of the busiest months of the year for anniversaries and proposals around here. The first photo is a setup of ours, in front of a fireplace. The other two are ideas: a hotel room with rose petals and LED candles, or a table set for two at home. Any of them starts with a date and a place. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1213-rate-this-porch",
+      "format": "rate-it",
+      "shows": "porch",
+      "at": "2026-12-13 18:00",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "big-reveal",
+      "pics": [
+        {
+          "src": "gen:xmas-porch-two-trees-lanterns-dusk.jpg"
+        }
+      ],
+      "hook": "Rate this Christmas porch, 1 to 10.",
+      "lines": [
+        "Be honest."
+      ],
+      "captions": {
+        "tiktok": "Rate it 1 to 10. There is still a window to get a date for your own. porchandparty901.com/request #memphis #christmasporch",
+        "instagram": "Rate this one 1 to 10, honestly. This is what we can set up for your own front door, and dates for this season run to the middle of this week. porchandparty901.com/request #memphis #christmasporch",
+        "facebook": "Rate this Christmas porch 1 to 10, and be honest about it. This is what we can set up for your own front door. Dates for this season run to the middle of this week, and the January takedown is included. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1214-office-party-week",
+      "format": "office-party",
+      "shows": "event",
+      "at": "2026-12-14 18:30",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "ready-set",
+      "pics": [
+        {
+          "src": "gen:office-lobby-garland.jpg"
+        },
+        {
+          "src": "gen:office-grazing-ready.jpg"
+        },
+        {
+          "src": "gen:office-games-breakroom-v2.jpg"
+        }
+      ],
+      "hook": "Running the office party and nobody volunteered?",
+      "lines": [
+        "The lobby, done before anyone gets in.",
+        "Food out, so nobody has to plate it.",
+        "Something for the people who hate mingling."
+      ],
+      "captions": {
+        "tiktok": "Office party this week and nobody volunteered? This is what we can set up before anyone gets in. porchandparty901.com/request #memphis #officeparty",
+        "instagram": "If the office party landed on your desk: the lobby done before anyone arrives, food set out so nobody has to plate it, and something for the people who would rather not stand around mingling. porchandparty901.com/request #memphis #officeparty",
+        "facebook": "If the office holiday party landed on your desk and nobody volunteered to decorate, this is what we can set up for you. The lobby, done before anyone gets in. Food set out, so nobody has to plate it. And something in the breakroom for the people who would rather not stand around making conversation. You give us the date and the address. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1215-hotel-balloons-pov",
+      "format": "pov",
+      "shows": "celebration",
+      "at": "2026-12-15 18:30",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "golden-hour",
+      "pics": [
+        {
+          "src": "real:hotel-birthday-28-balloons-1.png"
+        },
+        {
+          "src": "real:hotel-birthday-28-balloons-2.png"
+        }
+      ],
+      "hook": "POV: it is your 28th and the room is already done.",
+      "lines": [
+        "One of our real setups, Memphis."
+      ],
+      "captions": {
+        "tiktok": "A 28th birthday in a hotel room, done before she got there. One of our real setups. porchandparty901.com/request #memphis #birthdaysurprise",
+        "instagram": "She walked in and the room was already done. One of our real setups. Give us the date and the place: porchandparty901.com/request #memphis #birthdaysurprise",
+        "facebook": "A 28th birthday in a hotel room, set up before she ever walked in. One of our real setups. Somebody gave us a date and a place, and that was the whole of their part. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1215-games-for-the-house",
+      "format": "carousel",
+      "shows": "event",
+      "at": "2026-12-15 19:45",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "pop-up",
+      "pics": [
+        {
+          "src": "gen:yard-cornhole-one.jpg",
+          "label": "Cornhole"
+        },
+        {
+          "src": "gen:yard-connect-four-nov-v3.jpg",
+          "label": "Giant four-in-a-row"
+        },
+        {
+          "src": "gen:game-night-den-holiday.jpg",
+          "label": "Inside, for the cold nights"
+        }
+      ],
+      "hook": "Everybody is in town. Now what?",
+      "endLine": "Dropped off and picked up.",
+      "captions": {
+        "tiktok": "Everybody is in town and the house is loud. Cornhole, a giant four-in-a-row, or something set up inside. porchandparty901.com/request #memphis #gamerentals",
+        "instagram": "When everybody is in town and nobody knows what to do with themselves: cornhole, a giant four-in-a-row, or a game setup inside for the cold nights. We drop it off and we come back for it. porchandparty901.com/request #memphis #gamerentals",
+        "facebook": "Everybody is in town, the house is loud, and there are four hours between lunch and whenever people decide to leave. Cornhole or a giant four-in-a-row in the yard if it is mild, or something set up inside for the cold nights. We drop it off and we come back for it. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1216-dessert-or-gifts",
+      "format": "this-or-that",
+      "shows": "celebration",
+      "at": "2026-12-16 18:30",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "sunday-best",
+      "pics": [
+        {
+          "src": "real:baby-shower-dessert-display.jpg",
+          "label": "Dessert table"
+        },
+        {
+          "src": "real:baby-shower-gift-table.jpg",
+          "label": "Gift table"
+        }
+      ],
+      "hook": "Dessert table or gift table?",
+      "lines": [
+        "Which one is you?"
+      ],
+      "captions": {
+        "tiktok": "Shower setup: dessert table or gift table? Both are our real setups. porchandparty901.com/request #memphis #babyshower",
+        "instagram": "Dessert table or gift table? Both of these are our real setups, from the same shower. Which one is you? porchandparty901.com/request #memphis #babyshower",
+        "facebook": "Dessert table or gift table? Both of these are our real setups, from the same baby shower. People usually have a strong opinion about which one matters more. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1217-led-candles-tip",
+      "format": "quick-tip",
+      "shows": "romantic",
+      "at": "2026-12-17 18:00",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "slow-glow",
+      "pics": [
+        {
+          "src": "real:rose-petal-candle-hallway.jpeg",
+          "fy": 0.55
+        }
+      ],
+      "hook": "Doing a surprise at home? Skip the real candles.",
+      "lines": [
+        "LED candles mean nothing is left burning.",
+        "Petals in a line read better than scattered.",
+        "Overhead light off, one lamp on."
+      ],
+      "captions": {
+        "tiktok": "Setting up a surprise at home: LED candles, petals in a line, lights low. One of our real setups. porchandparty901.com/request #memphis #romanticsetup",
+        "instagram": "Three things we do on every romantic setup: LED candles instead of flame, petals laid in a line, and the overhead light off. This is one of our real setups. porchandparty901.com/request #memphis #romanticsetup",
+        "facebook": "Three things we do on every romantic setup, whether it is a hallway at home or a hotel room. LED candles instead of real ones, so nothing is left burning when you walk out. Petals laid in a line rather than scattered, because a line reads as deliberate. And the overhead light off, one lamp on. This is one of our real setups. porchandparty901.com/request"
+      }
+    },
+    {
+      "id": "pnp-1217-new-years-eve",
+      "format": "carousel",
+      "shows": "event",
+      "at": "2026-12-17 19:45",
+      "platforms": [
+        "tiktok",
+        "instagram",
+        "facebook"
+      ],
+      "music": "ready-set",
+      "pics": [
+        {
+          "src": "gen:nye-party-gold-balloons-den.jpg",
+          "label": "Black and gold, at home"
+        },
+        {
+          "src": "gen:nye-grazing-sparkling-table.jpg",
+          "label": "A table for the countdown"
+        },
+        {
+          "src": "gen:grazing-board-december.jpg",
+          "label": "One board, smaller night"
+        }
+      ],
+      "hook": "New Year's Eve is a date, not a surprise.",
+      "endLine": "Tell us yours.",
+      "captions": {
+        "tiktok": "New Year's Eve at your place. This is what we can set it up to look like. porchandparty901.com/request #memphis #newyearseve",
+        "instagram": "New Year's Eve is the one date everybody knows in advance and nobody plans for. Black and gold at home, a table for the countdown, or one board for a smaller night. porchandparty901.com/request #memphis #newyearseve",
+        "facebook": "New Year's Eve is the one date everybody knows a year in advance and nobody plans for until the week of. These are ideas of what we can set up at your place: black and gold for a full house, a table for the countdown, or a single board for a smaller night in. You give us the date and the place. porchandparty901.com/request"
+      }
+    }
+  ]
+}
