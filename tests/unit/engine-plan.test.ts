@@ -1,19 +1,41 @@
-// The content engine's plan check (engine/src/plan.ts): the committed plan passes, and each hard
+// The content engine's plan check (engine/src/plan.ts): every committed plan passes, and each hard
 // rule refuses the piece that breaks it: no prices, real-only formats never take an AI scene, reels
 // never silent, the request link in every caption, no bare "Made with AI" caption line on engine
 // pieces (risk R-END-03 filler exception; the photo note's sentence is allowed, 24 Nov 2026), "our
-// real setup" never over an AI scene, the posting window, no picture in two neighbouring pieces.
-import { readFileSync } from "node:fs";
+// real setup" never over an AI scene, the posting window, no picture in two neighbouring pieces, and
+// her service mix on a plan that asks for it (20 Nov 2026).
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { NEVER_USE, aiScene, localToUtc, validatePlan, type Plan, type PlanPiece } from "../../engine/src/plan";
+import { NEVER_USE, SHOWS, aiScene, localToUtc, validatePlan, type Plan, type PlanPiece, type Shows } from "../../engine/src/plan";
 import { FORMATS } from "../../engine/src/library";
 import { PHOTO_NOTE } from "../../engine/src/brand";
 // @ts-expect-error plain .mjs script with no types
 import { ACCOUNT_CEILING, ENGINE_NEURON_CAP, MODELS, accountsFrom, fits, usedToday } from "../../engine/imagine.mjs";
 
-const committed = JSON.parse(readFileSync(path.resolve(__dirname, "..", "..", "engine", "plans", "pnp-2026-11-21.json"), "utf8")) as Plan;
+const PLANS = path.resolve(__dirname, "..", "..", "engine", "plans");
+const planFile = (f: string) => JSON.parse(readFileSync(path.join(PLANS, f), "utf8")) as Plan;
+/** Every plan in the folder, so a new one cannot be committed without these checks running on it. */
+const COMMITTED = readdirSync(PLANS)
+  .filter((f) => f.endsWith(".json"))
+  .sort();
+const committed = planFile("pnp-2026-11-21.json");
+const december = planFile("pnp-2026-12-05.json");
 const BEFORE = Date.parse("2026-11-20T12:00:00.000Z");
+const byTime = (p: Plan) => [...p.pieces].sort((a, b) => a.at.localeCompare(b.at));
+/** An hour before a plan's first piece: each plan is checked as it was written, not as it ages. */
+const before = (p: Plan) => Date.parse(localToUtc(byTime(p)[0].at, p.tz)) - 3_600_000;
+/** The Monday of a local date, as the studio's weekly cap counts weeks (worker/domain/slotting.ts). */
+const mondayOf = (at: string): string => {
+  const d = new Date(`${at.slice(0, 10)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+};
+const generatedButUnused = (p: Plan): string[] => {
+  const used = new Set(p.pieces.flatMap((x) => x.pics.map((y) => y.src)).filter((s) => s.startsWith("gen:")).map((s) => s.slice(4)));
+  const refs = new Set(Object.values(p.generate ?? {}).flatMap((e) => (typeof e === "object" && e.ref ? [e.ref] : [])));
+  return Object.keys(p.generate ?? {}).filter((f) => !used.has(f) && !refs.has(f));
+};
 
 const base = (over: Partial<PlanPiece> = {}): PlanPiece => ({
   id: "test-piece",
@@ -32,22 +54,63 @@ const plan = (pieces: PlanPiece[]): Plan => ({ studio: "sample1", brand: "pnp", 
 // Three pieces failed their second review on 20 Nov 2026 and were dropped from the plan, not forced
 // (engine/README.md): the countdown and wait-for-it reels (22 Nov, 2 Dec) and the 1 Dec baby-shower set.
 const DROPPED_FORMATS = new Set(["countdown", "wait-for-it"]);
-describe("the committed plan", () => {
-  it("passes every check, uses every format but the two dropped ones, and starts Sat 21 Nov in the Memphis evening", () => {
-    expect(validatePlan(committed, BEFORE)).toEqual([]);
+describe("every committed plan", () => {
+  it("is one of the plans these checks know about", () => {
+    expect(COMMITTED).toEqual(["pnp-2026-11-21.json", "pnp-2026-12-05.json"]);
+  });
+  it.each(COMMITTED)("%s passes every hard rule", (f) => {
+    const p = planFile(f);
+    expect(validatePlan(p, before(p))).toEqual([]);
+  });
+  it.each(COMMITTED)("%s makes no picture it never uses", (f) => {
+    expect(generatedButUnused(planFile(f))).toEqual([]);
+  });
+  it("keeps every channel under the studio's cap of 10 posts a week, all plans counted together", () => {
+    const load = new Map<string, number>();
+    for (const f of COMMITTED) {
+      for (const piece of planFile(f).pieces) {
+        for (const pl of piece.platforms) {
+          const k = `${pl} week of ${mondayOf(piece.at)}`;
+          load.set(k, (load.get(k) ?? 0) + 1);
+        }
+      }
+    }
+    expect([...load].filter(([, n]) => n > 10)).toEqual([]);
+  });
+});
+
+describe("the November plan", () => {
+  it("uses every format but the two dropped ones, and starts Sat 21 Nov in the Memphis evening", () => {
     expect(new Set(committed.pieces.map((p) => p.format))).toEqual(new Set(FORMATS.map((f) => f.id).filter((f) => !DROPPED_FORMATS.has(f))));
-    const first = [...committed.pieces].sort((a, b) => a.at.localeCompare(b.at))[0];
-    expect(localToUtc(first.at, committed.tz)).toBe("2026-11-22T00:30:00.000Z");
+    expect(localToUtc(byTime(committed)[0].at, committed.tz)).toBe("2026-11-22T00:30:00.000Z");
   });
   it("covers two weeks with one reel a day, except the two days whose reel was dropped", () => {
     const reelDays = [...new Set(committed.pieces.filter((p) => p.format !== "carousel").map((p) => p.at.slice(0, 10)))].sort();
     const want = Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2026, 10, 21 + i)).toISOString().slice(0, 10)).filter((d) => d !== "2026-11-22" && d !== "2026-12-02");
     expect(reelDays).toEqual(want);
   });
-  it("every picture to be made is used by a piece or is another picture's reference", () => {
-    const used = new Set(committed.pieces.flatMap((p) => p.pics.map((x) => x.src)).filter((s) => s.startsWith("gen:")).map((s) => s.slice(4)));
-    const refs = new Set(Object.values(committed.generate ?? {}).flatMap((e) => (typeof e === "object" && e.ref ? [e.ref] : [])));
-    expect(Object.keys(committed.generate ?? {}).filter((f) => !used.has(f) && !refs.has(f))).toEqual([]);
+});
+
+// The December calendar was empty from 30 Nov and the November plan stops on 4 Dec (her call
+// 23 Nov 2026, owner open loop olp_m84qabp137xc5w7x). This plan is the first half, 5-17 Dec.
+describe("the December plan", () => {
+  it("starts the day the November plan runs out and gives every day to 17 Dec a reel", () => {
+    expect(byTime(committed).at(-1)?.at.slice(0, 10)).toBe("2026-12-04");
+    const reelDays = [...new Set(december.pieces.filter((p) => p.format !== "carousel").map((p) => p.at.slice(0, 10)))].sort();
+    const want = Array.from({ length: 13 }, (_, i) => new Date(Date.UTC(2026, 11, 5 + i)).toISOString().slice(0, 10));
+    expect(reelDays).toEqual(want);
+  });
+  it("asks for the service-mix check and tags every piece (20 Nov 2026)", () => {
+    expect(december.mix).toBe(true);
+    expect(december.pieces.filter((p) => !p.shows || !SHOWS.includes(p.shows))).toEqual([]);
+  });
+  it("sells the Christmas porch only while the season is open (setups close mid-December)", () => {
+    const porch = december.pieces.filter((p) => p.shows === "porch").map((p) => p.at.slice(0, 10)).sort();
+    expect(porch.length).toBeGreaterThan(0);
+    expect(porch.filter((d) => d > "2026-12-15")).toEqual([]);
+  });
+  it("goes to Instagram every time: the only channel that has produced a request", () => {
+    expect(december.pieces.filter((p) => !p.platforms.includes("instagram"))).toEqual([]);
   });
 });
 
@@ -120,6 +183,69 @@ describe("hard rules", () => {
   it("marks a piece with any AI picture as an AI scene (TikTok's switch), a real-only piece not", () => {
     expect(aiScene(base())).toBe(true);
     expect(aiScene(base({ pics: [{ src: "real:a.jpg" }] }))).toBe(false);
+  });
+
+  // Her service mix (20 Nov 2026). A piece a day from Sat 21 Nov, each with its own picture so only
+  // the mix rule can speak. The order of the tags is the order they post in.
+  const mixed = (tags: (Shows | undefined)[], mix = true): Plan => ({
+    ...plan(
+      tags.map((shows, i) => base({ id: `mix-${i}`, at: `2026-11-${21 + i} 18:30`, shows, pics: [{ src: `ai:porch/m${i}.webp` }] })),
+    ),
+    mix,
+  });
+  const SEVEN: Shows[] = ["porch", "romantic", "celebration", "event", "porch", "other", "romantic"];
+  it("a mixed plan with her variety in every seven passes", () => {
+    expect(validatePlan(mixed(SEVEN), BEFORE)).toEqual([]);
+    // eight pieces: both windows (mix-0..mix-6 and mix-1..mix-7) still hold
+    expect(validatePlan(mixed([...SEVEN, "celebration"]), BEFORE)).toEqual([]);
+  });
+  it("refuses a third porch piece in seven", () => {
+    const three: Shows[] = ["porch", "porch", "romantic", "celebration", "event", "porch", "other"];
+    expect(validatePlan(mixed(three), BEFORE).join()).toMatch(/mix-0\.\.mix-6: 3 of these 7 pieces are porch decor, at most 2/);
+  });
+  it("refuses a seven that is missing a romantic, a celebration or an event piece", () => {
+    for (const miss of ["romantic", "celebration", "event"] as Shows[]) {
+      const tags = SEVEN.map((t) => (t === miss ? "other" : t)) as Shows[];
+      expect(validatePlan(mixed(tags), BEFORE).join(), miss).toMatch(new RegExp(`no ${miss} piece in these 7`));
+    }
+  });
+  it("catches a window that goes short later in the plan, not just the first seven", () => {
+    // mix-0..mix-6 is her mix; mix-1..mix-7 drops the only event and is refused
+    const tags: Shows[] = ["event", "porch", "romantic", "celebration", "other", "porch", "romantic", "other"];
+    expect(validatePlan(mixed(tags.slice(0, 7)), BEFORE)).toEqual([]);
+    expect(validatePlan(mixed(tags), BEFORE).join()).toMatch(/mix-1\.\.mix-7: no event piece in these 7/);
+  });
+  it("a plan shorter than seven pieces is still checked, over all of it", () => {
+    expect(validatePlan(mixed(["porch", "porch", "porch"]), BEFORE).join()).toMatch(/mix-0\.\.mix-2: 3 of these 3 pieces are porch decor/);
+    expect(validatePlan(mixed(["porch", "romantic", "celebration", "event"]), BEFORE)).toEqual([]);
+  });
+  it("a plan that asks for the mix check needs a real shows tag on every piece", () => {
+    expect(validatePlan(mixed([...SEVEN.slice(0, 6), undefined]), BEFORE).join()).toMatch(/mix-6: shows must be one of porch, romantic, celebration, event, other/);
+    const bad = SEVEN.map((t, i) => (i === 6 ? ("proposal" as unknown as Shows) : t));
+    expect(validatePlan(mixed(bad), BEFORE).join()).toMatch(/mix-6: shows must be one of/);
+  });
+  it("a romantic scene never asks the picture model for a candle alight (LED only, 8 Nov 2026)", () => {
+    const romantic = (prompt: string): Plan => ({
+      ...plan([base({ id: "mix-0", shows: "romantic", pics: [{ src: "gen:table.jpg" }] })]),
+      mix: false,
+      generate: { "table.jpg": prompt },
+    });
+    for (const bad of ["two brass candlesticks with lit cream tapers", "a brass lantern with a lit white pillar candle", "a candle, lit, on the nightstand"]) {
+      expect(validatePlan(romantic(bad), BEFORE).join(), bad).toMatch(/table\.jpg asks for a candle alight/);
+    }
+    // how a lit-looking LED and an unlit taper are written, and a lit room with a candle in another sentence
+    for (const ok of ["nine LED pillar candles with steady warm flames", "two brass candlesticks with unlit cream tapers", "A softly lit room. An unlit candle sits on the table."]) {
+      expect(validatePlan(romantic(ok), BEFORE), ok).toEqual([]);
+    }
+    // a porch lantern outdoors is settled, so a porch piece is not in scope
+    const porch: Plan = { ...romantic("a brass lantern with a lit white pillar candle"), pieces: [base({ id: "mix-0", shows: "porch", pics: [{ src: "gen:table.jpg" }] })] };
+    expect(validatePlan(porch, BEFORE)).toEqual([]);
+  });
+  it("without the mix flag, shows is not required and the mix is not checked (the November plan)", () => {
+    expect(validatePlan(mixed([undefined, undefined, undefined], false), BEFORE)).toEqual([]);
+    expect(validatePlan(mixed(["porch", "porch", "porch", "porch"], false), BEFORE)).toEqual([]);
+    expect(committed.mix).toBeUndefined();
+    expect(committed.pieces.some((p) => p.shows)).toBe(false);
   });
 });
 
