@@ -4,15 +4,16 @@
 # and name answer). Never a bare `wrangler deploy`. Secrets are set once per studio by
 # `npm run studio:create` / `studio:secrets` on the host's Mac (env vars or 0600 secret files), never here.
 #
-# "Green main" = check.yml passed on this exact commit (workflow_run), or a dispatch by hand.
-# Repo secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
+# "Green main" = check.yml, run inside this workflow (job `check`, workflow_call), passed on this exact
+# commit. It is not a workflow_run of check.yml any more (28 Nov 2026): check.yml is started by pull
+# requests, and a key-reading workflow_run of a pull-request workflow is the classic pwn-request
+# (scripts/validators/keys-stay-on-main.mjs). Keys: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, in the
+# main-only `reviewed-main` environment.
 name: deploy
 
 on:
-  workflow_run:
-    workflows: [check]
+  push:
     branches: [main]
-    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -20,16 +21,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+
   deploy:
+    needs: check
     environment: reviewed-main
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # ~1 min per studio; 20 min is a fault detector, never a budget.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22

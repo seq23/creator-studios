@@ -106,4 +106,7 @@ app.route lines · `worker/jobs/registry.ts` · `scripts/validate.mjs` REGISTER 
 - `e2e.yml`: the full browser suite, post-merge on a push to main that changes app code (paths
   filter; no nightly, owner 8 Nov 2026) + on dispatch, never a merge gate;
   `timeout-minutes` ~4x a normal run (a fault detector, not a budget).
+- **Actions keys live only in the main-only `reviewed-main` environment**: every key-reading job
+  declares it, and no workflow a pull request, comment, issue, branch push or workflow_run of a PR
+  workflow can start reads a key (validator `keys-stay-on-main`; the PR self-tests are `selftest-*.yml`).
 - Adding a studio: one registry entry + `npm run studio:create <slug>` (README "Add a studio").

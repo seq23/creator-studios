@@ -1,0 +1,82 @@
+# The cut pipeline's self-test (jobs/selftest_cut.py) on synthetic footage, when the pipeline changes.
+# It uses no secrets and never talks to the Worker. Split out of job-cut.yml (28 Nov 2026) so that no
+# workflow a pull request can start reads a key (scripts/validators/keys-stay-on-main.mjs).
+name: selftest-cut
+
+on:
+  pull_request:
+    paths:
+      - jobs/cut.py
+      - jobs/looks.py
+      - jobs/looks.json
+      - jobs/common.py
+      - jobs/see.py
+      - jobs/plan.py
+      - jobs/critic.py
+      - jobs/stages.py
+      - jobs/clipmaker.py
+      - jobs/playbook.py
+      - jobs/playbook.json
+      - jobs/script_clean.py
+      - jobs/script_rules.json
+      - shared/grounded.json
+      - jobs/selftest_cut.py
+      - jobs/music/**
+      - .github/scripts/apt-install.sh
+      - .github/scripts/ffmpeg-static.sh
+      - .github/workflows/selftest-cut.yml
+  workflow_dispatch:
+
+concurrency:
+  group: selftest-cut-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JOB_HEAVY: "1"          # cut.py installs faster-whisper (and MediaPipe if it installs within a minute)
+  WHISPER_MODEL: base
+  GLOG_minloglevel: "2"   # MediaPipe's native logging: errors only
+  HF_HUB_DISABLE_PROGRESS_BARS: "1"
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35    # fault detector (~4x a normal run: the dump runs plus every Look twice), never a budget
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            jobs/requirements.txt
+            jobs/cut.py
+      - name: Whisper model cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ env.WHISPER_MODEL }}-v1
+      - name: System tools (ffmpeg with libass; GLES/EGL for MediaPipe; espeak-ng for a spoken sample)
+        run: bash .github/scripts/ffmpeg-static.sh && bash .github/scripts/apt-install.sh libgles2 libegl1 espeak-ng tesseract-ocr tesseract-ocr-eng
+      - name: Pipeline self-test (synthetic footage, no secrets; the Looks run in selftest-looks)
+        run: python3 jobs/selftest_cut.py --require-heavy --skip-looks
+
+  # Every Look rendered and checked (jobs/looks.json), in two halves side by side so the PR gate
+  # stays short. Only ffmpeg with libass is needed: no whisper, no MediaPipe (JOB_HEAVY off).
+  selftest-looks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30    # fault detector (~4x a normal run), never a budget
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [single, grid]
+    env:
+      JOB_HEAVY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: System tools (ffmpeg with libass)
+        run: bash .github/scripts/ffmpeg-static.sh
+      - name: Every Look (${{ matrix.kind }}), rendered and checked
+        run: python3 jobs/selftest_cut.py --looks-only --looks-kind ${{ matrix.kind }} --require-libass

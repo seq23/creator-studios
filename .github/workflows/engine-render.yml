@@ -6,7 +6,8 @@
 # and uploads engine/out/<plan>/ as the artifact `engine-out-<plan>` for the Mac to download, review and
 # queue. Logs show counts only; the pictures live in private storage and in a 3-day artifact.
 #
-# The `selftest` job proves the fetch half on a pull request with no secret and no Worker.
+# The fetch half's self-test lives in selftest-engine-render.yml (pull requests, no secrets): a workflow a
+# pull request can start never reads a key (scripts/validators/keys-stay-on-main.mjs).
 name: engine-render
 
 on:
@@ -19,10 +20,6 @@ on:
       plan:
         description: "the plan name pushed with engine-push"
         required: true
-  pull_request:
-    paths:
-      - engine/sources.mjs
-      - .github/workflows/engine-render.yml
 
 concurrency:
   group: engine-render-${{ github.event.inputs.plan || github.ref }}
@@ -66,15 +63,3 @@ jobs:
           path: engine/out/${{ github.event.inputs.plan }}
           retention-days: 3
           if-no-files-found: error
-
-  selftest:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: The fetch refuses changed bytes and an empty plan, and lands each picture where the plan names
-        run: node engine/sources-selftest.mjs

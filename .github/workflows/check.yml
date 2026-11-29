@@ -1,6 +1,7 @@
 # Merge gate: under 5 minutes. Typecheck, unit tests, validators, build, and the shipped-bundle scan
 # (no host identifier in what every studio serves). The long suites (Playwright e2e) run post-merge
-# (e2e.yml, nightly); a green run of this on main deploys every studio (deploy.yml).
+# (e2e.yml, nightly). deploy.yml calls this same workflow (workflow_call) on a push to main and deploys
+# every studio only when it passes. Reads no key: pull requests start it.
 name: check
 
 on:
@@ -8,9 +9,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch: # by hand, on any branch
+  workflow_call: # deploy.yml's gate
 
 concurrency:
-  group: check-${{ github.ref }}
+  # github.workflow is the caller's name inside deploy.yml, so main's own check run and deploy's never cancel each other
+  group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

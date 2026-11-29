@@ -1,0 +1,27 @@
+# The content engine fetch's self-test (engine/sources-selftest.mjs): it refuses changed bytes and an empty
+# plan, with no secret and no Worker. Split out of engine-render.yml (28 Nov 2026) so that no workflow a
+# pull request can start reads a key (scripts/validators/keys-stay-on-main.mjs).
+name: selftest-engine-render
+
+on:
+  pull_request:
+    paths:
+      - engine/sources.mjs
+      - .github/workflows/selftest-engine-render.yml
+  workflow_dispatch:
+
+concurrency:
+  group: selftest-engine-render-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The fetch refuses changed bytes and an empty plan, and lands each picture where the plan names
+        run: node engine/sources-selftest.mjs
