@@ -1,0 +1,34 @@
+# The photo maker's self-test (jobs/photopack.py --selftest) on made-up photos: a house number must come
+# back blurred. It uses no secrets and never talks to a Worker. Split out of job-photopack.yml (28 Nov 2026)
+# so that no workflow a pull request can start reads a key (scripts/validators/keys-stay-on-main.mjs).
+name: selftest-photopack
+
+on:
+  pull_request:
+    paths:
+      - jobs/photopack.py
+      - .github/workflows/selftest-photopack.yml
+  workflow_dispatch:
+
+concurrency:
+  group: selftest-photopack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    # A normal run is ~1 minute; the bound is the apt installer's own worst case (3 bounded tries,
+    # .github/scripts/apt-install.sh) plus margin: 22 Oct 2026 a hung mirror ran past 15 minutes.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ffmpeg (static build, no apt)
+        run: bash .github/scripts/ffmpeg-static.sh
+      - name: System tools (tesseract for house numbers, a bold font)
+        run: bash .github/scripts/apt-install.sh tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
+      - run: pip install -q pillow pillow-heif "opencv-python-headless>=4.8,<5" numpy
+      - name: Photo maker self-test (made-up photos, no secrets)
+        run: python3 jobs/photopack.py --selftest

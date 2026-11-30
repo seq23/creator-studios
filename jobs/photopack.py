@@ -14,7 +14,7 @@ For each pack it:
 Logs: step names and counts only (common.log). Nothing about the photos reaches a log.
 
 `python3 jobs/photopack.py --selftest` runs the same pipeline on made-up photos with no Worker
-(the PR check in job-photopack.yml): a photo with a big house number must come back blurred.
+(the PR check in selftest-photopack.yml): a photo with a big house number must come back blurred.
 """
 from __future__ import annotations
 
