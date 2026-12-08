@@ -84,6 +84,12 @@ export interface Env {
   SESSION_SECRET: string;
   SECRETS_KEY: string;
   JOB_SHARED_SECRET: string;
+  /**
+   * Optional per-studio operator Bearer token (Worker secret, >= 32 chars). When set and matched
+   * via `Authorization: Bearer <token>` (constant-time), authenticates `/api/*` routes (never
+   * `/api/auth/*`) as an authorized studio operator with owner role. Unset or < 32 chars fails closed.
+   */
+  NOELLE_STUDIO_TOKEN?: string;
   GITHUB_DISPATCH_TOKEN?: string;
   RESEND_API_KEY?: string;
   /** The studio's own From line (Setup → Email); Resend's test sender when empty. */
