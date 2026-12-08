@@ -5,13 +5,15 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import type { Env, SessionUser, Vars } from "../env";
 import { authMode } from "../env";
 import type { Features, Me } from "@shared/types";
-import { signSession, verifySessionCookie } from "./crypto";
+import { signSession, timingSafeEqual, verifySessionCookie } from "./crypto";
 import { getSetting } from "./db";
 import { freeAiUsedUp } from "./freeAiState";
 import { newId, nowIso, addDays } from "./ids";
 import { DEFAULT_FEATURES } from "@shared/constants";
 
 export const SESSION_COOKIE = "ss_session";
+export const MIN_STUDIO_TOKEN_LEN = 32;
+export const NOELLE_ACTOR = "noelle (token)";
 const SESSION_DAYS = 30;
 
 type C = Context<{ Bindings: Env; Variables: Vars }>;
@@ -99,9 +101,27 @@ export async function userFromRequest(c: C): Promise<SessionUser | null> {
   return { id: row.id, email: row.email, role: row.role };
 }
 
+/**
+ * Optional Bearer token auth for studio operator automation (e.g. Noelle on P&P Studio).
+ * Fail closed: requires `env.NOELLE_STUDIO_TOKEN` to be non-empty and >= 32 chars, and never
+ * authenticates `/api/auth/*` routes.
+ */
+export function studioTokenFromRequest(c: C): SessionUser | null {
+  const path = c.req.path;
+  if (path === "/api/auth" || path.startsWith("/api/auth/")) return null;
+  const expected = (c.env.NOELLE_STUDIO_TOKEN ?? "").trim();
+  if (expected.length < MIN_STUDIO_TOKEN_LEN) return null;
+  const header = c.req.header("authorization");
+  if (!header) return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  if (!match) return null;
+  if (!timingSafeEqual(match[1], expected)) return null;
+  return { id: "noelle", email: NOELLE_ACTOR, role: "owner" };
+}
+
 /** Middleware: every /api route except the public ones. */
 export async function requireUser(c: C, next: Next) {
-  const user = await userFromRequest(c);
+  const user = (await userFromRequest(c)) ?? studioTokenFromRequest(c);
   if (!user) return c.json({ error: "Please log in.", fix_guide: "log-in" }, 401);
   c.set("user", user);
   await next();

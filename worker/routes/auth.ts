@@ -15,6 +15,14 @@ import { emailFrame, sendEmail } from "../services/email";
 
 export const auth = new Hono<{ Bindings: Env; Variables: Vars }>();
 
+// Bearer operator tokens may never call or mutate /api/auth/* (invite, login, verify, logout, me).
+auth.use("*", async (c, next) => {
+  if (/^bearer\s+/i.test((c.req.header("authorization") ?? "").trim())) {
+    return fail(c, 403, "Bearer tokens cannot be used on auth routes.");
+  }
+  await next();
+});
+
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
