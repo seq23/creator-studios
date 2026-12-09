@@ -1,0 +1,11 @@
+{
+  "allow": [
+    { "glob": "worker/services/openrouter.ts", "group": "B", "reason": "the studio app's own AI runtime for each friend creator, on that studio's OpenRouter key: customer product runtime pending her ruling" },
+    { "glob": "worker/lib/freeAi.ts", "group": "B", "reason": "the studio Worker's Workers AI lane, spent inside each studio's own neuron share: customer product runtime pending her ruling" },
+    { "glob": "jobs/common.py", "group": "B", "reason": "studio-intelligence jobs' one OpenRouter client on each studio's own key and backup key: customer product runtime pending her ruling" },
+    { "glob": "jobs/ai.py", "group": "B", "reason": "studio jobs' free fallback order (OpenRouter free then the studio's Workers AI share): customer product runtime pending her ruling" },
+    { "glob": "jobs/see.py", "group": "B", "reason": "photo seeing for each studio (vision models and a CLIP embedder); the plan has no vision kind: customer product runtime pending her ruling" },
+    { "glob": "engine/imagine.mjs", "group": "B", "reason": "image generation (FLUX on Workers AI); the plan has no image kind, so moving it changes the pictures creators get" },
+    { "glob": "tests/unit/engine-plan.test.ts", "group": "D", "reason": "unit test fixtures naming the image model the engine plans with, not a caller" }
+  ]
+}
