@@ -90,6 +90,37 @@ class NoModelYet(Exception):
     upload waiting and sends it again by itself (worker/jobs/cut.ts waitForModel, retryWaitingCuts)."""
 
 
+class TooLong(Exception):
+    """An upload could not be prepared inside the runner's time (20 Nov 2026: a 5.38 GB video hit a
+    fixed 30-minute ffmpeg limit after 30 minutes of work and failed as a bare TimeoutExpired). It
+    reaches the Worker by its class name; plainFailure() tells her to split the video, not "try again"."""
+
+
+# The runner's time, spent on purpose (20 Nov 2026). Preparing (download + normalize) gets what is left
+# of the job after setup and a reserve for listening, seeing, planning, rendering and uploading; a
+# normalize may use all of that, never a fixed 30 minutes, and ends as TooLong, never a bare timeout.
+RUNNER_LIMIT_S = 180 * 60     # .github/workflows/job-cut.yml timeout-minutes (pinned by jobs/tests/test_cut_time_budget.py)
+SETUP_S = 15 * 60             # checkout, tools and packages before cut.py starts (3 min 34 s on 20 Nov 2026)
+AFTER_PREPARE_S = 45 * 60     # every stage after the uploads are normalized (the longest whole run so far: 24 min)
+NORMALIZE_FLOOR_S = 30 * 60   # a short video still gets the old 30 minutes before a stuck ffmpeg is stopped
+NORMALIZE_X = 6.0             # seconds of work allowed per second of video before a stuck ffmpeg is stopped
+_T0 = time.monotonic()
+
+
+def prepare_budget_s(now: float | None = None) -> float:
+    """Seconds left for preparing uploads, after setup, this job's time so far and the reserve."""
+    elapsed = (time.monotonic() if now is None else now) - _T0
+    return RUNNER_LIMIT_S - SETUP_S - AFTER_PREPARE_S - elapsed
+
+
+def normalize_timeout(duration: float, budget: float) -> int:
+    """How long one normalize may run: scaled from the video's length (never under the old 30
+    minutes), never past the time left. No time left is TooLong before ffmpeg starts."""
+    if budget < 60:
+        raise TooLong("no time left to prepare this upload")
+    return int(min(max(NORMALIZE_FLOOR_S, 300 + NORMALIZE_X * max(0.0, duration)), budget))
+
+
 # A video shorter than this cannot carry a reel (the shortest kinds need 7 to 8 seconds).
 TOO_SHORT_S = 8.0
 
@@ -229,7 +260,14 @@ def normalize(src: Path, dst: Path, window: tuple[float, float] | None = None) -
         "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "160k",
         "-movflags", "+faststart", str(dst),
     ]
-    ffmpeg(args)
+    length = (window[1] - window[0]) if window else info["duration"]
+    limit = normalize_timeout(length, prepare_budget_s())
+    try:
+        ffmpeg(args, timeout=limit)
+    except subprocess.TimeoutExpired as e:
+        dst.unlink(missing_ok=True)
+        log("cut.normalize.too_long", minutes=round(length / 60, 1), limit_minutes=round(limit / 60, 1))
+        raise TooLong(f"a {length / 60:.0f}-minute video was not prepared in {limit / 60:.0f} minutes") from e
     out = probe(dst)
     out["had_audio"] = info["has_audio"]
     return out

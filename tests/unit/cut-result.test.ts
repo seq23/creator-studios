@@ -222,6 +222,9 @@ describe("plain failure words", () => {
       ["CalledProcessError", /couldn't be read/],
       ["ClientError", /couldn't open your videos/],
       ["TimeoutExpired", /took too long/],
+      // The real shapes jobs/common.py run() sends: "<class> at <file:line>".
+      ["TooLong at cut.py:251", /too long to cut in one go.*Split it/],
+      ["TimeoutExpired at subprocess.py:1253", /took too long/],
       ["CutResultError: result has no clip list", /something we couldn't use/],
       ["ZeroDivisionError", /Cutting stopped partway/],
     ];

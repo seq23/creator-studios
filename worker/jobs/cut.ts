@@ -1017,6 +1017,8 @@ export function plainFailure(safeError: string): string {
   const e = safeError.toLowerCase();
   // Every video under TOO_SHORT_S seconds (jobs/cut.py TooShort): say what to add, not "try again".
   if (e.includes("tooshort")) return `These videos are too short for a reel. Add videos of ${TOO_SHORT_S} seconds or more.`;
+  // An upload not prepared inside the runner's time (jobs/cut.py TooLong): a smaller piece fits, the same video again would not.
+  if (e.includes("toolong")) return "This video is too long to cut in one go. Split it into shorter parts, then dump them again.";
   if (e.includes("no usable") || e.includes("no clips") || e.includes("nousable")) return "We couldn't find any usable moments in these videos. Try longer takes with talking or action, then dump again.";
   if (e.includes("download") || e.includes("nosuchkey") || e.includes("clienterror")) return "We couldn't open your videos. Try dumping them again.";
   if (e.includes("ffmpeg") || e.includes("calledprocesserror") || e.includes("decode")) return "One of the videos couldn't be read. It may be damaged or in an unusual format. Try exporting it again from your phone.";
