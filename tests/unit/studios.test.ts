@@ -266,6 +266,8 @@ describe("the owner email and the platform sender are never committed config", (
     const warn = "\u001b[33m▲ \u001b[43;33m[\u001b[43;30mWARNING\u001b[43;33m]\u001b[0m something\n";
     expect([...parseSecretList(`${warn}[\n  { "name": "SECRETS_KEY", "type": "secret_text" }\n]\n`)]).toEqual(["SECRETS_KEY"]);
     expect([...parseSecretList("[]")]).toEqual([]);
+    // An empty list with a warning after it (9 Dec 2026, deploy:all stopped on hadiyah) is still an empty list.
+    expect([...parseSecretList(`[]\n${warn}\n    - FILES\n`)]).toEqual([]);
     // A warning printed AFTER the list (with its own "[WARNING]" brackets) is not part of it (22 Oct 2026).
     const after = `[\n  { "name": "SECRETS_KEY", "type": "secret_text" }\n]\n${warn}\n    - CONTENT_RULES\n`;
     expect([...parseSecretList(after)]).toEqual(["SECRETS_KEY"]);

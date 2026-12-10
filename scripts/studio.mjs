@@ -364,6 +364,13 @@ export function parseSecretList(out) {
   if (at < 0) throw new Error("wrangler secret list printed no JSON list; refusing to guess which secrets are set");
   // ...and may print warnings AFTER it too (22 Oct 2026: "[WARNING] vars not inherited" after the
   // list stopped deploy:all), so the list ends at its own closing line, not at the last "]".
+  // An empty or one-line list ("[]" then a warning, 9 Dec 2026) closes on its own line.
+  const first = out.slice(at).split("\n")[0].trim();
+  if (/^\[.*\]$/.test(first)) {
+    const one = JSON.parse(first);
+    if (!Array.isArray(one)) throw new Error("wrangler secret list did not print a list");
+    return new Set(one.map((x) => x.name));
+  }
   const close = out.slice(at).search(/^\]/m);
   const list = JSON.parse(close < 0 ? out.slice(at, out.lastIndexOf("]") + 1) : out.slice(at, at + close + 1));
   if (!Array.isArray(list)) throw new Error("wrangler secret list did not print a list");
