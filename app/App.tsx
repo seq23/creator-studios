@@ -9,6 +9,7 @@ import { Home } from "./pages/Home";
 import { Dump } from "./pages/Dump";
 import { Review } from "./pages/Review";
 import { Calendar } from "./pages/Calendar";
+import { Clipping } from "./pages/Clipping";
 import { ClientBrain } from "./pages/ClientBrain";
 import { Research } from "./pages/Research";
 import { Stats } from "./pages/Stats";
@@ -58,6 +59,7 @@ export function App() {
           <Route path="/deals" element={<Deals />} />
           <Route path="/deals/sponsored" element={<Sponsored />} />
           <Route path="/deals/sponsored/:id" element={<Sponsored />} />
+          <Route path="/clipping" element={<Clipping />} />
           <Route path="/help" element={<Help />} />
           <Route path="/help/:slug" element={<HelpGuide />} />
           <Route path="*" element={<Navigate to="/" replace />} />

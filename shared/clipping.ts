@@ -18,7 +18,7 @@ export interface ClippingConfig {
   on: boolean;
   /** Default of the one-tap master switch: when off, no discovery, no cutting, no posting. */
   running: boolean;
-  /** Hands-off: post without an approve tap (still rights-gated and disclosed). */
+  /** Hands-off: post without an approve tap (still rights-gated and disclosed). On unless the registry says false. */
   doItForMe: boolean;
   /**
    * Her pacing: most clipping posts per connected account per day. null = none of ours (owner, 11 Dec
@@ -41,7 +41,7 @@ export function parseClipping(raw: string | undefined | null): ClippingConfig {
     const n = j.postsPerAccountPerDay;
     const cap = n === undefined || n === null ? null : Number.isInteger(n) && n >= 1 ? n : 3;
     const floor = Number.isFinite(j.scoreFloor) && j.scoreFloor! >= 0 && j.scoreFloor! <= 100 ? j.scoreFloor! : 60;
-    return { on: true, running: j.running === true, doItForMe: j.doItForMe === true, postsPerAccountPerDay: cap, scoreFloor: floor };
+    return { on: true, running: j.running === true, doItForMe: j.doItForMe !== false, postsPerAccountPerDay: cap, scoreFloor: floor };
   } catch {
     return CLIPPING_OFF;
   }
@@ -294,27 +294,28 @@ export type Stopped = { ok: false; stop: ClipStop; reason: string };
 
 /**
  * The fix for each light's stop: a guide that exists today (help/guides/<slug>.md, proven by
- * tests/unit/clipping-post.test.ts) and one plain sentence of what to do. The Clipping guide itself
- * is step 4c; until then a stop points at the guide that fixes its cause.
+ * tests/unit/clipping-post.test.ts) and one plain sentence of what to do. Every stop opens the Clipping
+ * guide (help/guides/clipping.md), except the two whose cause is fixed elsewhere: the AI writer
+ * (connect-openrouter) and the job runner (setup-job-runner).
  */
 export const CLIPPING_FIX: Record<string, { guide: string; fix: string }> = {
   // discovery (worker/jobs/clip_discover.ts)
-  ROBOTS_DISALLOW: { guide: "health-lights", fix: "Nothing to do: the marketplace asked robots not to read it, so it is skipped until that changes." },
-  LIST_UNREADABLE: { guide: "health-lights", fix: "Nothing to do: the list is read again at the next refresh. Tap Refresh on Clipping to try now." },
-  TERMS_CHANGED: { guide: "health-lights", fix: "Its campaigns are paused until its terms grant clip rights in writing again. Add a campaign by hand with its rights line meanwhile." },
+  ROBOTS_DISALLOW: { guide: "clipping", fix: "Nothing to do: the marketplace asked robots not to read it, so it is skipped until that changes." },
+  LIST_UNREADABLE: { guide: "clipping", fix: "Nothing to do: the list is read again at the next refresh. Tap Refresh on Clipping to try now." },
+  TERMS_CHANGED: { guide: "clipping", fix: "Its campaigns are paused until its terms grant clip rights in writing again. Add a campaign by hand with its rights line meanwhile." },
   MODEL_UNAVAILABLE: { guide: "connect-openrouter", fix: "Check the AI writer (OpenRouter) on Setup; its free daily limit resets overnight." },
-  NOTHING_FOUND: { guide: "health-lights", fix: "Nothing to do: no campaign with written clip rights was open. The next refresh looks again." },
+  NOTHING_FOUND: { guide: "clipping", fix: "Nothing to do: no campaign with written clip rights was open. The next refresh looks again." },
   JOB_FAILED: { guide: "setup-job-runner", fix: "Check the job runner on Setup, then tap Refresh or Clip it again." },
   // cutting (worker/jobs/clip_cut.ts)
-  LINK_REFUSED: { guide: "clips-look-wrong", fix: "The campaign's video link could not be opened. Check the link on its campaign card." },
-  DOWNLOAD_FAILED: { guide: "clips-look-wrong", fix: "The video did not download. Tap Clip it again later; if it keeps failing, check the link." },
-  TOO_LONG: { guide: "clips-look-wrong", fix: "The video is longer than the cutter takes. Pick a shorter video from the campaign." },
-  NO_SPEECH: { guide: "clips-look-wrong", fix: "No speech was heard, so there were no moments to cut. Pick a talking video from the campaign." },
-  "cut:NOTHING_FOUND": { guide: "clips-look-wrong", fix: "No moment in the video was strong enough to post. Pick another video from the campaign." },
-  ALL_HELD: { guide: "clips-look-wrong", fix: "Every clip failed a check; each says why. Tap Clip it again, or pick another video." },
-  NOT_KEPT: { guide: "health-lights", fix: "The campaign changed while it was cut (rights, link or status). Check its card, then Clip it again." },
+  LINK_REFUSED: { guide: "clipping", fix: "The campaign's video link could not be opened. Check the link on its campaign card." },
+  DOWNLOAD_FAILED: { guide: "clipping", fix: "The video did not download. Tap Clip it again later; if it keeps failing, check the link." },
+  TOO_LONG: { guide: "clipping", fix: "The video is longer than the cutter takes. Pick a shorter video from the campaign." },
+  NO_SPEECH: { guide: "clipping", fix: "No speech was heard, so there were no moments to cut. Pick a talking video from the campaign." },
+  "cut:NOTHING_FOUND": { guide: "clipping", fix: "No moment in the video was strong enough to post. Pick another video from the campaign." },
+  ALL_HELD: { guide: "clipping", fix: "Every clip failed a check; each says why. Tap Clip it again, or pick another video." },
+  NOT_KEPT: { guide: "clipping", fix: "The campaign changed while it was cut (rights, link or status). Check its card, then Clip it again." },
   // posting (worker/lib/clipping.ts postRefusal)
-  POST_HELD: { guide: "health-lights", fix: "Open the clip on Clipping: it says which check held it. Approve it again once the cause is fixed." },
+  POST_HELD: { guide: "clipping", fix: "Open the clip on Clipping: it says which check held it. Approve it again once the cause is fixed." },
 };
 
 /** A stop's fix; a cutting stop reads its own line first ("cut:NOTHING_FOUND"), then the shared one. */

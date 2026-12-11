@@ -4,7 +4,7 @@
     "frontmatter": {
       "title": "required, plain words",
       "group": "required: getting_started | everyday | brand_deals | fix_it (must match this index)",
-      "screen": "required: a key of SCREEN_ROUTES in app/lib/markdown.ts (home, dump, photos, review, calendar, brain, research, stats, voice, settings, connect, deals, mediakit, help, login)",
+      "screen": "required: a key of SCREEN_ROUTES in app/lib/markdown.ts (home, dump, photos, review, calendar, brain, research, stats, voice, settings, connect, deals, mediakit, help, clipping, login)",
       "keywords": "optional: comma-separated words and phrases she might search for (\"how do i post\")",
       "last_checked": "required: YYYY-MM-DD the steps were last walked",
       "target": "optional: CSS or Playwright selector (e.g. role=button[name=\"Dump\"]) the screenshot job circles on every step",
@@ -478,6 +478,12 @@
       "title": "Get listed where brands look",
       "group": "brand_deals",
       "screen": "deals"
+    },
+    {
+      "slug": "clipping",
+      "title": "Clipping: find paid campaigns, clip them and see what you are owed",
+      "group": "everyday",
+      "screen": "clipping"
     },
     {
       "slug": "health-lights",

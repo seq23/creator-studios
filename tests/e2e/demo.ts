@@ -83,6 +83,15 @@ export function clearDemo() {
 
 const EXTRA = path.join("tests", "e2e", "seed-help-extra.sql");
 const LIGHTS = path.join("tests", "e2e", "seed-help-lights.sql");
+const CLIPPING = path.join("tests", "e2e", "seed-clipping.sql");
+
+/** Clipping's demo campaigns, clips, posts and views (on top of seedDemo()). */
+export function seedClipping() {
+  d1File(CLIPPING);
+}
+export function clearClipping() {
+  d1(["--command", cleanupOf(CLIPPING)]);
+}
 
 /** A seed file's own clean-up block (everything before the first INSERT). */
 function cleanupOf(file: string): string {
@@ -117,6 +126,7 @@ export async function seedHelpBaseline(request: APIRequestContext) {
   if (!ig.ok()) throw new Error(`demo: Instagram numbers refused: ${ig.status()}`);
   d1File(EXTRA);
   d1File(LIGHTS);
+  d1File(CLIPPING);
   d1(["--command", helpPostsSql(new Date())]);
   const offer = await request.post("/api/deals/deals/demo_deal_4/offer", {
     data: {
@@ -165,7 +175,7 @@ export function setLight(name: string, light: string, note: string) {
 /** Puts back what seedHelpBaseline changed (seedDemo's own clean-up runs in clearDemo). */
 export async function clearHelpBaseline(request: APIRequestContext) {
   for (const s of Object.keys(HELP_CONNECTED)) await request.post(`/api/connections/${s}/disconnect`);
-  d1(["--command", `${cleanupOf(EXTRA)} ${cleanupOf(LIGHTS)} DELETE FROM connections WHERE service IN ('buffer', 'openrouter', 'elevenlabs'); DELETE FROM health WHERE name IN ('buffer', 'openrouter', 'elevenlabs', 'Voice · ElevenLabs');`]);
+  d1(["--command", `${cleanupOf(EXTRA)} ${cleanupOf(LIGHTS)} ${cleanupOf(CLIPPING)} DELETE FROM connections WHERE service IN ('buffer', 'openrouter', 'elevenlabs'); DELETE FROM health WHERE name IN ('buffer', 'openrouter', 'elevenlabs', 'Voice · ElevenLabs');`]);
 }
 
 /** Store a file in the local R2 bucket the e2e Worker serves (covers for the demo clips). */

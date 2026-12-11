@@ -23,6 +23,8 @@ interface NavItem {
   icon: IconName;
   badge?: (s: ShellCounts) => string | number | undefined;
   group: "daily" | "business" | "setup";
+  /** Shown only in a studio whose registry has this part (Me.clipping): its make-up, never a Settings switch. */
+  needs?: "clipping";
 }
 
 const NAV: NavItem[] = [
@@ -30,6 +32,7 @@ const NAV: NavItem[] = [
   { to: "/dump", label: "Add", icon: "dump", group: "daily" },
   { to: "/calendar", label: "Posts", icon: "calendar", group: "daily" },
   { to: "/review", label: "New posts to look at", icon: "review", badge: (s) => s.reviewCount || undefined, group: "daily" },
+  { to: "/clipping", label: "Clipping", icon: "clip", group: "daily", needs: "clipping" },
   { to: "/photos", label: "Photo sets", icon: "photo", group: "business" },
   { to: "/deals", label: "Deals", icon: "deals", badge: (s) => s.followups || undefined, group: "business" },
   { to: "/brain", label: "Client Brain", icon: "brain", group: "business" },
@@ -89,7 +92,7 @@ export function Shell() {
   const { me, counts, health } = useApp();
   const loc = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const items = NAV;
+  const items = NAV.filter((n) => !n.needs || me?.[n.needs] === true);
   const allOk = health.every((h) => h.light === "green" || h.light === "grey");
   const badge = (n: NavItem) => n.badge?.(counts);
   const menuItems = items.filter((n) => !TABS.includes(n.to));

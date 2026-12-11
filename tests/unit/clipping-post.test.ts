@@ -11,7 +11,7 @@ import { sqliteD1 } from "./helpers/sqlite-d1";
 import { memoryR2 } from "./helpers/r2-memory";
 import { ownerCookie } from "./helpers/owner-session";
 import { clipCutJob } from "@worker/jobs/clip_cut";
-import { autoPostCut, buyerRead, clipStats, disclosedText, holdCampaignPosts, POST_LIGHT, pullBack, roomToday } from "@worker/lib/clipping";
+import { autoPostCut, buyerRead, clippingConfig, clipStats, disclosedText, holdCampaignPosts, POST_LIGHT, pullBack, roomToday } from "@worker/lib/clipping";
 import { CAMPAIGN_CLIP_WORDS } from "@worker/routes/clips";
 import { planAhead } from "@worker/routes/posts";
 import { bufferSync } from "@worker/crons/buffer-sync";
@@ -394,6 +394,13 @@ describe("6. fix guides on the lights", () => {
     }
   });
 
+  it("every stop opens the Clipping guide, except the AI writer and the job runner, which are fixed on their own guides", () => {
+    for (const [stop, f] of Object.entries(CLIPPING_FIX)) {
+      const own = { MODEL_UNAVAILABLE: "connect-openrouter", JOB_FAILED: "setup-job-runner" }[stop];
+      expect(f.guide, stop).toBe(own ?? "clipping");
+    }
+  });
+
   it("a discovery job that fails points at the job runner guide", async () => {
     const { clipDiscoverJob } = await import("@worker/jobs/clip_discover");
     await clipDiscoverJob.onFailure(env, "j", null, "x");
@@ -413,7 +420,16 @@ describe("Do it for me", () => {
   };
   const autoRows = () => all<{ clip_id: string; outcome: string; stop: string | null; post_ids: string }>("SELECT clip_id, outcome, stop, post_ids FROM clip_auto ORDER BY clip_id");
 
-  it("is off by default: a finished cut leaves every clip waiting for her tap", async () => {
+  it("is ON by default (coordinator, 11 Dec 2026): no registry value means a passing clip posts without a tap", async () => {
+    expect(clippingConfig(env).doItForMe).toBe(true);
+    const [id] = await cut(cutClip(1));
+    expect(await autoPostCut(env, [id], YES)).toEqual({ posted: 1, held: 0 });
+    expect(clipOf(id).status).toBe("approved");
+  });
+
+  it("a registry doItForMe:false keeps it off: a finished cut leaves every clip waiting for her tap", async () => {
+    env = makeEnv({ on: true, running: true, doItForMe: false });
+    campaign();
     const [id] = await cut(cutClip(1));
     expect(await autoPostCut(env, [id], YES)).toEqual({ posted: 0, held: 0 });
     expect(clipOf(id).status).toBe("draft");
@@ -512,9 +528,53 @@ describe("Do it for me", () => {
     expect(posts(id).every((p) => p.status === "in_buffer")).toBe(true);
   });
 
-  it("the switch route turns it on and off; it is off until then", async () => {
-    expect(((await (await req("GET", "/api/clipping")).json()) as { doItForMe: boolean }).doItForMe).toBe(false);
-    expect(((await (await req("POST", "/api/clipping/do-it-for-me", { on: true })).json()) as { doItForMe: boolean }).doItForMe).toBe(true);
+  it("the switch route: on by default, off and on again in one tap; with Clipping off her choice is kept but nothing runs", async () => {
+    type H = { doItForMe: boolean; doItForMeChosen: boolean };
+    const home = async () => (await (await req("GET", "/api/clipping")).json()) as H;
+    expect(await home()).toMatchObject({ doItForMe: true, doItForMeChosen: true });
     expect(((await (await req("POST", "/api/clipping/do-it-for-me", { on: false })).json()) as { doItForMe: boolean }).doItForMe).toBe(false);
+    expect(await home()).toMatchObject({ doItForMe: false, doItForMeChosen: false });
+    expect(((await (await req("POST", "/api/clipping/do-it-for-me", { on: true })).json()) as { doItForMe: boolean }).doItForMe).toBe(true);
+    await req("POST", "/api/clipping/switch", { on: false });
+    expect(await home()).toMatchObject({ doItForMe: false, doItForMeChosen: true });
+    const [id] = await cut(cutClip(1));
+    expect(await autoPostCut(env, [id], YES)).toEqual({ posted: 0, held: 0 });
+  });
+});
+
+describe("7. the Clipping tab's data (step 4b)", () => {
+  type Card = { id: string; clips_left_today: number; clips_left_why: string | null };
+  const home = async () => (await (await req("GET", "/api/clipping")).json()) as { campaigns: Card[] };
+
+  it("the tab shows only in a studio whose registry turns Clipping on (/api/me), and its API answers only there", async () => {
+    expect(((await (await req("GET", "/api/me")).json()) as { clipping?: boolean }).clipping).toBe(true);
+    env = makeEnv({ on: false });
+    expect(((await (await req("GET", "/api/me")).json()) as { clipping?: boolean }).clipping).toBe(false);
+    expect((await req("GET", "/api/clipping")).status).toBe(404);
+  });
+
+  it("each campaign card carries clips left today: the most room on any of its channels, and the plain reason at none", async () => {
+    raw.exec(`UPDATE clip_campaigns SET platforms = '["tiktok","instagram"]', daily_cap = NULL WHERE id = 'cmp_1'`);
+    plan(1);
+    expect((await home()).campaigns[0]).toMatchObject({ id: "cmp_1", clips_left_today: 1, clips_left_why: null });
+    const now = new Date().toISOString();
+    postAt("tiktok", now);
+    expect((await home()).campaigns[0].clips_left_today).toBe(1); // Instagram still has room
+    postAt("instagram", now);
+    const card = (await home()).campaigns[0];
+    expect(card.clips_left_today).toBe(0);
+    expect(card.clips_left_why).toMatch(/1 a week/);
+  });
+
+  it("the clips list gives the player and cover links, never the raw token, and says a held clip is held", async () => {
+    const [a, b] = await cut(cutClip(1), cutClip(2));
+    raw.prepare("UPDATE clips SET hidden = 1, hidden_reason = 'TEST the first second is black' WHERE id = ?").run(b);
+    const { clips } = (await (await req("GET", "/api/clipping/clips")).json()) as { clips: Record<string, unknown>[] };
+    const byId = new Map(clips.map((c) => [c.id, c]));
+    const token = one<{ media_token: string }>("SELECT media_token FROM clips WHERE id = ?", a).media_token;
+    expect(token).toBeTruthy();
+    expect(byId.get(a)).toMatchObject({ media_url: `/media/${token}`, cover_url: `/media/${token}?cover=1`, hidden: false });
+    expect(byId.get(a)).not.toHaveProperty("media_token");
+    expect(byId.get(b)).toMatchObject({ hidden: true, hidden_reason: "TEST the first second is black" });
   });
 });

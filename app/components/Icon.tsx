@@ -24,6 +24,7 @@ export type IconName =
   | "arrow"
   | "search"
   | "archive"
+  | "clip"
   | "photo";
 
 const PATHS: Record<IconName, string> = {
@@ -48,6 +49,7 @@ const PATHS: Record<IconName, string> = {
   arrow: "M5 12h13M13 6.5l5.5 5.5-5.5 5.5",
   search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.2 15.2 20 20",
   connect: "M10 14l4-4M10.5 7l1.6-1.6a3.5 3.5 0 0 1 5 5L15.5 12M13.5 17l-1.6 1.6a3.5 3.5 0 0 1-5-5L8.5 12",
+  clip: "M6.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8.6 7.9 19.5 17M8.6 16.1 19.5 7",
   archive: "M4.5 5.5h15v3.5h-15zM6 9v9.5A1.5 1.5 0 0 0 7.5 20h9a1.5 1.5 0 0 0 1.5-1.5V9M10 12.5h4",
 };
 

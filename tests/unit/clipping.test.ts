@@ -41,6 +41,12 @@ describe("the per-studio flag", () => {
       expect(c.doItForMe, slug).toBe(false);
     }
   });
+  it("Do it for me is ON unless the registry says false (coordinator, 11 Dec 2026); a studio without Clipping has none", () => {
+    expect(parseClipping('{"on":true}').doItForMe).toBe(true);
+    expect(parseClipping('{"on":true,"doItForMe":false}').doItForMe).toBe(false);
+    expect(parseClipping('{"on":false,"doItForMe":true}').doItForMe).toBe(false);
+    expect(CLIPPING_OFF.doItForMe).toBe(false);
+  });
   it("the master switch: off means nothing runs, the stored tap wins over the default", () => {
     const on = parseClipping('{"on":true,"running":false,"doItForMe":true}');
     expect(clippingActive(on, null)).toBe(false);

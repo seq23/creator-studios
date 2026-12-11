@@ -308,6 +308,7 @@ export async function clippingHome(env: Env, now = Date.now()) {
   // never shows as open with its old dollars a day.
   await rerank(env, now);
   const running = await clippingRuns(env);
+  const week = await readWeek(env, now);
   const { results } = await env.DB.prepare(
     "SELECT * FROM clip_campaigns WHERE status IN ('found', 'clipping', 'paused') ORDER BY expected_per_day DESC, created_at DESC LIMIT 50",
   ).all<CampaignRow>();
@@ -322,7 +323,13 @@ export async function clippingHome(env: Env, now = Date.now()) {
     on: cfg.on,
     running,
     doItForMe: await autoOn(env),
-    campaigns: results.map((c) => ({ ...c, platforms: parseJson<string[]>(c.platforms, []), score_why: parseJson<string[]>(c.score_why, []) })),
+    /** Her choice on the Do it for me switch (shown even while Clipping is off, when nothing runs). */
+    doItForMeChosen: await autoChosen(env),
+    campaigns: results.map((c) => {
+      const platforms = parseJson<string[]>(c.platforms, []);
+      const room = campaignRoom(week, c, platforms);
+      return { ...c, platforms, score_why: parseJson<string[]>(c.score_why, []), clips_left_today: room.left, clips_left_why: room.why };
+    }),
     discovery: lastRun ? { ...lastRun, stops: parseJson<{ source: string; stop: string; note: string }[]>(lastRun.stops, []) } : null,
     money: await moneyView(env),
   };
@@ -408,12 +415,15 @@ export interface Room {
   why: string | null;
 }
 
-/**
- * How many more clips may post today on one channel: her Buffer plan's weekly cap (planCap) minus this
- * week's posts on that channel, her own pacing per account, and the campaign's clip-a-day cap; the
- * lowest wins. Weeks and days are her audience's local ones (weekBounds, localDate).
- */
-export async function roomToday(env: Env, c: Pick<CampaignRow, "id" | "daily_cap">, platform: Platform, excludeClip: string | null = null, now = Date.now()): Promise<Room> {
+/** This week's clip posts and her Buffer plan, read once and shared by every room count on a screen. */
+export interface WeekRead {
+  cfg: ClippingConfig;
+  plan: Awaited<ReturnType<typeof readBufferPlan>>;
+  rows: { platform: string; scheduled_at: string; clip_id: string; campaign_id: string | null }[];
+  isToday: (iso: string) => boolean;
+}
+
+export async function readWeek(env: Env, now = Date.now()): Promise<WeekRead> {
   const cfg = clippingConfig(env);
   const tz = env.AUDIENCE_TIMEZONE || "America/New_York";
   const plan = await readBufferPlan(env);
@@ -425,7 +435,20 @@ export async function roomToday(env: Env, c: Pick<CampaignRow, "id" | "daily_cap
     .bind(start, end)
     .all<{ platform: string; scheduled_at: string; clip_id: string; campaign_id: string | null }>();
   const today = localDate(new Date(now).toISOString(), tz);
-  const isToday = (iso: string) => localDate(iso, tz) === today;
+  return { cfg, plan, rows: results, isToday: (iso: string) => localDate(iso, tz) === today };
+}
+
+/**
+ * How many more clips may post today on one channel: her Buffer plan's weekly cap (planCap) minus this
+ * week's posts on that channel, her own pacing per account, and the campaign's clip-a-day cap; the
+ * lowest wins. Weeks and days are her audience's local ones (weekBounds, localDate).
+ */
+export async function roomToday(env: Env, c: Pick<CampaignRow, "id" | "daily_cap">, platform: Platform, excludeClip: string | null = null, now = Date.now()): Promise<Room> {
+  return roomIn(await readWeek(env, now), c, platform, excludeClip);
+}
+
+export function roomIn(w: WeekRead, c: Pick<CampaignRow, "id" | "daily_cap">, platform: Platform, excludeClip: string | null = null): Room {
+  const { cfg, plan, rows: results, isToday } = w;
   const weekPosts = results.filter((r) => r.platform === platform).length;
   const postedToday = results.filter((r) => r.platform === platform && r.campaign_id && isToday(r.scheduled_at)).length;
   const campaignClips = new Set(results.filter((r) => r.campaign_id === c.id && r.clip_id !== excludeClip && isToday(r.scheduled_at)).map((r) => r.clip_id)).size;
@@ -441,6 +464,15 @@ export async function roomToday(env: Env, c: Pick<CampaignRow, "id" | "daily_cap
         ? `This campaign takes ${c.daily_cap} clip${c.daily_cap === 1 ? "" : "s"} a day, and today's are posted.`
         : `${label} has had its ${cfg.postsPerAccountPerDay} clipping posts today.`;
   return { left: 0, why };
+}
+
+/** A campaign card's "clips left today": the most room on any of its channels; when none has room, the first one's reason. */
+export function campaignRoom(w: WeekRead, c: Pick<CampaignRow, "id" | "daily_cap">, platforms: string[]): Room {
+  const chans = platforms.filter((p): p is Platform => (SOCIALS as readonly string[]).includes(p));
+  if (!chans.length) return { left: 0, why: "This campaign names no channel the studio posts to." };
+  const rooms = chans.map((p) => roomIn(w, c, p));
+  const best = rooms.reduce((a, b) => (b.left > a.left ? b : a));
+  return best.left > 0 ? best : rooms[0];
 }
 
 interface ClipRow {
@@ -554,14 +586,20 @@ export const AUTO_KEY = "clipping.do_it_for_me";
 
 /**
  * Do it for me (owner, 11 Dec 2026: "do it for me for clipping ... just make it go thru proper gates
- * (multiple)"): off unless the registry turns it on or she taps it on; nothing runs while Clipping
- * itself is off.
+ * (multiple)"): ON by default (coordinator, 11 Dec 2026: her words and the repo's "every Settings switch
+ * defaults ON" lock), unless the registry says false or she taps it off; nothing runs while Clipping
+ * itself is off (the tab off, or the master switch off).
  */
 export async function autoOn(env: Env): Promise<boolean> {
+  return (await autoChosen(env)) && (await clippingRuns(env));
+}
+
+/** Her choice on the switch: the tap she stored, else the registry default (on unless it says false). */
+export async function autoChosen(env: Env): Promise<boolean> {
   const cfg = clippingConfig(env);
   if (!cfg.on) return false;
   const stored = await getSetting<boolean | null>(env.DB, AUTO_KEY, null);
-  return (stored ?? cfg.doItForMe) === true && (await clippingRuns(env));
+  return (stored ?? cfg.doItForMe) === true;
 }
 
 export async function setAuto(env: Env, on: boolean): Promise<boolean> {
@@ -688,6 +726,12 @@ export async function campaignClips(env: Env) {
             a.outcome AS auto_outcome, a.stop AS auto_stop, a.reason AS auto_reason, a.pulled_back_at
        FROM clips c JOIN clip_campaigns k ON k.id = c.campaign_id LEFT JOIN clip_auto a ON a.clip_id = c.id
       WHERE c.style_of IS NULL AND c.status IN ('draft', 'approved') ORDER BY c.created_at DESC LIMIT 100`,
-  ).all();
-  return results;
+  ).all<Record<string, unknown> & { id: string; media_token: string | null; cover_r2_key: string | null; hidden: number }>();
+  // The player and cover go through the same /media/<token> links as Review (worker/routes/media.ts).
+  return results.map(({ media_token, cover_r2_key, ...c }) => ({
+    ...c,
+    hidden: c.hidden === 1,
+    media_url: media_token ? `/media/${media_token}` : null,
+    cover_url: media_token && cover_r2_key ? `/media/${media_token}?cover=1` : null,
+  }));
 }

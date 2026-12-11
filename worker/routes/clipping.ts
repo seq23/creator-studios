@@ -74,7 +74,7 @@ clipping.post("/campaigns/:id/cut", async (c) => {
   return c.json({ ok: true, job_id: r.jobId });
 });
 
-/** Do it for me (server side; the switch on the tab is step 4b). Off by default. */
+/** Do it for me: the one-tap switch on the Clipping tab. On by default; nothing runs while Clipping is off. */
 clipping.post("/do-it-for-me", async (c) => {
   const body = await readJson<{ on?: unknown }>(c);
   if (!body || typeof body.on !== "boolean") return fail(c, 400, "Say on or off.");

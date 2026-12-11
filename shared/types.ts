@@ -20,6 +20,8 @@ export interface Me {
   practice: string[];
   /** Today's free AI (OpenRouter free models + the studio's Workers AI share) is used up: the app shows how to connect her own OpenRouter. */
   freeAiUsedUp?: boolean;
+  /** This studio has a Clipping tab (registry "clipping".on; shared/clipping.ts). Not a Settings switch. */
+  clipping?: boolean;
 }
 
 export interface Features {

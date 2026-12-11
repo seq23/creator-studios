@@ -104,7 +104,7 @@ export const DEV_PHOTO_POSTS = { on: true, platforms: ["facebook", "instagram", 
 export const DEV_CONTENT_RULES = { banWords: ["insured"], blockAddresses: true, blockFaces: true, prices: [{ name: "Sample Package", usd: 500 }] };
 
 /** Local dev / e2e only: a sample call to action on an example address (never a real business's). */
-export const DEV_CLIPPING = { on: true, running: true, doItForMe: false, postsPerAccountPerDay: 3, scoreFloor: 60 };
+export const DEV_CLIPPING = { on: true, running: true, postsPerAccountPerDay: 3, scoreFloor: 60 };
 export const DEV_STUDIO_RULES = { cta_phrases: ["Request a quote", "Book your date"], cta_link: "https://example.com/request", ai_note: "ai_images", clip_target: { min: 6, max: 12 }, bar: 70, place_words: ["Springfield"], prices: false };
 
 /** The wrangler env block for one studio. Pure. */
