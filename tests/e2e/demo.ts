@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { APIRequestContext } from "@playwright/test";
+import { cleanupBlock } from "./seed-sql";
 
 const ROOT = process.cwd(); // playwright runs from the repo root
 const SEED = path.join("tests", "e2e", "seed-demo.sql");
@@ -70,15 +71,9 @@ export function demoPostsSql(now: Date): string {
     .join(" ");
 }
 
-/** The seed file's own clean-up block (everything before the first INSERT). */
+/** The seed file's own clean-up block (every statement before its first INSERT; tests/e2e/seed-sql.ts). */
 export function clearDemo() {
-  const sql = readFileSync(path.join(ROOT, SEED), "utf8");
-  const clean = sql
-    .slice(0, sql.indexOf("INSERT"))
-    .split("\n")
-    .filter((l) => l.trim() && !l.startsWith("--"))
-    .join(" ");
-  d1(["--command", clean]);
+  d1(["--command", cleanupOf(SEED)]);
 }
 
 const EXTRA = path.join("tests", "e2e", "seed-help-extra.sql");
@@ -93,14 +88,9 @@ export function clearClipping() {
   d1(["--command", cleanupOf(CLIPPING)]);
 }
 
-/** A seed file's own clean-up block (everything before the first INSERT). */
-function cleanupOf(file: string): string {
-  const text = readFileSync(path.join(ROOT, file), "utf8");
-  return text
-    .slice(0, text.indexOf("INSERT"))
-    .split("\n")
-    .filter((l) => l.trim() && !l.startsWith("--"))
-    .join(" ");
+/** A seed file's own clean-up block: every statement before its first INSERT, read as SQL (tests/e2e/seed-sql.ts). */
+export function cleanupOf(file: string): string {
+  return cleanupBlock(readFileSync(path.join(ROOT, file), "utf8"), file);
 }
 const BUCKET = "creator-studios-dev-files";
 
