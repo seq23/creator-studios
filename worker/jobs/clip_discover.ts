@@ -11,7 +11,7 @@ import { newId, nowIso } from "../lib/ids";
 import { log } from "../lib/log";
 import { PROFILE_IN_USE } from "../lib/profileInUse";
 import { rerank } from "../lib/clipping";
-import { CONTENT_REWARDS, DISCOVERY_STOPS, quoteIsInSource, rightsGate } from "@shared/clipping";
+import { CONTENT_REWARDS, DISCOVERY_STOPS, fixFor, quoteIsInSource, rightsGate } from "@shared/clipping";
 
 export const DISCOVERY_LIGHT = "Clipping discovery";
 const PLATFORMS = ["tiktok", "instagram", "youtube"];
@@ -167,12 +167,13 @@ async function applyResult(env: Env, _jobId: string, _refId: string | null, resu
     .run();
   await rerank(env);
   const hard = stops.find((s) => s.stop !== "NOTHING_FOUND");
+  const fix = hard ? fixFor(hard.stop) : null;
   await setHealth(
     env.DB,
     DISCOVERY_LIGHT,
     hard ? "yellow" : "green",
-    hard ? hard.note : `Read ${read} campaigns; ${clean.length} grant clipping rights in writing and are shown.`,
-    null,
+    hard && fix ? `${hard.note} ${fix.fix}` : `Read ${read} campaigns; ${clean.length} grant clipping rights in writing and are shown.`,
+    fix?.guide ?? null,
   );
   log.info("clip_discover.apply", { read, kept: clean.length, dropped, stops: stops.length });
 }
@@ -182,7 +183,8 @@ async function onFailure(env: Env): Promise<void> {
   await env.DB.prepare("INSERT INTO clip_discovery_runs (id, stops) VALUES (?, ?)")
     .bind(newId("cdr"), JSON.stringify([{ source: CONTENT_REWARDS.marketplace, stop: "LIST_UNREADABLE", note }]))
     .run();
-  await setHealth(env.DB, DISCOVERY_LIGHT, "yellow", note, null);
+  const fix = fixFor("JOB_FAILED");
+  await setHealth(env.DB, DISCOVERY_LIGHT, "yellow", `${note} ${fix.fix}`, fix.guide);
 }
 
 /** Practice mode: two sample campaigns, marked test (never in the money view). */

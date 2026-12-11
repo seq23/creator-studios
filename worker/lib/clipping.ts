@@ -2,7 +2,7 @@
 // card (rights record, disclosure, rules shown before clipping), the ranked list and the money view.
 // Every path that would clip asks rightsGate first; nothing runs while the switch is off.
 import type { Env } from "../env";
-import { getSetting, parseJson, setSetting } from "./db";
+import { getSetting, parseJson, recordEvent, setHealth, setSetting } from "./db";
 import { newId, nowIso } from "./ids";
 import { dispatchJob } from "../services/github";
 import { log } from "./log";
@@ -16,10 +16,22 @@ import {
   parseClipping,
   rankCampaign,
   rightsGate,
+  fixFor,
+  hasDisclosure,
+  clipsLeftToday,
+  withDisclosure,
   type CampaignFacts,
   type ClippingConfig,
+  type ClipStop,
   type RightsKind,
+  type Stopped,
 } from "@shared/clipping";
+import { ACTIVE_STATUSES, localDate } from "../domain/sync";
+import { weekBounds } from "../domain/slotting";
+import { PLATFORMS as SOCIALS, PLATFORM_LABEL, type Platform } from "@shared/constants";
+import { parseRules, textProblems } from "@shared/contentRules";
+import { getLlm, type LlmClient } from "../services/openrouter";
+import type { BufferClient } from "../services/buffer";
 
 export const SWITCH_KEY = "clipping.running";
 const PLATFORMS = ["tiktok", "instagram", "youtube"] as const;
@@ -149,14 +161,14 @@ export async function markRulesSeen(env: Env, id: string): Promise<void> {
   await env.DB.prepare("UPDATE clip_campaigns SET rules_seen_at = ?, updated_at = ? WHERE id = ?").bind(nowIso(), nowIso(), id).run();
 }
 
-/** Can this campaign be clipped now? The rights gate, the switch, and its rules shown first. */
-export async function canClip(env: Env, c: CampaignRow, hands_off = false): Promise<{ ok: true } | { ok: false; reason: string }> {
-  if (!(await clippingRuns(env))) return { ok: false, reason: "Clipping is switched off. Turn it on at the top of this page." };
+/** Can this campaign be clipped now? The switch, the rights gate, its video link and its rules shown first. */
+export async function canClip(env: Env, c: CampaignRow, hands_off = false): Promise<{ ok: true } | Stopped> {
+  if (!(await clippingRuns(env))) return { ok: false, stop: "SWITCHED_OFF", reason: "Clipping is switched off. Turn it on at the top of this page." };
   const gate = rightsGate({ kind: c.rights_kind, text: c.rights_text, url: c.rights_url });
-  if (!gate.ok) return gate;
-  if (!c.source_url) return { ok: false, reason: "Add the link to the video you will clip." };
-  if (!hands_off && !c.rules_seen_at) return { ok: false, reason: "Read the campaign's rules first." };
-  if (c.status === "dead" || c.status === "dismissed") return { ok: false, reason: "This campaign has ended or been set aside." };
+  if (!gate.ok) return { ok: false, stop: "NO_RIGHTS", reason: gate.reason };
+  if (!c.source_url) return { ok: false, stop: "NO_SOURCE", reason: "Add the link to the video you will clip." };
+  if (!hands_off && !c.rules_seen_at) return { ok: false, stop: "RULES_NOT_READ", reason: "Read the campaign's rules first." };
+  if (c.status !== "found" && c.status !== "clipping") return { ok: false, stop: "CAMPAIGN_CLOSED", reason: "This campaign has ended, been paused or been set aside." };
   return { ok: true };
 }
 
@@ -219,31 +231,74 @@ export async function rerank(env: Env, now = Date.now()): Promise<void> {
   }
 }
 
-/** The money view: estimates today, this week and per campaign (never a promise, never held here). */
+/**
+ * Views read back per clip and money owed per campaign, from the campaign's own rate (an estimate;
+ * the studio never holds or moves a payout). A post whose views were never read is "not read yet"
+ * (views null), never 0 views: it adds nothing to the money and is counted in `unread`.
+ */
+export async function clipStats(env: Env) {
+  const { results } = await env.DB.prepare(
+    `SELECT k.id AS cid, k.name, k.rate_per_1k, k.cap_per_clip, k.is_test, c.id AS clip_id, c.hook_text, p.id AS pid, p.platform, p.url, p.posted_at,
+            (SELECT m.views FROM metrics m WHERE m.post_id = p.id ORDER BY m.captured_at DESC LIMIT 1) AS views,
+            (SELECT m.captured_at FROM metrics m WHERE m.post_id = p.id ORDER BY m.captured_at DESC LIMIT 1) AS read_at
+       FROM clip_campaigns k JOIN clips c ON c.campaign_id = k.id JOIN posts p ON p.clip_id = c.id
+      WHERE p.status = 'posted'
+      ORDER BY p.posted_at DESC`,
+  ).all<{ cid: string; name: string; rate_per_1k: number | null; cap_per_clip: number | null; is_test: number; clip_id: string; hook_text: string; pid: string; platform: string; url: string | null; posted_at: string | null; views: number | null; read_at: string | null }>();
+  type PostStat = { post_id: string; platform: string; url: string | null; posted_at: string | null; views: number | null; read_at: string | null; owed: number | null };
+  type ClipStat = { clip_id: string; hook: string; views: number; owed: number; unread: number; posts: PostStat[] };
+  type CampaignStat = { id: string; name: string; is_test: boolean; rate_per_1k: number | null; clips: ClipStat[]; views: number; owed: number; unread: number };
+  const per = new Map<string, CampaignStat>();
+  const posts: (PostStat & { cid: string; is_test: boolean })[] = [];
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  for (const r of results) {
+    const read = r.views != null && Number.isFinite(r.views);
+    // No rate written down = the money cannot be worked out: unknown, never $0.
+    const owed = read && r.rate_per_1k != null ? owedEstimate(r.views!, r.rate_per_1k, r.cap_per_clip) : null;
+    const post: PostStat = { post_id: r.pid, platform: r.platform, url: r.url, posted_at: r.posted_at, views: read ? r.views : null, read_at: read ? r.read_at : null, owed };
+    const k = per.get(r.cid) ?? { id: r.cid, name: r.name, is_test: r.is_test === 1, rate_per_1k: r.rate_per_1k, clips: [], views: 0, owed: 0, unread: 0 };
+    let clip = k.clips.find((x) => x.clip_id === r.clip_id);
+    if (!clip) {
+      clip = { clip_id: r.clip_id, hook: r.hook_text, views: 0, owed: 0, unread: 0, posts: [] };
+      k.clips.push(clip);
+    }
+    clip.posts.push(post);
+    if (read) {
+      clip.views += r.views!;
+      k.views += r.views!;
+    } else {
+      clip.unread++;
+      k.unread++;
+    }
+    if (owed != null) {
+      clip.owed = r2(clip.owed + owed);
+      k.owed = r2(k.owed + owed);
+    }
+    per.set(r.cid, k);
+    posts.push({ ...post, cid: r.cid, is_test: r.is_test === 1 });
+  }
+  return { label: ESTIMATE_LABEL, campaigns: [...per.values()].sort((a, b) => b.owed - a.owed), posts };
+}
+
+/** The money view: estimates today, this week and per campaign (never a promise, never held here; TEST campaigns left out). */
 export async function moneyView(env: Env, now = Date.now()) {
   const day = new Date(now).toISOString().slice(0, 10);
   const weekAgo = new Date(now - 7 * 86_400_000).toISOString();
-  const { results } = await env.DB.prepare(
-    `SELECT k.id AS cid, k.name, k.rate_per_1k, k.cap_per_clip, p.id AS pid, p.posted_at,
-            COALESCE((SELECT m.views FROM metrics m WHERE m.post_id = p.id ORDER BY m.captured_at DESC LIMIT 1), 0) AS views
-       FROM clip_campaigns k JOIN clips c ON c.campaign_id = k.id JOIN posts p ON p.clip_id = c.id
-      WHERE p.status = 'posted' AND k.is_test = 0`,
-  ).all<{ cid: string; name: string; rate_per_1k: number | null; cap_per_clip: number | null; pid: string; posted_at: string | null; views: number }>();
-  const per = new Map<string, { id: string; name: string; clips: number; views: number; estimate: number }>();
+  const stats = await clipStats(env);
   let today = 0;
   let week = 0;
-  for (const r of results) {
-    const owed = owedEstimate(r.views, r.rate_per_1k ?? 0, r.cap_per_clip);
-    const o = per.get(r.cid) ?? { id: r.cid, name: r.name, clips: 0, views: 0, estimate: 0 };
-    o.clips++;
-    o.views += r.views;
-    o.estimate = Math.round((o.estimate + owed) * 100) / 100;
-    per.set(r.cid, o);
-    if (r.posted_at?.slice(0, 10) === day) today += owed;
-    if (r.posted_at && r.posted_at >= weekAgo) week += owed;
+  for (const p of stats.posts) {
+    if (p.is_test || p.owed == null) continue;
+    if (p.posted_at?.slice(0, 10) === day) today += p.owed;
+    if (p.posted_at && p.posted_at >= weekAgo) week += p.owed;
   }
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  return { label: ESTIMATE_LABEL, today: r2(today), week: r2(week), campaigns: [...per.values()].sort((a, b) => b.estimate - a.estimate) };
+  return {
+    label: ESTIMATE_LABEL,
+    today: r2(today),
+    week: r2(week),
+    campaigns: stats.campaigns.filter((k) => !k.is_test).map((k) => ({ id: k.id, name: k.name, clips: k.clips.length, views: k.views, estimate: k.owed, unread: k.unread })),
+  };
 }
 
 /** The Clipping tab's data: the switch, the ranked campaigns (rights line on each), stops and money. */
@@ -266,7 +321,7 @@ export async function clippingHome(env: Env, now = Date.now()) {
   return {
     on: cfg.on,
     running,
-    doItForMe: cfg.doItForMe,
+    doItForMe: await autoOn(env),
     campaigns: results.map((c) => ({ ...c, platforms: parseJson<string[]>(c.platforms, []), score_why: parseJson<string[]>(c.score_why, []) })),
     discovery: lastRun ? { ...lastRun, stops: parseJson<{ source: string; stop: string; note: string }[]>(lastRun.stops, []) } : null,
     money: await moneyView(env),
@@ -298,4 +353,341 @@ export async function dailyClipping(env: Env, now = Date.now()): Promise<void> {
   if (!(await clippingRuns(env))) return;
   const r = await startDiscovery(env);
   log.info("clipping.daily", { started: r.ok && r.started });
+}
+
+// ---------------------------------------------------------------- step 4a: cut, approve, post
+
+const stopped = (stop: ClipStop, reason: string): Stopped => ({ ok: false, stop, reason });
+const ACTIVE_LIST = `(${ACTIVE_STATUSES.map((s) => `'${s}'`).join(",")})`;
+/** The light a post-time refusal turns yellow (never silent). */
+export const POST_LIGHT = "Clipping posts";
+
+/** A clip_cut already on its way? Cutting is one campaign at a time (the runner's minutes are shared). */
+async function cutInFlight(env: Env): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT 1 AS x FROM jobs WHERE type = 'clip_cut' AND status IN ('queued', 'dispatched', 'running') LIMIT 1").first();
+  return !!row;
+}
+
+/** Start cutting one campaign's video (the Clip it button). Only when the written rights pass. */
+export async function startCut(env: Env, id: string): Promise<{ ok: true; jobId: string } | Stopped> {
+  const c = await getCampaign(env, id);
+  if (!c) return stopped("CLIP_GONE", "That campaign is gone.");
+  const can = await canClip(env, c);
+  if (!can.ok) return can;
+  try {
+    if (new URL(c.source_url).protocol !== "https:") return stopped("NO_SOURCE", "The campaign's video link must start with https.");
+  } catch {
+    return stopped("NO_SOURCE", "Add the link to the video you will clip.");
+  }
+  if (await cutInFlight(env)) return stopped("CUT_RUNNING", "A campaign is being cut now. Clip this one when it finishes, in a few minutes.");
+  const r = await dispatchJob(env, "clip_cut", c.id);
+  if (!r.dispatched) return stopped("CUT_NOT_STARTED", `Cutting could not start (${r.error ?? "the job runner did not answer"}). Try again in a few minutes.`);
+  log.info("clipping.cut_started", {});
+  return { ok: true, jobId: r.jobId };
+}
+
+/** Why a campaign's clips may not post right now (null = they may): the switch, the written rights, the campaign open. */
+export async function postRefusal(env: Env, c: CampaignRow | null): Promise<Stopped | null> {
+  if (!(await clippingRuns(env))) return stopped("SWITCHED_OFF", "Clipping is switched off, so nothing posts. Turn it on at the top of Clipping.");
+  if (!c) return stopped("CLIP_GONE", "That clip's campaign is gone.");
+  const gate = rightsGate({ kind: c.rights_kind, text: c.rights_text, url: c.rights_url });
+  if (!gate.ok) return stopped("NO_RIGHTS", gate.reason);
+  if (c.status !== "found" && c.status !== "clipping") return stopped("CAMPAIGN_CLOSED", "This campaign has ended or is paused, so its clips do not post.");
+  return null;
+}
+
+/** The final post text with the campaign's disclosure first, or null when it cannot lead the text. */
+export function disclosedText(text: string, disclosure: string): string | null {
+  const out = withDisclosure(text, disclosure);
+  return hasDisclosure(out, disclosure) ? out : null;
+}
+
+export interface Room {
+  left: number;
+  /** Plain words for the tightest limit, when there is no room. */
+  why: string | null;
+}
+
+/**
+ * How many more clips may post today on one channel: her Buffer plan's weekly cap (planCap) minus this
+ * week's posts on that channel, her own pacing per account, and the campaign's clip-a-day cap; the
+ * lowest wins. Weeks and days are her audience's local ones (weekBounds, localDate).
+ */
+export async function roomToday(env: Env, c: Pick<CampaignRow, "id" | "daily_cap">, platform: Platform, excludeClip: string | null = null, now = Date.now()): Promise<Room> {
+  const cfg = clippingConfig(env);
+  const tz = env.AUDIENCE_TIMEZONE || "America/New_York";
+  const plan = await readBufferPlan(env);
+  const { start, end } = weekBounds(new Date(now), tz);
+  const { results } = await env.DB.prepare(
+    `SELECT p.platform, p.scheduled_at, p.clip_id, c.campaign_id FROM posts p JOIN clips c ON c.id = p.clip_id
+      WHERE p.status IN ${ACTIVE_LIST} AND p.scheduled_at >= ? AND p.scheduled_at < ?`,
+  )
+    .bind(start, end)
+    .all<{ platform: string; scheduled_at: string; clip_id: string; campaign_id: string | null }>();
+  const today = localDate(new Date(now).toISOString(), tz);
+  const isToday = (iso: string) => localDate(iso, tz) === today;
+  const weekPosts = results.filter((r) => r.platform === platform).length;
+  const postedToday = results.filter((r) => r.platform === platform && r.campaign_id && isToday(r.scheduled_at)).length;
+  const campaignClips = new Set(results.filter((r) => r.campaign_id === c.id && r.clip_id !== excludeClip && isToday(r.scheduled_at)).map((r) => r.clip_id)).size;
+  const cap = planCap(plan, platform);
+  const weeklyLeft = Math.max(0, cap - weekPosts);
+  const left = clipsLeftToday({ accountCap: cfg.postsPerAccountPerDay, campaignCap: c.daily_cap, postedToday, campaignPostedToday: campaignClips, weeklyLeft });
+  if (left > 0) return { left, why: null };
+  const label = PLATFORM_LABEL[platform];
+  const why =
+    weeklyLeft <= 0
+      ? `${label} has ${weekPosts} posts this week, all that ${plan.fromBuffer ? "your Buffer plan" : "Buffer's free plan (yours not read yet)"} allows (${cap} a week).`
+      : c.daily_cap != null && campaignClips >= c.daily_cap
+        ? `This campaign takes ${c.daily_cap} clip${c.daily_cap === 1 ? "" : "s"} a day, and today's are posted.`
+        : `${label} has had its ${cfg.postsPerAccountPerDay} clipping posts today.`;
+  return { left: 0, why };
+}
+
+interface ClipRow {
+  id: string;
+  status: string;
+  campaign_id: string | null;
+  caption: string;
+  hook_text: string;
+  platforms: string;
+  words_pending: number;
+  hidden: number;
+  hidden_reason: string | null;
+  file_deleted_at: string | null;
+  start_s: number;
+  end_s: number;
+}
+
+async function clipRow(env: Env, id: string): Promise<ClipRow | null> {
+  return env.DB.prepare(
+    "SELECT id, status, campaign_id, caption, hook_text, platforms, words_pending, hidden, hidden_reason, file_deleted_at, start_s, end_s FROM clips WHERE id = ? AND style_of IS NULL",
+  )
+    .bind(id)
+    .first<ClipRow>();
+}
+
+export type Approved = { ok: true; already?: boolean; posts: { id: string; platform: Platform }[]; skipped: { platform: Platform; why: string }[] };
+
+/**
+ * Approve one campaign clip (the approve tap on Clipping, or Do it for me once every gate passed):
+ * the switch, the written rights and the campaign open are checked again now, the campaign's
+ * disclosure is put first in the caption, and one post per channel with room today goes on the
+ * calendar now. The hourly Buffer run sends it (crons/buffer-sync.ts), checking all of it again.
+ */
+export async function approveCampaignClip(env: Env, id: string, actor: string, want: unknown = null, now = Date.now()): Promise<Approved | (Stopped & { status: 404 | 409 | 422 })> {
+  const clip = await clipRow(env, id);
+  if (!clip || clip.status === "deleted" || clip.file_deleted_at) return { ...stopped("CLIP_GONE", "That clip is gone."), status: 404 };
+  if (!clip.campaign_id) return { ...stopped("NOT_A_CAMPAIGN_CLIP", "This clip is not from a clipping campaign. Approve it in Review."), status: 409 };
+  const c = await getCampaign(env, clip.campaign_id);
+  const refused = await postRefusal(env, c);
+  if (refused || !c) return { ...(refused ?? stopped("CLIP_GONE", "That clip's campaign is gone.")), status: 409 };
+  if (clip.words_pending) return { ...stopped("WORDS_PENDING", "This clip's words are still being written. Approve it once they are in."), status: 409 };
+  const caption = withDisclosure(clip.caption, c.disclosure);
+  if (!hasDisclosure(caption, c.disclosure)) return { ...stopped("NO_DISCLOSURE", `The caption could not start with ${c.disclosure}, so it does not post.`), status: 422 };
+  const allowed = parseJson<string[]>(c.platforms, []);
+  let chosen = SOCIALS.filter((p) => parseJson<string[]>(clip.platforms, []).includes(p) && allowed.includes(p));
+  if (Array.isArray(want)) chosen = chosen.filter((p) => want.includes(p));
+  if (!chosen.length) return { ...stopped("NO_PLATFORM", "Pick a channel the campaign allows and the clip is set to go to."), status: 422 };
+  const { results: active } = await env.DB.prepare(`SELECT platform FROM posts WHERE clip_id = ? AND status IN ${ACTIVE_LIST}`).bind(id).all<{ platform: Platform }>();
+  const todo = chosen.filter((p) => !active.some((a) => a.platform === p));
+  if (!todo.length) return { ok: true, already: true, posts: [], skipped: [] };
+  const skipped: { platform: Platform; why: string }[] = [];
+  const go: Platform[] = [];
+  for (const p of todo) {
+    const room = await roomToday(env, c, p, id, now);
+    if (room.left > 0) go.push(p);
+    else skipped.push({ platform: p, why: room.why ?? "No room today." });
+  }
+  if (!go.length) return { ...stopped("CAP_REACHED", `No room to post it today. ${skipped.map((s) => s.why).join(" ")}`), status: 409 };
+  const at = new Date(now).toISOString();
+  const posts = go.map((platform) => ({ id: newId("pst"), platform }));
+  await env.DB.batch([
+    env.DB.prepare("UPDATE clips SET status = 'approved', caption = ?, reject_reason = NULL, hidden = 0, reviewed_at = ? WHERE id = ?").bind(caption, at, id),
+    ...posts.map((p) => env.DB.prepare("INSERT INTO posts (id, clip_id, platform, scheduled_at, status) VALUES (?, ?, ?, ?, 'planned')").bind(p.id, id, p.platform, at)),
+  ]);
+  await recordEvent(env.DB, "clip.approved", id, { campaign: true, posts: posts.length }, actor);
+  log.info("clipping.approved", { posts: posts.length, skipped: skipped.length });
+  return { ok: true, posts, skipped };
+}
+
+/**
+ * At post time (every hourly Buffer run, before loading and again for what is already in Buffer):
+ * a campaign clip whose switch, rights or campaign no longer pass comes off the calendar and out of
+ * Buffer with its reason. A Buffer that will not let go keeps the row as it is, says so on the light,
+ * and is asked again next hour: never marked pulled when it was not.
+ */
+export async function holdCampaignPosts(env: Env, client: Pick<BufferClient, "deletePost">): Promise<number> {
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.buffer_post_id, c.campaign_id FROM posts p JOIN clips c ON c.id = p.clip_id
+      WHERE p.status IN ('planned', 'in_buffer') AND c.campaign_id IS NOT NULL`,
+  ).all<{ id: string; buffer_post_id: string | null; campaign_id: string }>();
+  const why = new Map<string, Stopped | null>();
+  let held = 0;
+  let stuck = 0;
+  let last: Stopped | null = null;
+  for (const r of results) {
+    if (!why.has(r.campaign_id)) why.set(r.campaign_id, await postRefusal(env, await getCampaign(env, r.campaign_id)));
+    const stop = why.get(r.campaign_id);
+    if (!stop) continue;
+    if (r.buffer_post_id && !(await client.deletePost(r.buffer_post_id))) {
+      stuck++;
+      await env.DB.prepare("UPDATE posts SET error = ? WHERE id = ?").bind(`${stop.stop}: ${stop.reason}`, r.id).run();
+      continue;
+    }
+    await env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL, error = ? WHERE id = ?").bind(`${stop.stop}: ${stop.reason}`, r.id).run();
+    held++;
+    last = stop;
+  }
+  if (stuck) {
+    await setHealth(env.DB, POST_LIGHT, "red", `${stuck} campaign post(s) should not go out, and Buffer did not let us take them back. Delete them in Buffer now; we try again every hour.`, "health-lights");
+  } else if (held && last) {
+    const fix = fixFor("POST_HELD");
+    await setHealth(env.DB, POST_LIGHT, "yellow", `${held} campaign post(s) were taken off: ${last.reason} ${fix.fix}`, fix.guide);
+  }
+  if (held || stuck) log.warn("clipping.posts_held", { held, stuck });
+  return held;
+}
+
+// ---------------------------------------------------------------- Do it for me
+
+export const AUTO_KEY = "clipping.do_it_for_me";
+
+/**
+ * Do it for me (owner, 11 Dec 2026: "do it for me for clipping ... just make it go thru proper gates
+ * (multiple)"): off unless the registry turns it on or she taps it on; nothing runs while Clipping
+ * itself is off.
+ */
+export async function autoOn(env: Env): Promise<boolean> {
+  const cfg = clippingConfig(env);
+  if (!cfg.on) return false;
+  const stored = await getSetting<boolean | null>(env.DB, AUTO_KEY, null);
+  return (stored ?? cfg.doItForMe) === true && (await clippingRuns(env));
+}
+
+export async function setAuto(env: Env, on: boolean): Promise<boolean> {
+  await setSetting(env.DB, AUTO_KEY, on === true);
+  return autoOn(env);
+}
+
+export type BuyerVerdict = { fits: "yes" | "no" | "unsure"; reason: string };
+
+/**
+ * The buyer read: a model reads the campaign's rules as the brand paying for the clip would, and says
+ * whether this clip meets them. Only a clear yes passes; a model that is down, answers in a shape we
+ * cannot read, or cannot tell from what it is shown is "unsure", and an unsure clip is held.
+ */
+export async function buyerRead(env: Env, c: Pick<CampaignRow, "name" | "rules_text" | "platforms">, clip: Pick<ClipRow, "hook_text" | "caption" | "start_s" | "end_s" | "platforms">, llm?: LlmClient): Promise<BuyerVerdict> {
+  if (!c.rules_text.trim()) return { fits: "unsure", reason: "The campaign has no rules written down to check the clip against." };
+  try {
+    const model = llm ?? (await getLlm(env));
+    const r = await model.complete({
+      system:
+        'You are the brand paying for clips in a view campaign. Read the campaign rules and the facts about one clip, and say whether the clip meets every rule you can check from those facts. Reply with JSON only: {"fits": "yes" | "no" | "unsure", "reason": "one short sentence"}. Say "no" when a rule is broken. Say "unsure" when a rule needs something the facts do not show.',
+      user: `Campaign: ${c.name}\nRules:\n${c.rules_text.slice(0, 4000)}\n\nClip facts:\nLength: ${Math.round(clip.end_s - clip.start_s)} seconds\nChannels: ${parseJson<string[]>(clip.platforms, []).join(", ")}\nHook on screen: ${clip.hook_text}\nCaption: ${clip.caption}`,
+      json: true,
+      maxTokens: 400,
+      accept: (t) => /"fits"/.test(t),
+    });
+    if (!r.ok) return { fits: "unsure", reason: "The AI checker did not answer, so the clip waits for you." };
+    const m = r.text.match(/\{[\s\S]*\}/);
+    const j = m ? (JSON.parse(m[0]) as { fits?: unknown; reason?: unknown }) : null;
+    const fits = j && (j.fits === "yes" || j.fits === "no" || j.fits === "unsure") ? j.fits : null;
+    const reason = typeof j?.reason === "string" ? j.reason.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+    if (!fits) return { fits: "unsure", reason: "The AI checker's answer could not be read, so the clip waits for you." };
+    return { fits, reason: reason || (fits === "yes" ? "Meets the campaign's rules." : "The checker gave no reason.") };
+  } catch {
+    return { fits: "unsure", reason: "The AI checker could not be reached, so the clip waits for you." };
+  }
+}
+
+/**
+ * One clip through every gate, in order: rights, disclosure, the critic, the buyer read, the legal
+ * line; then the same approve as her tap (which checks rights, disclosure and today's room again).
+ * The first gate that fails holds the clip (it stays a draft for her) with its reason.
+ */
+export async function autoGates(env: Env, clip: ClipRow, llm?: LlmClient): Promise<{ ok: true } | Stopped> {
+  const c = clip.campaign_id ? await getCampaign(env, clip.campaign_id) : null;
+  // 1. rights (and the switch, and the campaign still open)
+  const refused = await postRefusal(env, c);
+  if (refused || !c) return refused ?? stopped("CLIP_GONE", "That clip's campaign is gone.");
+  // 2. disclosure: the caption as cut must already lead with it (the cut puts it there)
+  if (!hasDisclosure(clip.caption, c.disclosure)) return stopped("NO_DISCLOSURE", `The caption does not start with ${c.disclosure}.`);
+  // 3. the critic's verdict on the finished clip
+  if (clip.hidden) return stopped("CRITIC_HELD", `The quality check held it: ${clip.hidden_reason ?? "no reason given"}.`);
+  // 4. the buyer read
+  const b = await buyerRead(env, c, clip, llm);
+  if (b.fits === "no") return stopped("BUYER_READ_NO", `It does not meet the campaign's rules: ${b.reason}`);
+  if (b.fits !== "yes") return stopped("BUYER_READ_UNSURE", b.reason);
+  // 5. the legal line: the studio's never-list, addresses and prices (shared/contentRules.ts)
+  const rules = parseRules(env.CONTENT_RULES);
+  const problems = [...textProblems(clip.hook_text, rules), ...textProblems(clip.caption, rules)];
+  if (problems.length) return stopped("LEGAL_LINE", `Its words break the studio's rules: ${problems[0]}`);
+  return { ok: true };
+}
+
+/** Do it for me on a finished cut: each clip posts after every gate, or is held with its reason. Recorded either way. */
+export async function autoPostCut(env: Env, clipIds: string[], llm?: LlmClient): Promise<{ posted: number; held: number }> {
+  let posted = 0;
+  let held = 0;
+  if (!clipIds.length || !(await autoOn(env))) return { posted, held };
+  for (const id of clipIds) {
+    const clip = await clipRow(env, id);
+    if (!clip || !clip.campaign_id) continue;
+    const gates = await autoGates(env, clip, llm);
+    const r = gates.ok ? await approveCampaignClip(env, id, "do-it-for-me") : gates;
+    const out = r.ok ? { outcome: "posted", stop: null, reason: null, posts: r.posts.map((p) => p.id) } : { outcome: "held", stop: r.stop, reason: r.reason, posts: [] as string[] };
+    await env.DB.prepare("INSERT OR REPLACE INTO clip_auto (id, clip_id, campaign_id, outcome, stop, reason, post_ids) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(newId("cau"), id, clip.campaign_id, out.outcome, out.stop, out.reason, JSON.stringify(out.posts))
+      .run();
+    if (r.ok && r.posts.length) posted++;
+    else held++;
+  }
+  log.info("clipping.auto", { posted, held });
+  return { posted, held };
+}
+
+/**
+ * Pull a campaign clip back (the sent-out email's link, or her tap): every post not yet out comes off
+ * the calendar and out of Buffer, and the clip goes back to waiting for her. A post already out is
+ * named: it is deleted on the platform itself.
+ */
+export async function pullBack(env: Env, id: string, client: Pick<BufferClient, "deletePost">, actor: string): Promise<{ ok: true; pulled: number; alreadyOut: Platform[] } | (Stopped & { status: 404 | 409 | 502 })> {
+  const clip = await clipRow(env, id);
+  if (!clip || clip.status === "deleted") return { ...stopped("CLIP_GONE", "That clip is gone."), status: 404 };
+  if (!clip.campaign_id) return { ...stopped("NOT_A_CAMPAIGN_CLIP", "This clip is not from a clipping campaign."), status: 409 };
+  const { results } = await env.DB.prepare(`SELECT id, platform, status, buffer_post_id FROM posts WHERE clip_id = ? AND status IN ${ACTIVE_LIST}`).bind(id).all<{
+    id: string;
+    platform: Platform;
+    status: string;
+    buffer_post_id: string | null;
+  }>();
+  let pulled = 0;
+  const alreadyOut: Platform[] = [];
+  for (const p of results) {
+    if (p.status === "posted") {
+      alreadyOut.push(p.platform);
+      continue;
+    }
+    if (p.buffer_post_id && !(await client.deletePost(p.buffer_post_id)))
+      return { ...stopped("BUFFER_REFUSED", "Buffer did not let us take it back. Delete it in Buffer now, then try again."), status: 502 };
+    await env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL, error = ? WHERE id = ?").bind("Pulled back", p.id).run();
+    pulled++;
+  }
+  await env.DB.batch([
+    env.DB.prepare("UPDATE clips SET status = 'draft', reviewed_at = NULL WHERE id = ? AND status = 'approved'").bind(id),
+    env.DB.prepare("UPDATE clip_auto SET pulled_back_at = ? WHERE clip_id = ?").bind(nowIso(), id),
+  ]);
+  await recordEvent(env.DB, "clip.pulled_back", id, { pulled, already_out: alreadyOut.length }, actor);
+  return { ok: true, pulled, alreadyOut };
+}
+
+/** Campaign clips for the Clipping tab (never in normal Review): waiting, approved, and what Do it for me did. */
+export async function campaignClips(env: Env) {
+  const { results } = await env.DB.prepare(
+    `SELECT c.id, c.campaign_id, k.name AS campaign, c.status, c.hook_text, c.caption, c.start_s, c.end_s, c.hidden, c.hidden_reason, c.media_token, c.cover_r2_key,
+            a.outcome AS auto_outcome, a.stop AS auto_stop, a.reason AS auto_reason, a.pulled_back_at
+       FROM clips c JOIN clip_campaigns k ON k.id = c.campaign_id LEFT JOIN clip_auto a ON a.clip_id = c.id
+      WHERE c.style_of IS NULL AND c.status IN ('draft', 'approved') ORDER BY c.created_at DESC LIMIT 100`,
+  ).all();
+  return results;
 }

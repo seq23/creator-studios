@@ -98,7 +98,7 @@ describe("Clipping routes", () => {
 
   it("the rules are read before a campaign can be clipped", async () => {
     const { id } = (await (await req("POST", "/api/clipping/campaigns", GRANT)).json()) as { id: string };
-    expect(await canClip(env, (await getCampaign(env, id))!)).toEqual({ ok: false, reason: "Read the campaign's rules first." });
+    expect(await canClip(env, (await getCampaign(env, id))!)).toMatchObject({ ok: false, stop: "RULES_NOT_READ" });
     const read = (await (await req("POST", `/api/clipping/campaigns/${id}/rules-read`)).json()) as { rules_text: string };
     expect(read.rules_text).toBe(GRANT.rules_text);
     expect(await canClip(env, (await getCampaign(env, id))!)).toEqual({ ok: true });

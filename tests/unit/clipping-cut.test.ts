@@ -74,6 +74,7 @@ const clips = () =>
     r2_key: string;
   }[];
 const light = () => raw.prepare("SELECT light, note FROM health WHERE name = ?").get(CUT_LIGHT) as { light: string; note: string } | undefined;
+const guide = () => (raw.prepare("SELECT fix_guide FROM health WHERE name = ?").get(CUT_LIGHT) as { fix_guide: string | null } | undefined)?.fix_guide;
 
 beforeEach(() => {
   env = makeEnv();
@@ -166,12 +167,17 @@ describe("the result is re-checked here", () => {
   it("a named stop with no clips stores nothing and says why", async () => {
     await apply({ campaign_id: "cmp_1", clips: [], stops: [{ stop: "MODEL_UNAVAILABLE", note: "No free model could pick the moments today, so no clip was made." }] });
     expect(clips()).toHaveLength(0);
-    expect(light()).toEqual({ light: "yellow", note: "No free model could pick the moments today, so no clip was made." });
+    expect(light()?.light).toBe("yellow");
+    expect(light()?.note).toContain("No free model could pick the moments today");
+    // its fix: the guide for the AI writer, and a sentence of what to do
+    expect(guide()).toBe("connect-openrouter");
+    expect(light()!.note.length).toBeGreaterThan("No free model could pick the moments today, so no clip was made.".length);
   });
 
   it("a failed job keeps nothing and turns its light yellow", async () => {
     await clipCutJob.onFailure(env, JOB, "cmp_1", "x");
     expect(light()?.light).toBe("yellow");
+    expect(guide()).toBe("setup-job-runner");
   });
 });
 

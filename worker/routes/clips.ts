@@ -434,8 +434,9 @@ clips.get("/", async (c) => {
   const showHidden = c.req.query("hidden") === "1";
 
   TZ.zone = c.env.AUDIENCE_TIMEZONE || "America/New_York";
-  // Styles are options inside their clip's card, never a card of their own.
-  const where = ["c.status = ?", "c.style_of IS NULL"];
+  // Styles are options inside their clip's card, never a card of their own. Campaign clips live on
+  // Clipping only (their approve re-checks rights and disclosure), never in normal Review.
+  const where = ["c.status = ?", "c.style_of IS NULL", "c.campaign_id IS NULL"];
   const binds: unknown[] = [status];
   if (door === "new" || door === "recycle") {
     where.push("d.door = ?");
@@ -488,7 +489,7 @@ clips.get("/", async (c) => {
        SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved,
        SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected,
        SUM(CASE WHEN status = 'draft' AND hidden = 1 THEN 1 ELSE 0 END) AS hidden
-     FROM clips WHERE style_of IS NULL`,
+     FROM clips WHERE style_of IS NULL AND campaign_id IS NULL`,
   ).first<{ new: number | null; approved: number | null; rejected: number | null; hidden: number | null }>();
 
   const out: ReviewList = {
@@ -534,9 +535,13 @@ clips.post("/keep", async (c) => {
 
 // ---------------------------------------------------------------- decisions
 
+/** The normal approve route's named stop for a campaign clip (CAMPAIGN_CLIP_ELSEWHERE). */
+export const CAMPAIGN_CLIP_WORDS = "This is a clipping campaign's clip. Approve it on Clipping, where its rights and #ad are checked again before it posts.";
+
 interface Decision {
   ok: boolean;
   status?: number;
+  stop?: string;
   error?: string;
   /** "Wrong words": the post was not rejected; its words are being written again. */
   rewriting?: boolean;
@@ -582,7 +587,8 @@ async function removeFiles(env: Env, keys: (string | null)[]) {
 }
 
 export async function decide(env: Env, id: string, to: ClipStatus, actor: string, reason: string | null, touched: Set<string>): Promise<Decision> {
-  const clip = await env.DB.prepare("SELECT id, dump_id, status, recipe, score, r2_key, cover_r2_key, hidden, words_pending FROM clips WHERE id = ?").bind(id).first<{
+  const clip = await env.DB.prepare("SELECT id, dump_id, status, recipe, score, r2_key, cover_r2_key, hidden, words_pending, campaign_id FROM clips WHERE id = ?").bind(id).first<{
+    campaign_id: string | null;
     words_pending: number;
     id: string;
     dump_id: string;
@@ -596,6 +602,9 @@ export async function decide(env: Env, id: string, to: ClipStatus, actor: string
   if (!clip || clip.status === "deleted") return { ok: false, status: 404, error: "That clip is gone." };
   if (clip.status === to) return { ok: true };
   if (!canTransition(clip.status, to)) return { ok: false, status: 409, error: "That clip can't be changed that way." };
+  // A campaign clip is approved only on Clipping, where its rights and disclosure are checked again
+  // and today's room is counted: approving it here would post it with none of that (named stop).
+  if (to === "approved" && clip.campaign_id) return { ok: false, status: 409, stop: "CAMPAIGN_CLIP_ELSEWHERE", error: CAMPAIGN_CLIP_WORDS };
   if ((to === "rejected" || to === "deleted" || to === "draft") && (await lockedByBuffer(env, id)))
     return { ok: false, status: 409, error: "This clip is already loaded into Buffer. Remove it from the Calendar first." };
 
@@ -650,6 +659,7 @@ export async function decide(env: Env, id: string, to: ClipStatus, actor: string
 async function single(c: Context<{ Bindings: Env; Variables: Vars }>, to: ClipStatus, reason: string | null = null) {
   const touched = new Set<string>();
   const r = await decide(c.env, c.req.param("id") ?? "", to, c.get("user").email, reason, touched);
+  if (!r.ok && r.stop) return c.json({ error: r.error, stop: r.stop }, (r.status ?? 409) as 404 | 409);
   if (!r.ok) return fail(c, (r.status ?? 409) as 404 | 409, r.error ?? "That did not work.", "review-and-approve-clips");
   await syncDumpStatus(c.env, touched);
   log.info("clip.decide", { to, rewriting: !!r.rewriting });

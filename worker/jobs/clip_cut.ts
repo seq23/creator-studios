@@ -11,7 +11,8 @@ import { setHealth } from "../lib/db";
 import { mediaToken, newId, nowIso } from "../lib/ids";
 import { log } from "../lib/log";
 import { contentRules } from "../lib/photoPosts";
-import { rightsGate, withDisclosure, type RightsKind } from "@shared/clipping";
+import { fixFor, rightsGate, withDisclosure, type RightsKind } from "@shared/clipping";
+import { autoPostCut } from "../lib/clipping";
 import { textProblems, type ContentRules } from "@shared/contentRules";
 
 export const CUT_LIGHT = "Clipping cuts";
@@ -135,7 +136,8 @@ async function applyResult(env: Env, jobId: string, refId: string | null, result
   const refused = r.campaign_id !== refId ? "The job answered for another campaign." : cutRefusal(c);
   if (refused || !c) {
     log.warn("clip_cut.refused", { why: refused ? "refused" : "gone" });
-    await setHealth(env.DB, CUT_LIGHT, "yellow", `Clips were not kept: ${refused ?? "That campaign is gone."}`, null);
+    const fix = fixFor("NOT_KEPT");
+    await setHealth(env.DB, CUT_LIGHT, "yellow", `Clips were not kept: ${refused ?? "That campaign is gone."} ${fix.fix}`, fix.guide);
     return;
   }
   const stops = (Array.isArray(r.stops) ? r.stops : [])
@@ -150,7 +152,8 @@ async function applyResult(env: Env, jobId: string, refId: string | null, result
   }
   if (!cuts.length) {
     const note = stops[0]?.note || "No clip came back from the cut.";
-    await setHealth(env.DB, CUT_LIGHT, "yellow", note, null);
+    const fix = fixFor(stops[0]?.stop ?? "JOB_FAILED", "cut");
+    await setHealth(env.DB, CUT_LIGHT, "yellow", `${note} ${fix.fix}`, fix.guide);
     log.info("clip_cut.apply", { clips: 0, stops: stops.length });
     return;
   }
@@ -172,24 +175,36 @@ async function applyResult(env: Env, jobId: string, refId: string | null, result
       "INSERT INTO assets (id, dump_id, file_name, mime_type, size_bytes, r2_key, upload_status, duration_s, raw_deleted_at) VALUES (?, ?, 'campaign video', 'video/mp4', 0, ?, 'uploaded', ?, ?)",
     ).bind(assetId, dumpId, `jobs/${jobId}/source.mp4`, dur, now),
   ];
-  for (const k of cuts)
+  const clipIds = cuts.map(() => newId("clp"));
+  for (const [i, k] of cuts.entries())
     stmts.push(
       env.DB.prepare(
         `INSERT INTO clips (id, asset_id, dump_id, start_s, end_s, recipe, hook_text, caption, platforms, score, r2_key, cover_r2_key, media_token, status, hidden, hidden_reason, look, campaign_id)
          VALUES (?, ?, ?, ?, ?, 'talking_head', ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, 'karaoke', ?)`,
-      ).bind(newId("clp"), assetId, dumpId, k.start_s, k.end_s, k.hook, k.caption, c.platforms, k.score, k.key, k.cover, mediaToken(), k.hidden ? 1 : 0, k.hidden_reason, c.id),
+      ).bind(clipIds[i], assetId, dumpId, k.start_s, k.end_s, k.hook, k.caption, c.platforms, k.score, k.key, k.cover, mediaToken(), k.hidden ? 1 : 0, k.hidden_reason, c.id),
     );
   stmts.push(
     env.DB.prepare("UPDATE clip_campaigns SET last_cut_at = ?, status = CASE WHEN status = 'found' THEN 'clipping' ELSE status END, updated_at = ? WHERE id = ?").bind(now, now, c.id),
   );
   await env.DB.batch(stmts);
   const shown = cuts.filter((k) => !k.hidden).length;
-  await setHealth(env.DB, CUT_LIGHT, shown ? "green" : "yellow", `${shown} of ${cuts.length} clips passed every check${shown < cuts.length ? "; the rest are held with the reason" : ""}.`, null);
+  const allHeld = shown ? null : fixFor("ALL_HELD");
+  await setHealth(
+    env.DB,
+    CUT_LIGHT,
+    shown ? "green" : "yellow",
+    `${shown} of ${cuts.length} clips passed every check${shown < cuts.length ? "; the rest are held with the reason" : ""}.${allHeld ? ` ${allHeld.fix}` : ""}`,
+    allHeld?.guide ?? null,
+  );
   log.info("clip_cut.apply", { clips: cuts.length, shown, stops: stops.length });
+  // Do it for me (owner, 11 Dec 2026): only when that switch is on, each new clip goes through every
+  // gate in order and posts, or is held with its reason. Off (the default): they wait for her approve tap.
+  await autoPostCut(env, clipIds);
 }
 
 async function onFailure(env: Env): Promise<void> {
-  await setHealth(env.DB, CUT_LIGHT, "yellow", "Cutting a campaign's video did not finish; nothing was kept.", null);
+  const fix = fixFor("JOB_FAILED");
+  await setHealth(env.DB, CUT_LIGHT, "yellow", `Cutting a campaign's video did not finish; nothing was kept. ${fix.fix}`, fix.guide);
 }
 
 export const clipCutJob: JobHandler = { buildSpec, applyResult, onFailure };

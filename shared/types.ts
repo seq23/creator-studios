@@ -380,4 +380,6 @@ export interface JobRow {
 export interface ApiError {
   error: string;
   fix_guide?: string;
+  /** A named stop's code (shared/clipping.ts CLIP_STOPS), beside its plain-words reason. */
+  stop?: string;
 }

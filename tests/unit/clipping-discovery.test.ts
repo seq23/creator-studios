@@ -126,8 +126,9 @@ describe("what a run ends", () => {
     await apply({ read_count: 1, campaigns: [good("one111")], seen_ids: ["one111"], stops: [] });
     await apply({ read_count: 1, campaigns: [], seen_ids: ["one111"], stops: [{ stop: "TERMS_CHANGED", note: "gone" }] });
     expect(rows().map((r) => r.status)).toEqual(["paused"]);
-    const light = raw.prepare("SELECT light FROM health WHERE name = 'Clipping discovery'").get() as { light: string };
+    const light = raw.prepare("SELECT light, fix_guide FROM health WHERE name = 'Clipping discovery'").get() as { light: string; fix_guide: string | null };
     expect(light.light).toBe("yellow");
+    expect(light.fix_guide).toBeTruthy();
   });
 
   it("a failed job is a named stop on the tab, never a silent empty list", async () => {
