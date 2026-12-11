@@ -198,7 +198,7 @@
         "AUDIENCE_TIMEZONE": "America/Chicago",
         "PHOTO_POSTS": "",
         "CONTENT_RULES": "",
-        "CLIPPING": "{\"on\":true,\"running\":false,\"postsPerAccountPerDay\":3,\"scoreFloor\":60}",
+        "CLIPPING": "{\"on\":true,\"running\":false,\"scoreFloor\":60}",
         "STUDIO_SOUND": "",
         "STUDIO_RULES": "{\"cta_phrases\":[],\"cta_link\":\"\",\"ai_note\":\"ai_images\",\"clip_target\":{\"min\":8,\"max\":15},\"bar\":70,\"place_words\":[],\"prices\":false}",
         "AUTO_REDO_FROM": "",
