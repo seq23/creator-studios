@@ -104,6 +104,7 @@ export const DEV_PHOTO_POSTS = { on: true, platforms: ["facebook", "instagram", 
 export const DEV_CONTENT_RULES = { banWords: ["insured"], blockAddresses: true, blockFaces: true, prices: [{ name: "Sample Package", usd: 500 }] };
 
 /** Local dev / e2e only: a sample call to action on an example address (never a real business's). */
+export const DEV_CLIPPING = { on: true, running: true, doItForMe: false, postsPerAccountPerDay: 3, scoreFloor: 60 };
 export const DEV_STUDIO_RULES = { cta_phrases: ["Request a quote", "Book your date"], cta_link: "https://example.com/request", ai_note: "ai_images", clip_target: { min: 6, max: 12 }, bar: 70, place_words: ["Springfield"], prices: false };
 
 /** The wrangler env block for one studio. Pure. */
@@ -147,6 +148,8 @@ export function envBlock(s, themes) {
       // into the JSON the deploy's live secret check parses (22 Oct 2026: deploy:all stopped at sample2).
       PHOTO_POSTS: s.photoPosts ? JSON.stringify(s.photoPosts) : "",
       CONTENT_RULES: s.contentRules ? JSON.stringify(s.contentRules) : "",
+      // Clipping tab, its master switch default and hands-off mode (shared/clipping.ts parseClipping); "" = off.
+      CLIPPING: s.clipping ? JSON.stringify(Object.fromEntries(Object.entries(s.clipping).filter(([k]) => !k.startsWith("_")))) : "",
       // Camera sound and voice defaults (shared/sound.ts soundSettings); "" = the plain defaults.
       STUDIO_SOUND: s.sound ? JSON.stringify({ cameraSound: s.sound.cameraSound, voice: s.sound.voice }) : "",
       // Clip rules: call to action, Made with AI, clips per dump, review bar (shared/studioRules.ts); "" = the plain defaults.
@@ -198,6 +201,7 @@ export function wranglerConfig({ studios, themes }) {
       // Local dev and e2e exercise photo posts with a sample rule set (no real business's words).
       PHOTO_POSTS: JSON.stringify(DEV_PHOTO_POSTS),
       CONTENT_RULES: JSON.stringify(DEV_CONTENT_RULES),
+      CLIPPING: JSON.stringify(DEV_CLIPPING),
       STUDIO_SOUND: "",
       STUDIO_RULES: JSON.stringify(DEV_STUDIO_RULES),
       AUTO_REDO_FROM: "",
