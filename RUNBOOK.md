@@ -78,9 +78,10 @@ generated (`npm run studio:gen`).
 | Porch & Party (slug sample1) | https://pnpstudio.spryexecutiveos.com | https://sample1-studio.spryexecutiveos.com and https://sample1studio.seq-taylor.workers.dev → 301 |
 | Ashly Studio (slug ashly, was Sample 2) | https://ashly-studio.spryexecutiveos.com | https://sample2-studio.spryexecutiveos.com and https://sample2studio.seq-taylor.workers.dev → 301 |
 | Sample 3 | https://sample3-studio.spryexecutiveos.com | https://sample3studio.seq-taylor.workers.dev → 301 |
+| Clips Studio (slug clips, the host's own clipping studio) | https://clips-studio.spryexecutiveos.com (after `npm run studio:create clips`) | https://clipsstudio.seq-taylor.workers.dev → 301 |
 
 The hostname is the `hostname` field of the registry entry; renaming a studio is that field plus
-`npm run studio:deploy <slug>` (README "Rename a studio"). Only these four names on the zone belong
+`npm run studio:deploy <slug>` (README "Rename a studio"). Only these names on the zone belong
 to this repo: the apex site and the `mail.` email records are not ours and are never touched.
 
 Platform sender (login codes only): `Studio sign-in <login@mail.spryexecutiveos.com>`, the host's own
@@ -201,6 +202,66 @@ Brand Profile is locked: free web search (common.Web) and at most 2 free AI call
 stored in `niche_playbooks`, sent once as a short note (email kind `niche_note`; Porch & Party's goes
 only to NOTIFY_EMAIL) and shown on the Brand page. Health light: "What's working in your niche". A
 failed run retries after 3 days; the clips use the last playbook meanwhile.
+
+## Clipping
+
+What it does and the gates: README "Clipping". The host's studio is `clips`: Clipping on, master
+switch off (`running: false`), Do it for me on by default.
+
+**Making the clips studio** (once; the host runs it): its 0600 files in `<secrets dir>/clips/`:
+`OWNER_EMAIL` (required), and optional `OPENROUTER_API_KEY`, `RESEND_API_KEY`, `STUDIO_EMAIL_FROM` (a
+missing one is a named stop and that service stays in practice mode); the shared `PLATFORM_RESEND_API_KEY`
+and `DEVELOPER_EMAIL` files; `gh auth login` (the job token). Then `npm run studio:create clips`: it
+makes the D1 and R2, writes the D1 id into `studios/clips.json` (commit it), deploys, sets the
+secrets and the GitHub secret `JOB_SHARED_SECRET_CLIPS`, and smokes it. Until then every `--all` run
+(deploy, secrets, parity) leaves it out with `NAMED STOP [STUDIO_NOT_CREATED] clips`.
+
+**The gates, in order** (Do it for me): rights → disclosure first → the critic → the buyer read
+(a model; unsure holds) → the legal line. A failed gate holds the clip with its stop
+(`SWITCHED_OFF`, `NO_RIGHTS`, `CAMPAIGN_CLOSED`, `NO_DISCLOSURE`, `CRITIC_HELD`, `BUYER_READ_NO`,
+`BUYER_READ_UNSURE`, `LEGAL_LINE`) and reason; every outcome is a `clip_auto` row:
+
+```bash
+npx wrangler d1 execute creator-studios-clips-db --remote --env clips --command "SELECT clip_id, outcome, stop, reason, pulled_back_at, created_at FROM clip_auto ORDER BY created_at DESC LIMIT 20"
+```
+
+**Pull back**: the clip's Pull back on Clipping (posts not yet out leave the calendar and Buffer;
+one already out is named). Everything: Do it for me off, or the master switch off (the hourly
+Buffer run takes still-planned campaign clips off with their reason).
+
+**Lights** (fix guides in `shared/clipping.ts` `CLIPPING_FIX`, all `help/guides/clipping.md` unless named):
+
+| Light | Stop | Fix |
+| --- | --- | --- |
+| Clipping discovery | `ROBOTS_DISALLOW` | nothing: skipped while the marketplace asks robots not to read it |
+| Clipping discovery | `LIST_UNREADABLE` | nothing: read again at the next refresh (Refresh to try now) |
+| Clipping discovery | `TERMS_CHANGED` | its campaigns pause until its terms grant clip rights again; add one by hand with its rights line |
+| Clipping discovery / cuts | `MODEL_UNAVAILABLE` | `connect-openrouter`: check the AI writer on Setup; the free daily limit resets overnight |
+| Clipping discovery | `NOTHING_FOUND` | nothing: no campaign with written clip rights was open |
+| Clipping discovery / cuts | `JOB_FAILED` | `setup-job-runner`: check the job runner on Setup, then Refresh or Clip it again |
+| Clipping cuts | `LINK_REFUSED` / `DOWNLOAD_FAILED` | check the campaign's video link; Clip it again later |
+| Clipping cuts | `TOO_LONG` / `NO_SPEECH` / `NOTHING_FOUND` | pick a shorter, talking or stronger video from the campaign |
+| Clipping cuts | `ALL_HELD` | each clip says why; Clip it again or pick another video |
+| Clipping cuts | `NOT_KEPT` | the campaign changed while it was cut; check its card, Clip it again |
+| Clipping posts | `POST_HELD` | open the clip on Clipping (it names the check); approve again once fixed |
+
+**A TEST campaign** (never a real brand, never a real channel): `selftest-clipping.yml` job `run`,
+on a pull request that touches the clipping code or by hand:
+
+```bash
+gh workflow run selftest-clipping.yml --ref <branch>     # then: wait-runs seq23/creator-studios --sha <sha>
+```
+
+It starts the local Worker (`tests/e2e/serve.sh`: fresh D1 and R2, fake Buffer, model and email),
+adds the TEST campaign (TEST in its name and rules, `is_test`, the public-domain NASA STS-135 video
+on archive.org) through the real routes, taps Clip it, runs `jobs/clipping_test_run.py` (the real cut
+with the self-test's stand-in moment picker, since a pull request has no model key; it refuses any
+Worker not on the runner and any campaign not marked TEST), and the Worker applies the result and
+runs the gates. `scripts/clipping-test-run.mjs` fails the run unless every clip has an outcome (held
+with its reason, or posted to the planner only), every caption leads with `#ad`, and no post reached
+a channel. Receipts: the run's `clipping-test-run-TEST` artifact (`receipts.json`). Locally:
+`E2E_PORT=8931 bash tests/e2e/serve.sh` in one shell, `E2E_PORT=8931 node scripts/clipping-test-run.mjs`
+in another (needs the job's Python tools; JOB_HEAVY=1 installs them).
 
 ## Deploy pipeline
 
