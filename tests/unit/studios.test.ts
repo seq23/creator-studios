@@ -8,7 +8,7 @@ import path from "node:path";
 import { dispatchBody } from "@worker/services/github";
 import { envName, studioSlug } from "@worker/env";
 // @ts-expect-error plain .mjs, no types
-import { DEVELOPER_EMAIL_FILE, envBlock, loadRegistry, parseSecretList, PLATFORM_FROM, resolveSource, secretPlan, themeFor, withUrls, wranglerConfig } from "../../scripts/studio.mjs";
+import { DEVELOPER_EMAIL_FILE, envBlock, loadRegistry, madeStudios, parseSecretList, PLATFORM_FROM, resolveSource, secretPlan, themeFor, withUrls, wranglerConfig } from "../../scripts/studio.mjs";
 // @ts-expect-error plain .mjs validator, no types
 import registryNoEmails, { checkRegistryText } from "../../scripts/validators/registry-no-emails.mjs";
 // @ts-expect-error plain .mjs validator, no types
@@ -33,7 +33,11 @@ const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 describe("the registry", () => {
   it("has Hadiyah (host accounts), Porch & Party (host accounts for email, AI writing and jobs since 22 Oct 2026; was Sample 1) and two sample studios (clients) at the agreed URLs", () => {
     const by = Object.fromEntries(reg.studios.map((s: { slug: string }) => [s.slug, s]));
-    expect(Object.keys(by).sort()).toEqual(["ashly", "hadiyah", "mercedes", "sample1", "sample3", "sheila"]);
+    expect(Object.keys(by).sort()).toEqual(["ashly", "clips", "hadiyah", "mercedes", "sample1", "sample3", "sheila"]);
+    // Owner, 11 Dec 2026 ("do it for me for clipping"): the host's own clips studio. Clipping on but not running (fully off
+    // until she taps the switch), Do it for me left at its default (on). No D1 id until studio:create writes it back.
+    expect(by.clips).toMatchObject({ kind: "host-accounts", appName: "Clips Studio", theme: "slate", hostname: "clips-studio.spryexecutiveos.com", worker: "clipsstudio", d1: { name: "creator-studios-clips-db" }, r2: { bucket: "creator-studios-clips-files" }, githubRepo: "seq23/creator-studios", jobSecretOnHostRepo: true, hostKeys: ["OPENROUTER_API_KEY", "RESEND_API_KEY", "STUDIO_EMAIL_FROM"], clipping: { on: true, running: false } });
+    expect(by.clips.clipping).not.toHaveProperty("doItForMe");
     // Owner's word 23 Oct 2026 ("One codebase"): Sheila's and Mercedes' studios joined with their own Worker, D1, R2 and data; Sheila got a proper address (her workers.dev link 301s to it), Mercedes keeps her domain.
     expect(by.sheila).toMatchObject({ kind: "host-accounts", appName: "Sheila Studio", theme: "sheila", hostname: "sheila-studio.spryexecutiveos.com", worker: "sheilastudio", workersDevUrl: "https://sheilastudio.seq-taylor.workers.dev", d1: { name: "sheila-creator-dashboard-db", id: "f2ddb225-deb9-42e6-b77c-3a122621792f" }, r2: { bucket: "sheila-creator-dashboard-files" }, githubRepo: "seq23/creator-studios", jobSecretOnHostRepo: true, hostKeys: ["RESEND_API_KEY", "STUDIO_EMAIL_FROM"] });
     expect(by.mercedes).toMatchObject({ kind: "host-accounts", appName: "Mercedes Studio", theme: "mercedes", hostname: "dashboard.justbeingmercedes.com", worker: "mercedesstudio", d1: { name: "mercedes-creator-dashboard-db", id: "ab67b7cc-20fc-42da-a48f-f9d7c4b11e76" }, r2: { bucket: "mercedes-creator-dashboard-files" }, githubRepo: "seq23/creator-studios", jobSecretOnHostRepo: true, hostKeys: ["OPENROUTER_API_KEY", "RESEND_API_KEY", "STUDIO_EMAIL_FROM"], openrouterOrder: "host-first" });
@@ -55,6 +59,22 @@ describe("the registry", () => {
     }
     for (const n of [3]) expect(by[`sample${n}`]).toMatchObject({ kind: "client", appName: `Sample ${n} Studio`, theme: "slate", hostname: `sample${n}-studio.spryexecutiveos.com`, url: `https://sample${n}-studio.spryexecutiveos.com`, workersDevUrl: `https://sample${n}studio.seq-taylor.workers.dev` });
     for (const s of reg.studios) expect(s, s.slug).not.toHaveProperty("ownerEmail");
+  });
+
+  it("a studio not created yet (no D1 id) is left out of every --all run by name, never silently, and a registry with nothing made is refused", () => {
+    const made = { slug: "a", d1: { name: "a-db", id: "1111" } };
+    const fresh = { slug: "clips", d1: { name: "clips-db" } };
+    const r = madeStudios([made, fresh]);
+    expect(r.made.map((s: { slug: string }) => s.slug)).toEqual(["a"]);
+    expect(r.stops).toHaveLength(1);
+    expect(r.stops[0]).toMatch(/STUDIO_NOT_CREATED/);
+    expect(r.stops[0]).toContain("npm run studio:create clips");
+    expect(madeStudios([made]).stops).toEqual([]);
+    expect(() => madeStudios([fresh])).toThrow(/Rule 0/);
+    // the live registry: every studio but the new clips studio has its D1
+    const live = madeStudios(reg.studios);
+    expect(live.made.length).toBe(reg.studios.length - live.stops.length);
+    expect(live.made.map((s: { slug: string }) => s.slug)).toContain("hadiyah");
   });
 
   it("wrangler.jsonc is exactly what the registry generates (validator studios-generated)", async () => {
@@ -153,7 +173,7 @@ describe("guard (b): studio A's D1 and R2 are never studio B's", () => {
   it("passes on the repo: every studio has its own Worker, D1, R2 and URL", async () => {
     const r = await studioIsolation({ root });
     expect(r.problems).toEqual([]);
-    expect(r.items).toBe(6);
+    expect(r.items).toBe(7);
     const all = reg.studios.flatMap((s: { d1: { name: string }; r2: { bucket: string } }) => [s.d1.name, s.r2.bucket]);
     expect(new Set(all).size).toBe(all.length);
   });
@@ -278,7 +298,7 @@ describe("the owner email and the platform sender are never committed config", (
   it("validator registry-no-emails passes on the repo and fails on a committed address or an ownerEmail field (negative proof)", async () => {
     const r = await registryNoEmails({ root });
     expect(r.problems).toEqual([]);
-    expect(r.items).toBe(7);
+    expect(r.items).toBe(8);
     expect(checkRegistryText("x.json", '{"note":"local dev uses owner@studio.example"}')).toEqual([]);
     expect(checkRegistryText("hadiyah.json", '{"note":"someone@client.example"}').join("\n")).toMatch(/hadiyah\.json: an email address \(s…@client\.example\) is committed/);
     expect(checkRegistryText("hadiyah.json", '{"ownerEmail":""}').join("\n")).toMatch(/an ownerEmail field/);

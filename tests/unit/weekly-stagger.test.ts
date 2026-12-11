@@ -9,7 +9,7 @@ import { laneFor } from "@worker/crons/index";
 // @ts-expect-error plain .mjs module
 import { cronsFor, loadRegistry } from "../../scripts/studio.mjs";
 
-const WANT: Record<string, string> = { hadiyah: "0 11 * * 1", mercedes: "20 11 * * 1", sheila: "40 11 * * 1", sample1: "0 12 * * 1", ashly: "20 12 * * 1" };
+const WANT: Record<string, string> = { hadiyah: "0 11 * * 1", mercedes: "20 11 * * 1", sheila: "40 11 * * 1", sample1: "0 12 * * 1", ashly: "20 12 * * 1", clips: "40 12 * * 1" };
 
 describe("Monday lanes, staggered", () => {
   const reg = loadRegistry(path.resolve(__dirname, "../.."));

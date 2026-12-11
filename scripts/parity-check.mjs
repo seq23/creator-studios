@@ -6,7 +6,7 @@
 // code, down, or answering as another studio fails the run loudly. Zero studios is a failure (Rule 0).
 //   node scripts/parity-check.mjs [--expect=<sha>]
 import { spawnSync } from "node:child_process";
-import { loadRegistry } from "./studio.mjs";
+import { loadRegistry, madeStudios, sayStops } from "./studio.mjs";
 
 /** Problems for one run. Pure: studios [{slug,url}], health {slug: json|null}, expected sha. */
 export function checkParity(studios, health, expected) {
@@ -35,7 +35,9 @@ function expectedSha() {
 }
 
 async function main() {
-  const { studios } = loadRegistry();
+  // A studio not created yet (no D1 id, studio:create not run) has nothing to answer: named, left out.
+  const { made: studios, stops } = madeStudios(loadRegistry().studios);
+  sayStops(stops);
   const expected = expectedSha();
   const health = {};
   for (const s of studios) {

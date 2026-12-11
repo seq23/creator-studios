@@ -80,6 +80,23 @@ export function loadRegistry(root = ROOT) {
 }
 
 /**
+ * The studios a "--all" run (deploy, secrets, parity) acts on: those already made. A new registry entry
+ * has no D1 id until `npm run studio:create <slug>` makes its D1, R2 and Worker and writes the id back,
+ * so it may land on main first without turning every later deploy red (deploy.yml runs deploy:all,
+ * and one throw would also stop the studios after it). Each one left out is a NAMED STOP line, never
+ * silent; a registry with nothing made is an error (Rule 0). Pure.
+ */
+export function madeStudios(studios) {
+  const notMade = studios.filter((s) => !s.d1?.id);
+  const made = studios.filter((s) => s.d1?.id);
+  if (studios.length && !made.length) throw new Error("no studio in the registry has been created yet (Rule 0)");
+  return { made, stops: notMade.map((s) => `NAMED STOP [STUDIO_NOT_CREATED] ${s.slug}: not created yet, so it is left out; run npm run studio:create ${s.slug}`) };
+}
+export function sayStops(stops, env = process.env) {
+  for (const stop of stops) console.log(env.GITHUB_ACTIONS ? `::warning::${stop}` : stop);
+}
+
+/**
  * A registry entry names its `hostname` (its own custom domain, attached as a Workers Custom
  * Domain on deploy); the URLs are derived from it, so renaming a studio is one field. `url` is the
  * studio's one public address (PUBLIC_BASE_URL: links, cookies, OAuth redirects); `workersDevUrl`
@@ -579,8 +596,10 @@ export function buildSha(env = process.env) {
 
 async function deploy(target) {
   const reg = loadRegistry();
-  const list = target === "--all" ? reg.studios : [studioBySlug(target).s];
-  if (!list.length) throw new Error("no studios in the registry");
+  if (!reg.studios.length) throw new Error("no studios in the registry");
+  const all = target === "--all" ? madeStudios(reg.studios) : null;
+  if (all) sayStops(all.stops);
+  const list = all ? all.made : [studioBySlug(target).s];
   gen();
   run("npm", ["run", "build"], { quiet: true });
   // Guard (a) on what is about to ship: no host identifier in the client or Worker bundle.
@@ -797,7 +816,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const refresh = process.argv.includes("--refresh");
       // --only=NAME,NAME limits a run to those secrets (e.g. the platform sender on every studio).
       const only = process.argv.find((x) => x.startsWith("--only="))?.slice(7).split(",").filter(Boolean) ?? null;
-      for (const slug of arg === "--all" ? loadRegistry().studios.map((x) => x.slug) : [arg]) {
+      const all = arg === "--all" ? madeStudios(loadRegistry().studios) : null;
+      if (all) sayStops(all.stops);
+      for (const slug of all ? all.made.map((x) => x.slug) : [arg]) {
         console.log(`==> ${slug}: secrets${refresh ? " (refresh)" : ""}`);
         secrets(slug, { refresh, only });
       }

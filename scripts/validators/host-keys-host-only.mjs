@@ -34,6 +34,9 @@ export const ALLOWED = Object.freeze({
   mercedes: ["OPENROUTER_API_KEY", "RESEND_API_KEY", "STUDIO_EMAIL_FROM"],
   // owner decision 2 Nov 2026: Ashly Studio uses the host's keys like Hadiyah
   ashly: ["OPENROUTER_API_KEY", "RESEND_API_KEY", "STUDIO_EMAIL_FROM", "FIRECRAWL_API_KEY", "HUNTER_API_KEY"],
+  // Owner's ask 11 Dec 2026 ("do it for me for clipping"): the host's own clips studio runs its AI
+  // writing (free models only) and studio email on the host's accounts.
+  clips: ["OPENROUTER_API_KEY", "RESEND_API_KEY", "STUDIO_EMAIL_FROM"],
 });
 
 /** Pinned: the studios whose host OpenRouter key goes FIRST, her pasted key the backup. Every other studio: pasted wins. */
