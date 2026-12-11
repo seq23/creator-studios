@@ -27,6 +27,7 @@ jobs:
         with:
           node-version: 24
       - name: Read Porch & Party's confirmed Studio receipts
+        id: receipts
         env:
           PNP_JOB_SECRET: ${{ secrets.JOB_SHARED_SECRET_SAMPLE1 }}
         run: node scripts/pnp-growth-receipts.mjs
@@ -41,6 +42,7 @@ jobs:
         run: |
           bash scripts/land-data-pr.sh "$FILE" "ledger/pnp-${{ github.run_id }}" "chore: refresh Porch & Party receipt digests"
       - name: Send confirmed receipts to the growth ledger
+        if: steps.receipts.outputs.count != '0'
         uses: seq23/boss-os/.github/actions/ledger-rows@ef7270e2e758acb8dd166db4143e93c3563e228a
         with:
           business: porch-and-party

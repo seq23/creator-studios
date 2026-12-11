@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 const secret = process.env.PNP_JOB_SECRET;
@@ -22,3 +22,9 @@ const file = "data/ledger/porch-and-party-posted.json";
 await mkdir(dirname(file), { recursive: true });
 await writeFile(file, JSON.stringify(rows.map(({ channel, id, at }) => ({ channel, id, at })), null, 2) + "\n");
 console.log(`OUTPUT P&P Studio: ${rows.length} confirmed receipts`);
+if (process.env.GITHUB_OUTPUT) {
+  await appendFile(process.env.GITHUB_OUTPUT, `count=${rows.length}\n`);
+}
+if (rows.length === 0) {
+  console.log("NAMED STOP [NO_POSTS_TO_LEDGER] Studio confirmed zero receipts in the last 8 days.");
+}
