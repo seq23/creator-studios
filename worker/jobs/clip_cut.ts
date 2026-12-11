@@ -198,7 +198,7 @@ async function applyResult(env: Env, jobId: string, refId: string | null, result
   );
   log.info("clip_cut.apply", { clips: cuts.length, shown, stops: stops.length });
   // Do it for me (owner, 11 Dec 2026): only when that switch is on, each new clip goes through every
-  // gate in order and posts, or is held with its reason. Off (the default): they wait for her approve tap.
+  // gate in order and posts, or is held with its reason. Off: they wait for her approve tap.
   await autoPostCut(env, clipIds);
 }
 
