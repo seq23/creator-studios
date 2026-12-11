@@ -16,7 +16,7 @@ for (const rows of [[], [{ id: 'a'.repeat(64), channel: 'instagram', at: '2026-1
     });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readFileSync(output, 'utf8').trim(), 'count=' + rows.length);
-    assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'data/ledger/porch-and-party-posted.json'))), rows.map(({channel,id,at}) => ({channel,id,at})));
+    assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'data/ledger/porch-and-party-posted.json'), 'utf8')), rows.map(({channel,id,at}) => ({channel,id,at})));
     if (rows.length === 0) assert.match(result.stdout, /NO_POSTS_TO_LEDGER/);
   });
 }
