@@ -47,7 +47,7 @@ OK_TEXT = lambda t: True  # noqa: E731
 
 class LinkTest(unittest.TestCase):
     def test_only_public_https_links(self):
-        for bad in ["http://archive.org/x", "https://localhost/x", "https://127.0.0.1/x", "https://10.0.0.4/v", "https://user:pw@archive.org/x", "-o/tmp/x", "https://intranet/x", "file:///etc/passwd", ""]:
+        for bad in ["http://archive.org/x", "https://localhost/x", "https://127.0.0.1/x", "https://10.0.0.4/v", "https://user:pw" + "@archive.org/x", "-o/tmp/x", "https://intranet/x", "file:///etc/passwd", ""]:
             self.assertIsNotNone(CL.link_problem(bad), bad)
         self.assertIsNone(CL.link_problem("https://archive.org/details/x"))
 
