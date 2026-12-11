@@ -5,7 +5,9 @@ import type { Env, Vars } from "../env";
 import { requireOwner, requireUser } from "../lib/auth";
 import { getSetting, listHealth, recordEvent, setSetting } from "../lib/db";
 import { fail, isEmail, readJson } from "../lib/http";
-import { DEFAULT_FEATURES, DEFAULT_RECYCLE_COOLDOWN_DAYS, DEFAULT_RUNWAY_THRESHOLD_WEEKS, DEFAULT_WEEKLY_CAPS, HARD_CAP_PER_CHANNEL_PER_WEEK, PLATFORMS } from "@shared/constants";
+import { DEFAULT_FEATURES, DEFAULT_RECYCLE_COOLDOWN_DAYS, DEFAULT_RUNWAY_THRESHOLD_WEEKS, DEFAULT_WEEKLY_CAPS, PLATFORMS, PLATFORM_LABEL } from "@shared/constants";
+import { planCap, planWords } from "@shared/bufferPlan";
+import { readBufferPlan } from "../lib/bufferPlan";
 import type { Features, SettingsShape } from "@shared/types";
 import { cleanSound, soundSettings, type SoundSettings } from "@shared/sound";
 import { cleanRules, rulesProblem, studioRules } from "@shared/studioRules";
@@ -21,9 +23,9 @@ export const settings = new Hono<{ Bindings: Env; Variables: Vars }>();
 settings.use("*", requireUser);
 
 export async function readSettings(env: Env): Promise<SettingsShape> {
-  const [weekly_caps, hard_cap_per_channel, runway_threshold_weeks, notify_emails, posting_slots_source, features, recycle_cooldown_days, helper_email] = await Promise.all([
+  const [weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails, posting_slots_source, features, recycle_cooldown_days, helper_email] = await Promise.all([
     getSetting(env.DB, "weekly_caps", DEFAULT_WEEKLY_CAPS),
-    getSetting(env.DB, "hard_cap_per_channel", HARD_CAP_PER_CHANNEL_PER_WEEK),
+    readBufferPlan(env),
     getSetting(env.DB, "runway_threshold_weeks", DEFAULT_RUNWAY_THRESHOLD_WEEKS),
     getSetting<string[]>(env.DB, "notify_emails", []),
     getSetting<"research" | "custom">(env.DB, "posting_slots_source", "research"),
@@ -32,7 +34,7 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
     getSetting<string | null>(env.DB, "helper_email", null),
   ]);
   const emails = notify_emails.length ? notify_emails : [env.OWNER_EMAIL];
-  return { weekly_caps, hard_cap_per_channel, runway_threshold_weeks, notify_emails: emails, posting_slots_source, features, recycle_cooldown_days, helper_email, audience_timezone: env.AUDIENCE_TIMEZONE, sound: await readSound(env) };
+  return { weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails: emails, posting_slots_source, features, recycle_cooldown_days, helper_email, audience_timezone: env.AUDIENCE_TIMEZONE, sound: await readSound(env) };
 }
 
 settings.get("/", async (c) => c.json(await readSettings(c.env)));
@@ -41,9 +43,11 @@ settings.patch("/", requireOwner, async (c) => {
   const body = await readJson<Partial<SettingsShape>>(c);
   if (!body) return fail(c, 400, "Nothing to save.");
   if (body.weekly_caps) {
+    const plan = await readBufferPlan(c.env);
     for (const p of PLATFORMS) {
       const n = Number(body.weekly_caps[p]);
-      if (!Number.isInteger(n) || n < 0 || n > HARD_CAP_PER_CHANNEL_PER_WEEK) return fail(c, 422, `Posts per week must be 0 to ${HARD_CAP_PER_CHANNEL_PER_WEEK}.`);
+      const max = planCap(plan, p);
+      if (!Number.isInteger(n) || n < 0 || n > max) return fail(c, 422, `${PLATFORM_LABEL[p]} posts per week must be 0 to ${max} (${planWords(plan)}).`);
     }
     await setSetting(c.env.DB, "weekly_caps", { tiktok: body.weekly_caps.tiktok, instagram: body.weekly_caps.instagram, youtube: body.weekly_caps.youtube });
   }

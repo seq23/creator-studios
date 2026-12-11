@@ -1,4 +1,4 @@
-// Settings (section 4): posting caps (max 10), times, audience time zone, runway threshold,
+// Settings (section 4): posting caps (up to the studio's Buffer plan, shared/bufferPlan.ts), times, audience time zone, runway threshold,
 // emails, connections + Health panel, feature switches, help, helper login.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -10,6 +10,7 @@ import { foldHealth } from "../lib/health";
 import { Card, Dot, Empty, HelpButton, PageHead, Skeleton, Stepper, Switch, useLoad, useToast } from "../components/ui";
 import { useApp } from "../state";
 import { PLATFORMS, PLATFORM_LABEL } from "@shared/constants";
+import { planCap, planWords } from "@shared/bufferPlan";
 import { Icon } from "../components/Icon";
 import { EditingCard } from "../components/EditingSettings";
 import { AUTO_VOICE_HINT, NO_RECORDING_HINT } from "@shared/autoVoice";
@@ -89,9 +90,9 @@ export function Settings() {
                 <div key={p} className="set-row">
                   <div className="set-text">
                     <div className="set-label">{PLATFORM_LABEL[p]} per week</div>
-                    <div className="hint">max {draft.hard_cap_per_channel}</div>
+                    <div className="hint">up to {planCap(draft.buffer_plan, p)} on {planWords(draft.buffer_plan)}</div>
                   </div>
-                  <Stepper label={`${PLATFORM_LABEL[p]} posts per week`} value={draft.weekly_caps[p]} max={draft.hard_cap_per_channel} onChange={(n) => owner && save({ weekly_caps: { ...draft.weekly_caps, [p]: n } })} />
+                  <Stepper label={`${PLATFORM_LABEL[p]} posts per week`} value={draft.weekly_caps[p]} max={planCap(draft.buffer_plan, p)} onChange={(n) => owner && save({ weekly_caps: { ...draft.weekly_caps, [p]: n } })} />
                 </div>
               ))}
               <div className="hint nums">

@@ -19,7 +19,8 @@ import type { FillResult, FillState } from "@shared/posts";
 import { readSettings } from "./settings";
 import { getBuffer } from "../services/buffer";
 import { newId, nowIso } from "../lib/ids";
-import { HARD_CAP_PER_CHANNEL_PER_WEEK, PLATFORMS, PLATFORM_LABEL, type Platform } from "@shared/constants";
+import { PLATFORMS, PLATFORM_LABEL, type Platform } from "@shared/constants";
+import { channelCap } from "@shared/bufferPlan";
 import type { ClipRow, PostRow } from "@shared/types";
 
 /** How far one "More like this" / "Less like this" moves a kind up or down the week (scores are 0–1). */
@@ -83,7 +84,7 @@ export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: nu
     .filter((r) => !(opts.respectHeld && r.held && !hasActive.has(r.id)))
     .map((r) => ({ id: r.id, asset_id: r.asset_id, score: r.score + lean(r.clip_type), door: r.door, full: !!r.full_video, kind: r.clip_type, platforms: (r.full_video ? ["youtube"] : parseJson<Platform[]>(r.platforms, [...PLATFORMS])).filter((p): p is Platform => PLATFORMS.includes(p as Platform)) }));
 
-  const caps = Object.fromEntries(PLATFORMS.map((p) => [p, Math.min(s.weekly_caps[p] ?? 0, s.hard_cap_per_channel, HARD_CAP_PER_CHANNEL_PER_WEEK)])) as Record<Platform, number>;
+  const caps = Object.fromEntries(PLATFORMS.map((p) => [p, channelCap(s.weekly_caps[p], s.buffer_plan, p)])) as Record<Platform, number>;
   const weeks = Math.max(1, Math.min(opts.weeks ?? PLAN_AHEAD_WEEKS, MAX_PLAN_WEEKS));
   const startWeek = Math.max(0, Math.min(opts.startWeek ?? 0, MAX_PLAN_WEEKS));
   const now = nowIso();
@@ -121,7 +122,7 @@ async function countInWeek(env: Env, platform: Platform, iso: string, excludeIds
 
 async function capFor(env: Env, platform: Platform): Promise<number> {
   const s = await readSettings(env);
-  return Math.min(s.weekly_caps[platform] ?? 0, s.hard_cap_per_channel, HARD_CAP_PER_CHANNEL_PER_WEEK);
+  return channelCap(s.weekly_caps[platform], s.buffer_plan, platform);
 }
 
 /** Pull a post back out of Buffer (move, unschedule, swap). Never loses the post if Buffer is down. */

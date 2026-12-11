@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { exceedsCap, orderForWeek, planWeek, slotsForWeek, weekBounds, zonedToUtc, type SchedulableClip } from "@worker/domain/slotting";
-import { DEFAULT_WEEKLY_CAPS, HARD_CAP_PER_CHANNEL_PER_WEEK, LAUNCH_SLOTS } from "@shared/constants";
+import { DEFAULT_WEEKLY_CAPS, LAUNCH_SLOTS, PLATFORMS, type Platform } from "@shared/constants";
+import { bufferPlan, channelCap } from "@shared/bufferPlan";
 
 const TZ = "America/New_York";
 
@@ -35,9 +36,27 @@ describe("slotsForWeek", () => {
     expect(s.instagram).toHaveLength(7);
     expect(s.youtube).toHaveLength(5);
   });
-  it("never exceeds the hard cap even if settings ask for more", () => {
-    const s = slotsForWeek(monday, TZ, { tiktok: 50, instagram: 50, youtube: 50 });
-    for (const list of Object.values(s)) expect(list.length).toBeLessThanOrEqual(HARD_CAP_PER_CHANNEL_PER_WEEK);
+  it("the cap follows the Buffer plan: the free plan holds a big setting to the plan's limit", () => {
+    const plan = bufferPlan(null);
+    const caps = Object.fromEntries(PLATFORMS.map((p) => [p, channelCap(50, plan, p)])) as Record<Platform, number>;
+    const s = slotsForWeek(monday, TZ, caps);
+    for (const p of PLATFORMS) expect(s[p].length).toBe(Math.min(caps[p], 50));
+  });
+  it("a paid plan gets every post it allows, at distinct times spread inside the week", () => {
+    const plan = bufferPlan({ postsPerChannel: 2000 });
+    const caps = Object.fromEntries(PLATFORMS.map((p) => [p, channelCap(30, plan, p)])) as Record<Platform, number>;
+    const s = slotsForWeek(monday, TZ, caps);
+    const { end } = weekBounds(new Date("2026-09-23T12:00:00Z"), TZ);
+    expect(weekBounds(new Date("2026-09-23T12:00:00Z"), TZ).start).toBe(monday);
+    for (const p of PLATFORMS) {
+      expect(s[p]).toHaveLength(30);
+      expect(new Set(s[p]).size).toBe(30);
+      expect([...s[p]].sort()).toEqual(s[p]);
+      for (const t of s[p]) expect(t >= monday && t < end).toBe(true);
+    }
+    // her own best times are all still there; the extras go between them
+    const ten = slotsForWeek(monday, TZ, { tiktok: 10, instagram: 7, youtube: 5 });
+    for (const p of PLATFORMS) for (const t of ten[p]) expect(s[p]).toContain(t);
   });
   it("keeps every slot inside the week and in local time", () => {
     const s = slotsForWeek(monday, TZ, DEFAULT_WEEKLY_CAPS);

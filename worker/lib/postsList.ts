@@ -10,7 +10,8 @@ import { readStudioRules } from "./studioRules";
 import { weekBounds } from "../domain/slotting";
 import { ACTIVE_STATUSES } from "../domain/sync";
 import { postCounts, type CountRow } from "../domain/postCounts";
-import { HARD_CAP_PER_CHANNEL_PER_WEEK, PLATFORMS, type Platform } from "@shared/constants";
+import { PLATFORMS, type Platform } from "@shared/constants";
+import { channelCap } from "@shared/bufferPlan";
 import { isFinalCaption, postText } from "@shared/postText";
 import { withAiLabel } from "@shared/contentRules";
 import { connectTo, SOCIAL_LABEL, SOCIAL_SETUP, type ItemKind, type Social, type SocialPostStatus } from "@shared/photoPosts";
@@ -43,7 +44,7 @@ export async function clipWeekLimits(env: Env, now = new Date()): Promise<WeekLi
   const s = await readSettings(env);
   const { start, end } = weekBounds(now, s.audience_timezone);
   const { results } = await env.DB.prepare(`SELECT platform, COUNT(*) AS n FROM posts WHERE status IN (${ACTIVE_STATUSES.map((x) => `'${x}'`).join(",")}) AND scheduled_at >= ? AND scheduled_at < ? GROUP BY platform`).bind(start, end).all<{ platform: Platform; n: number }>();
-  return PLATFORMS.map((p) => ({ platform: p, label: CLIP_PLATFORM[p], used: results.find((r) => r.platform === p)?.n ?? 0, cap: Math.min(s.weekly_caps[p] ?? 0, s.hard_cap_per_channel, HARD_CAP_PER_CHANNEL_PER_WEEK) }));
+  return PLATFORMS.map((p) => ({ platform: p, label: CLIP_PLATFORM[p], used: results.find((r) => r.platform === p)?.n ?? 0, cap: channelCap(s.weekly_caps[p], s.buffer_plan, p) }));
 }
 
 // ------------------------------------------------------------------ reels (posts + clips)

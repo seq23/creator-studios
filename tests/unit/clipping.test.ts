@@ -48,8 +48,11 @@ describe("the per-studio flag", () => {
     expect(clippingActive({ ...on, running: true }, false)).toBe(false);
     expect(clippingActive(CLIPPING_OFF, true)).toBe(false);
   });
-  it("caps are clamped to sane numbers", () => {
-    expect(parseClipping('{"on":true,"postsPerAccountPerDay":500}').postsPerAccountPerDay).toBe(3);
+  it("her daily pacing has no ceiling of ours (her Buffer plan is the ceiling); malformed numbers fall back safely", () => {
+    expect(parseClipping('{"on":true,"postsPerAccountPerDay":500}').postsPerAccountPerDay).toBe(500);
+    expect(parseClipping('{"on":true}').postsPerAccountPerDay).toBeNull();
+    expect(parseClipping('{"on":true,"postsPerAccountPerDay":0}').postsPerAccountPerDay).toBe(3);
+    expect(parseClipping('{"on":true,"postsPerAccountPerDay":2.5}').postsPerAccountPerDay).toBe(3);
     expect(parseClipping('{"on":true,"scoreFloor":-4}').scoreFloor).toBe(60);
   });
 });
@@ -150,5 +153,8 @@ describe("clips left today", () => {
     expect(clipsLeftToday({ accountCap: 3, campaignCap: 1, postedToday: 0, campaignPostedToday: 0, weeklyLeft: 10 })).toBe(1);
     expect(clipsLeftToday({ accountCap: 3, campaignCap: 5, postedToday: 1, campaignPostedToday: 0, weeklyLeft: 1 })).toBe(1);
     expect(clipsLeftToday({ accountCap: 3, campaignCap: 5, postedToday: 5, campaignPostedToday: 0, weeklyLeft: 1 })).toBe(0);
+    // No pacing of ours (the clips studio): only the campaign and what the Buffer plan has left this week bound it.
+    expect(clipsLeftToday({ accountCap: null, campaignCap: null, postedToday: 40, campaignPostedToday: 0, weeklyLeft: 25 })).toBe(25);
+    expect(clipsLeftToday({ accountCap: null, campaignCap: 2, postedToday: 40, campaignPostedToday: 1, weeklyLeft: 25 })).toBe(1);
   });
 });

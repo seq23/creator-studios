@@ -10,6 +10,8 @@
 //     could not make safe ('blocked') never posts in any studio.
 //   - A platform with no token waits ("Connect Facebook"), then is planned again once connected.
 import { writerGate } from "./nicheBrief";
+import { planCap, planWords } from "@shared/bufferPlan";
+import { readBufferPlan } from "./bufferPlan";
 import { briefPrompt } from "@shared/nicheBrief";
 import { narratesPicture } from "@shared/clipWords";
 import type { Env } from "../env";
@@ -63,8 +65,6 @@ export const contentRules = (env: Pick<Env, "CONTENT_RULES">): ContentRules => p
 export const packPhotoKey = (packId: string, id: string) => `packs/${packId}/in/${id}`;
 export const packOutPrefix = (packId: string) => `packs/${packId}/out/`;
 
-/** The hard cap per channel per week (locked decision): clips and photo posts together. */
-export const WEEKLY_CAP = 10;
 
 async function timeZone(env: Env): Promise<string> {
   return (await readSettings(env).catch(() => null))?.audience_timezone || env.AUDIENCE_TIMEZONE || "America/New_York";
@@ -265,8 +265,8 @@ export async function finishPack(env: Env, packId: string, items: MadeItem[], pr
 const weekKey = (platform: string, at: string, tz: string): string => `${platform}|${weekBounds(new Date(at), tz).start}`;
 
 /**
- * Posts per channel per week (the hard cap of 10, a locked decision): photo posts and clip posts
- * together, from a week before `now` on, keyed by platform and the week's start.
+ * Posts per channel per week, photo posts and clip posts together, counted against what her Buffer
+ * plan allows per channel (shared/bufferPlan.ts planCap; owner, 11 Dec 2026: the cap is Buffer's, never ours), from a week before `now` on, keyed by platform and the week's start.
  */
 async function channelWeekLoad(env: Env, tz: string, now: number): Promise<Map<string, number>> {
   const since = new Date(now - 7 * 86_400_000).toISOString();
@@ -294,7 +294,8 @@ export async function schedulePack(env: Env, packId: string, now = Date.now()): 
   const { results: future } = await env.DB.prepare("SELECT platform, scheduled_at FROM social_posts WHERE status IN ('scheduled', 'waiting', 'sending', 'posted') AND scheduled_at >= ?").bind(new Date(now - 7 * 86_400_000).toISOString()).all<{ platform: Social; scheduled_at: string }>();
   const taken = new Set(future.map((r) => `${r.platform}|${localDate(Date.parse(r.scheduled_at), tz)}`));
   const load = await channelWeekLoad(env, tz, now);
-  const weekFull = (platform: Social, at: string): boolean => (load.get(weekKey(platform, at, tz)) ?? 0) >= WEEKLY_CAP;
+  const bufPlan = await readBufferPlan(env);
+  const weekFull = (platform: Social, at: string): boolean => (load.get(weekKey(platform, at, tz)) ?? 0) >= planCap(bufPlan, platform);
   // "Less like this" on a kind of photo post (owner, 13 Nov 2026): that kind is left out while another remains.
   const less = new Set((await loadTaste(env)).less);
   const kinds = items.map((i) => i.kind);
@@ -378,6 +379,7 @@ export async function importEnginePack(env: Env, input: EnginePackInput, now = D
   const rules = contentRules(env);
   const tz = await timeZone(env);
   const load = await channelWeekLoad(env, tz, now);
+  const plan = await readBufferPlan(env);
   for (const p of posts) {
     if (!cfg.platforms.includes(p.platform)) return bad(`${String(p.platform)} is not one of this studio's platforms.`, 400);
     if (!items.some((it) => it.kind === p.item_kind)) return bad("A post points at a piece that is not there.", 400);
@@ -387,7 +389,8 @@ export async function importEnginePack(env: Env, input: EnginePackInput, now = D
     if (problems.length) return bad(problems[0]);
     const k = weekKey(p.platform, new Date(at).toISOString(), tz);
     load.set(k, (load.get(k) ?? 0) + 1);
-    if ((load.get(k) ?? 0) > WEEKLY_CAP) return bad(`${SOCIAL_LABEL[p.platform]} would go over ${WEEKLY_CAP} posts that week.`);
+    const cap = planCap(plan, p.platform);
+    if ((load.get(k) ?? 0) > cap) return bad(`${SOCIAL_LABEL[p.platform]} would go over ${cap} posts that week (${planWords(plan)}).`);
   }
   const review = JSON.stringify({ verdict: "PASS", by: String(input.review.by).slice(0, 80), looked_at: String(input.review.looked_at).slice(0, 400), at: String(input.review.at ?? nowIso()).slice(0, 40) });
   const stmts = [

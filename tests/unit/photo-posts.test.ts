@@ -110,7 +110,7 @@ describe("planning (pure)", () => {
     expect(plan.find((p) => p.platform === "facebook")!.scheduled_at).toBe("2026-10-24T16:00:00.000Z");
     expect(plan.find((p) => p.platform === "instagram")!.scheduled_at).toBe("2026-10-23T16:00:00.000Z");
   });
-  it("a week already at the hard cap of 10 is skipped", () => {
+  it("a week the channel already filled to its Buffer plan is skipped", () => {
     const plan = planPack(NOW, cfg, "America/Chicago", ["reel"], new Set(), (platform, at) => platform === "tiktok" && at < "2026-10-26T05:00:00.000Z");
     expect(plan.find((p) => p.platform === "tiktok")!.scheduled_at).toBe("2026-10-26T16:00:00.000Z");
   });
@@ -118,6 +118,26 @@ describe("planning (pure)", () => {
     expect(planPack(NOW, { ...cfg, platforms: ["facebook"] }, "America/Chicago", ["reel", "carousel"], new Set()).map((p) => p.platform)).toEqual(["facebook", "facebook"]);
     expect(parsePhotoPosts(undefined).on).toBe(false);
     expect(parsePhotoPosts('{"on":false}').on).toBe(false);
+  });
+});
+
+describe("the weekly limit is her Buffer plan's (owner, 11 Dec 2026), photo posts and clips together", () => {
+  // A channel already holding 10 TikTok posts in the reel's week (the free plan's limit).
+  const fillTikTokWeek = () => {
+    raw.prepare("INSERT INTO photo_packs (id, status) VALUES ('pk_old', 'ready')").run();
+    for (let i = 0; i < 10; i++) raw.prepare("INSERT INTO social_posts (id, pack_id, item_kind, platform, scheduled_at, status) VALUES (?, 'pk_old', 'reel', 'tiktok', ?, 'scheduled')").run(`sp_old_${i}`, `2026-10-20T1${i}:00:00.000Z`);
+  };
+  const tiktokReel = () => posts().find((p) => p.platform === "tiktok" && p.item_kind === "reel" && !p.id.startsWith("sp_old"))!;
+  it("on a plan Buffer has not reported (the free plan's limit) a full week moves the post to the next week", async () => {
+    fillTikTokWeek();
+    await readyPack();
+    expect(tiktokReel().scheduled_at >= "2026-10-26T05:00:00.000Z").toBe(true);
+  });
+  it("on a paid plan read from Buffer the same week still takes the post", async () => {
+    await saveConnection(env, "buffer", "good-key-e2e-000", "ok", { plan: { postsPerChannel: 2000, weekly: {}, read_at: new Date(NOW).toISOString() } });
+    fillTikTokWeek();
+    await readyPack();
+    expect(tiktokReel().scheduled_at).toBe("2026-10-23T16:00:00.000Z");
   });
 });
 

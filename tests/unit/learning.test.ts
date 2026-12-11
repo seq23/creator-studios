@@ -54,13 +54,14 @@ describe("learned slots", () => {
     const eights = learned.instagram!.filter((s) => s.hour === 20);
     expect(eights.length).toBe(7); // one per weekday, all beating the 9 am posts
   });
-  it("never exceeds the hard cap and tops up from launch slots when she used few times", () => {
+  it("gives the cap it is handed (already held to the Buffer plan, so past 10 on a paid plan) and tops up from launch slots when she used few times", () => {
     const one: Observation[] = Array.from({ length: 30 }, (_, i) => ({ platform: "tiktok" as const, posted_at: at(i, 0), views: 1000 }));
     const l = learnSlots(one, TZ, { tiktok: 12, instagram: 0, youtube: 0 });
-    expect(l.tiktok).toHaveLength(10);
+    expect(l.tiktok).toHaveLength(12);
     const fromLaunch = l.tiktok!.filter((s) => LAUNCH_SLOTS.tiktok.some((x) => x.day === s.day && x.hour === s.hour));
     expect(fromLaunch.length).toBeGreaterThan(0);
-    expect(new Set(l.tiktok!.map((s) => `${s.day}:${s.hour}`)).size).toBe(10);
+    expect(new Set(l.tiktok!.map((s) => `${s.day}:${s.hour}`)).size).toBe(12);
+    expect(learnSlots(one, TZ, { tiktok: 4, instagram: 0, youtube: 0 }).tiktok).toHaveLength(4);
   });
   it("slots come back in week order starting Monday", () => {
     const order = learned.instagram!.map((s) => (s.day + 6) % 7);

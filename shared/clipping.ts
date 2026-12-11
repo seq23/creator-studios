@@ -20,8 +20,11 @@ export interface ClippingConfig {
   running: boolean;
   /** Hands-off: post without an approve tap (still rights-gated and disclosed). */
   doItForMe: boolean;
-  /** Most clipping posts per connected account per day (the campaign's own cap may be lower). */
-  postsPerAccountPerDay: number;
+  /**
+   * Her pacing: most clipping posts per connected account per day. null = none of ours (owner, 11 Dec
+   * 2026: the clips studio has no cap of its own; the campaign's rules and her Buffer plan bound it).
+   */
+  postsPerAccountPerDay: number | null;
   /** Lowest campaign score the hands-off loop clips (0..100). */
   scoreFloor: number;
 }
@@ -33,7 +36,10 @@ export function parseClipping(raw: string | undefined | null): ClippingConfig {
   try {
     const j = JSON.parse(raw) as Partial<ClippingConfig>;
     if (j.on !== true) return CLIPPING_OFF;
-    const cap = Number.isInteger(j.postsPerAccountPerDay) && j.postsPerAccountPerDay! >= 1 && j.postsPerAccountPerDay! <= 10 ? j.postsPerAccountPerDay! : 3;
+    // No upper bound of ours: her Buffer plan is the ceiling (shared/bufferPlan.ts). Absent = no pacing
+    // of ours; present but not a whole number of 1 or more = the safe default of 3.
+    const n = j.postsPerAccountPerDay;
+    const cap = n === undefined || n === null ? null : Number.isInteger(n) && n >= 1 ? n : 3;
     const floor = Number.isFinite(j.scoreFloor) && j.scoreFloor! >= 0 && j.scoreFloor! <= 100 ? j.scoreFloor! : 60;
     return { on: true, running: j.running === true, doItForMe: j.doItForMe === true, postsPerAccountPerDay: cap, scoreFloor: floor };
   } catch {
@@ -221,9 +227,12 @@ export function rankCampaigns(list: CampaignFacts[], postsPerDay: number, now = 
   return list.map((c) => rankCampaign(c, postsPerDay, now)).sort((a, b) => b.expectedPerDay - a.expectedPerDay || a.id.localeCompare(b.id));
 }
 
-/** How many more clips may post today: the account cap, the campaign cap and the weekly channel cap left, whichever is lowest. */
-export function clipsLeftToday(o: { accountCap: number; campaignCap: number | null; postedToday: number; campaignPostedToday: number; weeklyLeft: number }): number {
-  const acct = o.accountCap - o.postedToday;
+/**
+ * How many more clips may post today: her pacing (null = none), the campaign cap and what her Buffer
+ * plan has left this week on the channel (shared/bufferPlan.ts planCap minus this week's posts), whichever is lowest.
+ */
+export function clipsLeftToday(o: { accountCap: number | null; campaignCap: number | null; postedToday: number; campaignPostedToday: number; weeklyLeft: number }): number {
+  const acct = o.accountCap == null ? Infinity : o.accountCap - o.postedToday;
   const camp = o.campaignCap == null ? Infinity : o.campaignCap - o.campaignPostedToday;
   return Math.max(0, Math.min(acct, camp, o.weeklyLeft));
 }

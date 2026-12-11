@@ -1,7 +1,7 @@
 // Pure decisions behind the Calendar and the hourly Buffer sync (sections 10, 10b, 11).
 // No database, no network: the route and the cron gather rows, call these, and write back.
 // tests/unit/buffer-sync.test.ts pins every rule here.
-import { BUFFER_MAX_RETRIES, BUFFER_QUEUE_LIMIT_PER_CHANNEL, BUFFER_WINDOW_DAYS, HARD_CAP_PER_CHANNEL_PER_WEEK, LAUNCH_SLOTS, PLATFORMS, type Platform, type Slot } from "@shared/constants";
+import { BUFFER_FREE_PLAN_POSTS_PER_CHANNEL, BUFFER_MAX_RETRIES, BUFFER_WINDOW_DAYS, LAUNCH_SLOTS, PLATFORMS, type Platform, type Slot } from "@shared/constants";
 import { orderForWeek, slotsForWeek, type PlannedPost, type SchedulableClip } from "./slotting";
 
 /** Post statuses that hold a slot (count toward the cap and block a second post on a platform). */
@@ -53,7 +53,7 @@ function isInt(v: unknown, min: number, max: number): boolean {
 
 /**
  * Fill the open slots of one week without touching what is already there.
- *  - never more than the platform's cap (and never more than the hard cap of 10)
+ *  - never more than the platform's cap (her setting, already held to her Buffer plan: shared/bufferPlan.ts channelCap)
  *  - never a clip twice on one platform, ever
  *  - "10 unique clips a week": a clip that already has posts only fills slots in that same
  *    week (so its TikTok, Instagram and YouTube posts stay staggered inside one week)
@@ -105,7 +105,7 @@ export function fillWeek(input: {
   const out: PlannedPost[] = [];
   for (const platform of PLATFORMS) {
     const inWeek = active.filter((p) => p.platform === platform && p.scheduled_at >= weekStart && p.scheduled_at < weekEnd);
-    const cap = Math.min(caps[platform] ?? 0, HARD_CAP_PER_CHANNEL_PER_WEEK);
+    const cap = caps[platform] ?? 0;
     let room = cap - inWeek.length;
     if (room <= 0) continue;
     const taken = new Set(inWeek.map((p) => p.scheduled_at));
@@ -153,7 +153,7 @@ export function openSlots(input: { existing: ExistingPost[]; weekStart: string; 
   let open = 0;
   for (const platform of PLATFORMS) {
     const inWeek = active.filter((p) => p.platform === platform && p.scheduled_at >= weekStart && p.scheduled_at < weekEnd);
-    const room = Math.min(caps[platform] ?? 0, HARD_CAP_PER_CHANNEL_PER_WEEK) - inWeek.length;
+    const room = (caps[platform] ?? 0) - inWeek.length;
     if (room <= 0) continue;
     const taken = new Set(inWeek.map((p) => p.scheduled_at));
     open += Math.min(room, slotMap[platform].filter((t) => t > now && !taken.has(t)).length);
@@ -162,8 +162,7 @@ export function openSlots(input: { existing: ExistingPost[]; weekStart: string; 
 }
 
 /** Plain-words refusal when a move or placement would break the cap; null when it fits. */
-export function capRefusal(platformLabel: string, countInWeek: number, cap: number): string | null {
-  const limit = Math.min(cap, HARD_CAP_PER_CHANNEL_PER_WEEK);
+export function capRefusal(platformLabel: string, countInWeek: number, limit: number): string | null {
   if (countInWeek + 1 <= limit) return null;
   return `${platformLabel} already has ${countInWeek} posts that week and your limit is ${limit}. Move one of them out first, or pick another week.`;
 }
@@ -205,7 +204,8 @@ export interface LoadPlan {
 
 /**
  * What to hand to Buffer this hour: planned posts inside the next BUFFER_WINDOW_DAYS, earliest
- * first, only on connected channels, never past BUFFER_QUEUE_LIMIT_PER_CHANNEL queued per channel.
+ * first, only on connected channels, never past what her Buffer plan holds per channel (`limits`,
+ * shared/bufferPlan.ts planCap; Buffer's free-plan limit for a channel not given).
  */
 export function choosePostsToLoad(
   planned: LoadCandidate[],
@@ -213,7 +213,7 @@ export function choosePostsToLoad(
   channelReady: Partial<Record<Platform, boolean>>,
   now: string,
   windowDays = BUFFER_WINDOW_DAYS,
-  limit = BUFFER_QUEUE_LIMIT_PER_CHANNEL,
+  limits: Partial<Record<Platform, number>> = {},
 ): LoadPlan {
   const horizon = new Date(new Date(now).getTime() + windowDays * 86400_000).toISOString();
   const inWindow = planned.filter((p) => p.scheduled_at < horizon).sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
@@ -224,7 +224,7 @@ export function choosePostsToLoad(
       out.waitingDisconnected++;
       continue;
     }
-    if ((used[p.platform] ?? 0) >= limit) {
+    if ((used[p.platform] ?? 0) >= (limits[p.platform] ?? BUFFER_FREE_PLAN_POSTS_PER_CHANNEL)) {
       out.waitingNoRoom++;
       continue;
     }

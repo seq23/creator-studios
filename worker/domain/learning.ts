@@ -74,7 +74,7 @@ export function learnSlots(obs: Observation[], timeZone: string, caps: Record<Pl
   const out: Partial<Record<Platform, Slot[]>> = {};
   for (const p of PLATFORMS) {
     if (!learningReady(obs, p)) continue;
-    const need = Math.max(0, Math.min(caps[p] ?? 0, 10));
+    const need = Math.max(0, caps[p] ?? 0); // her cap, already held to her Buffer plan (shared/bufferPlan.ts)
     if (need === 0) continue;
     const chosen: Slot[] = [];
     const key = (s: { day: number; hour: number }) => `${s.day}:${s.hour}`;

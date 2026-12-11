@@ -6,6 +6,8 @@ import { getSetting, parseJson, setSetting } from "./db";
 import { newId, nowIso } from "./ids";
 import { dispatchJob } from "../services/github";
 import { log } from "./log";
+import { readBufferPlan } from "./bufferPlan";
+import { planCap } from "@shared/bufferPlan";
 import {
   DEFAULT_DISCLOSURE,
   ESTIMATE_LABEL,
@@ -191,6 +193,9 @@ export async function rerank(env: Env, now = Date.now()): Promise<void> {
   const cfg = clippingConfig(env);
   const { results } = await env.DB.prepare("SELECT * FROM clip_campaigns WHERE status IN ('found', 'clipping')").all<CampaignRow>();
   const views = await campaignViews(env);
+  // Clips a day for the money estimate: her pacing, or with none of ours a seventh of what her
+  // Buffer plan allows a channel in a week.
+  const perDay = cfg.postsPerAccountPerDay ?? Math.max(1, Math.floor(planCap(await readBufferPlan(env), "tiktok") / 7));
   for (const c of results) {
     const v = views.get(c.id);
     const facts: CampaignFacts = {
@@ -207,7 +212,7 @@ export async function rerank(env: Env, now = Date.now()): Promise<void> {
       recentClips: v?.recentClips ?? 0,
       recentViews: v?.recentViews ?? 0,
     };
-    const r = rankCampaign(facts, Math.max(1, cfg.postsPerAccountPerDay), now);
+    const r = rankCampaign(facts, perDay, now);
     await env.DB.prepare("UPDATE clip_campaigns SET score = ?, expected_per_day = ?, score_why = ?, status = CASE WHEN ? THEN 'dead' ELSE status END, updated_at = ? WHERE id = ?")
       .bind(r.score, r.expectedPerDay, JSON.stringify(r.why), r.dead ? 1 : 0, nowIso(), c.id)
       .run();

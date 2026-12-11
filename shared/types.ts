@@ -2,6 +2,7 @@
 import type { BrandProfileKey, DealStage, Platform, Recipe } from "./constants";
 import type { NotFollowed, SteerControls, Understood } from "./steer";
 import type { LooksLike, PlanOverride } from "./looksLike";
+import type { BufferPlan } from "./bufferPlan";
 
 export type Light = "green" | "yellow" | "red" | "grey";
 
@@ -236,7 +237,8 @@ export interface PostRow {
 
 export interface SettingsShape {
   weekly_caps: Record<Platform, number>;
-  hard_cap_per_channel: number;
+  /** What her Buffer plan allows per channel: the ceiling for weekly_caps (shared/bufferPlan.ts). */
+  buffer_plan: BufferPlan;
   runway_threshold_weeks: number;
   notify_emails: string[];
   posting_slots_source: "research" | "custom";

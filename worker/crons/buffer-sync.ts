@@ -38,7 +38,9 @@ import {
   shouldCheckBuffer,
   type ConnState,
 } from "../domain/sync";
-import { BUFFER_MAX_RETRIES, BUFFER_QUEUE_LIMIT_PER_CHANNEL, PLATFORMS, PLATFORM_LABEL, type Platform } from "@shared/constants";
+import { BUFFER_MAX_RETRIES, BUFFER_WINDOW_DAYS, PLATFORMS, PLATFORM_LABEL, type Platform } from "@shared/constants";
+import { planCap, type BufferPlan, type BufferPlanRead } from "@shared/bufferPlan";
+import { bufferPlanFromMeta } from "../lib/bufferPlan";
 
 export const CHANNEL_HEALTH_NAME: Record<Platform, string> = {
   tiktok: "TikTok (via Buffer)",
@@ -56,6 +58,8 @@ interface BufferMeta {
   queue?: Partial<Record<Platform, number>>;
   /** Her Facebook Page in Buffer, or null when none is added; absent = not read since this was added. */
   facebook?: BufferFacebookPage | null;
+  /** What her Buffer plan allows (shared/bufferPlan.ts); null or absent = not read, free-plan limit used. */
+  plan?: BufferPlanRead | null;
 }
 
 interface BufferState {
@@ -65,25 +69,30 @@ interface BufferState {
   channels: Partial<Record<Platform, BufferChannel>>;
   remoteQueue: Partial<Record<Platform, number>>;
   checkedNow: boolean;
+  /** The plan's caps (the free-plan fallback when it could not be read). */
+  plan: BufferPlan;
 }
+
 
 export async function bufferState(env: Env, client: BufferClient, force: boolean): Promise<BufferState> {
   const row = await env.DB.prepare("SELECT status, meta, last_error FROM connections WHERE service = 'buffer'").first<{ status: string; meta: string; last_error: string | null }>();
   const key = await getConnectionSecret(env, "buffer");
   const meta = parseJson<BufferMeta>(row?.meta, {});
   const byPlatform = (list: BufferChannel[] | undefined) => Object.fromEntries((list ?? []).map((c) => [c.platform, c])) as Partial<Record<Platform, BufferChannel>>;
-  if (!key) return { connected: false, ok: false, error: null, channels: {}, remoteQueue: {}, checkedNow: false };
+  if (!key) return { connected: false, ok: false, error: null, channels: {}, remoteQueue: {}, checkedNow: false, plan: bufferPlanFromMeta(meta) };
 
   const cached = byPlatform(meta.channels);
   // A channel she has not added yet is not "broken" (checking hourly for it would spend the API budget).
   const broken = row?.status !== "ok" || PLATFORMS.some((p) => cached[p] && (!cached[p]!.connected || cached[p]!.paused));
   if (!shouldCheckBuffer(meta.checked_at ?? null, nowIso(), broken, force)) {
-    return { connected: true, ok: row?.status === "ok", error: row?.last_error ?? null, channels: cached, remoteQueue: meta.queue ?? {}, checkedNow: false };
+    return { connected: true, ok: row?.status === "ok", error: row?.last_error ?? null, channels: cached, remoteQueue: meta.queue ?? {}, checkedNow: false, plan: bufferPlanFromMeta(meta) };
   }
-  const r = await client.checkKey();
+  // The plan is read at most once a day (it changes only when she changes plans; one request saved per check).
+  const planFresh = !!meta.plan?.read_at && Date.parse(nowIso()) - Date.parse(meta.plan.read_at) < 86_400_000;
+  const r = await client.checkKey({ plan: !planFresh });
   if (!r.ok) {
     await markConnection(env, "buffer", "error", r.error, { checked_at: nowIso() });
-    return { connected: true, ok: false, error: r.error, channels: {}, remoteQueue: {}, checkedNow: true };
+    return { connected: true, ok: false, error: r.error, channels: {}, remoteQueue: {}, checkedNow: true, plan: bufferPlanFromMeta(meta) };
   }
   const channels = byPlatform(r.channels);
   const remoteQueue: Partial<Record<Platform, number>> = {};
@@ -93,10 +102,11 @@ export async function bufferState(env: Env, client: BufferClient, force: boolean
     const n = await client.queueCount(ch.id);
     if (n >= 0) remoteQueue[p] = n;
   }
-  const patch: BufferMeta = { channels: r.channels, checked_at: nowIso(), queue: remoteQueue, facebook: r.facebook ?? null };
+  // A plan Buffer would not give this time keeps the last one read (a blip never drops a paid plan to 10).
+  const patch: BufferMeta = { channels: r.channels, checked_at: nowIso(), queue: remoteQueue, facebook: r.facebook ?? null, plan: r.plan ?? meta.plan ?? null };
   if (r.organizationId) patch.organization_id = r.organizationId;
   await markConnection(env, "buffer", "ok", null, patch as Record<string, unknown>);
-  return { connected: true, ok: true, error: null, channels, remoteQueue, checkedNow: true };
+  return { connected: true, ok: true, error: null, channels, remoteQueue, checkedNow: true, plan: bufferPlanFromMeta(patch) };
 }
 
 async function alreadyEmailed(env: Env, kind: string, refId: string): Promise<boolean> {
@@ -167,7 +177,7 @@ export async function fullVideoHandoff(env: Env, clipId: string): Promise<void> 
 }
 
 export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Promise<void> {
-  // Requests actually sent (checkKey is two: account + channels), not client method calls: the
+  // Requests actually sent (checkKey is three: account, channels, plan limits), not client method calls: the
   // log undercounted by one per check until the Phase 0 live test (25 Sep 2026).
   const sentBefore = bufferRequests.n;
   const client = await getBuffer(env);
@@ -204,7 +214,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   // yourself: never Buffer, which can only make it a Short.
   const direct = (await directMode(env)) !== "off";
   const toBuffer = plannedRows.filter((r) => !(r.full_video && (direct || parseJson<{ handoff?: boolean }>(r.youtube, {}).handoff)));
-  const loadPlan = choosePostsToLoad(toBuffer, used, ready, now);
+  const loadPlan = choosePostsToLoad(toBuffer, used, ready, now, BUFFER_WINDOW_DAYS, Object.fromEntries(PLATFORMS.map((p) => [p, planCap(buf.plan, p)])) as Record<Platform, number>);
   const byId = new Map(toBuffer.map((r) => [r.id, r]));
   let loaded = 0;
   let createFailed = 0;
@@ -311,7 +321,7 @@ async function writeHealth(env: Env, buf: BufferState, waitingSafely: number): P
     const { results } = await env.DB.prepare("SELECT platform, COUNT(*) AS n FROM posts WHERE status = 'in_buffer' GROUP BY platform").all<{ platform: Platform; n: number }>();
     const used = queueUsed(Object.fromEntries(results.map((r) => [r.platform, r.n])), buf.remoteQueue);
     const most = Math.max(0, ...PLATFORMS.filter((p) => buf.channels[p]).map((p) => used[p]));
-    await setHealth(env.DB, "Buffer", "green", `OK · ${most} of ${BUFFER_QUEUE_LIMIT_PER_CHANNEL} queue slots used`, null);
+    await setHealth(env.DB, "Buffer", "green", `OK · ${most} of ${buf.plan.postsPerChannel} queue slots used${buf.plan.fromBuffer ? "" : " (Buffer's free-plan limit: your plan has not been read yet)"}`, null);
     states.Buffer = "ok";
   }
 

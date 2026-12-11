@@ -16,6 +16,7 @@ import { Empty, HelpButton, Modal, PageHead, Skeleton, useLoad, useToast } from 
 import { comingLine, fillLine, limitLine, plainDay, plainTime, runsOutSoon, type FillResult, type PostItem, type PostsList } from "@shared/posts";
 import { PostSheet } from "../components/PostSheet";
 import { PLATFORMS, PLATFORM_LABEL, RECIPES, type Platform } from "@shared/constants";
+import { channelCap } from "@shared/bufferPlan";
 import { Icon } from "../components/Icon";
 import { CalendarHistory } from "../components/CalendarHistory";
 import { ToFilm } from "../components/ToFilm";
@@ -182,7 +183,7 @@ export function Calendar() {
         <HelpButton guide="move-or-remove-a-post" />
       </div>
     );
-  const caps = settings.data.weekly_caps;
+  const caps = Object.fromEntries(PLATFORMS.map((p) => [p, channelCap(settings.data!.weekly_caps[p], settings.data!.buffer_plan, p)])) as Record<Platform, number>;
 
   // Limits for the week being shown (week view) or the week containing the anchor (month view); the list shows this week's.
   const weekDays = new Set(Array.from({ length: 7 }, (_, i) => addDays(mondayOf(at), i)));
@@ -267,7 +268,7 @@ export function Calendar() {
 
       {noClips ? (
         <Empty title="No approved clips yet" cta={{ to: "/review", label: "Look at new posts" }}>
-          Approve some clips in New posts to look at and they fill your week at the best times, at most 10 per channel a week.
+          Approve some clips in New posts to look at and they fill your week at the best times, as many per channel as your Settings and your Buffer plan allow.
         </Empty>
       ) : null}
 
