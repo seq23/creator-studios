@@ -4,6 +4,8 @@
 import type { Env } from "../env";
 import { getSetting, parseJson, setSetting } from "./db";
 import { newId, nowIso } from "./ids";
+import { dispatchJob } from "../services/github";
+import { log } from "./log";
 import {
   DEFAULT_DISCLOSURE,
   ESTIMATE_LABEL,
@@ -41,6 +43,7 @@ export interface CampaignRow {
   source_url: string;
   origin: "manual" | "discovered";
   marketplace: string;
+  external_id: string | null;
   rate_per_1k: number | null;
   cap_per_clip: number | null;
   budget_left: number | null;
@@ -239,8 +242,11 @@ export async function moneyView(env: Env, now = Date.now()) {
 }
 
 /** The Clipping tab's data: the switch, the ranked campaigns (rights line on each), stops and money. */
-export async function clippingHome(env: Env) {
+export async function clippingHome(env: Env, now = Date.now()) {
   const cfg = clippingConfig(env);
+  // Ranking depends on the clock (days left, ended): re-score on every read so an ended campaign
+  // never shows as open with its old dollars a day.
+  await rerank(env, now);
   const running = await clippingRuns(env);
   const { results } = await env.DB.prepare(
     "SELECT * FROM clip_campaigns WHERE status IN ('found', 'clipping', 'paused') ORDER BY expected_per_day DESC, created_at DESC LIMIT 50",
@@ -260,4 +266,31 @@ export async function clippingHome(env: Env) {
     discovery: lastRun ? { ...lastRun, stops: parseJson<{ source: string; stop: string; note: string }[]>(lastRun.stops, []) } : null,
     money: await moneyView(env),
   };
+}
+
+/** A discovery run already on its way (started in the last 30 minutes and not finished)? */
+async function discoveryInFlight(env: Env, now = Date.now()): Promise<boolean> {
+  const since = new Date(now - 30 * 60_000).toISOString();
+  const row = await env.DB.prepare("SELECT 1 AS x FROM jobs WHERE type = 'clip_discover' AND status IN ('queued', 'dispatched', 'running') AND created_at >= ? LIMIT 1")
+    .bind(since)
+    .first();
+  return !!row;
+}
+
+/** Start a discovery run (the Refresh button and the daily lane). Never while the switch is off. */
+export async function startDiscovery(env: Env): Promise<{ ok: true; started: boolean; note: string } | { ok: false; reason: string }> {
+  if (!(await clippingRuns(env))) return { ok: false, reason: "Clipping is switched off. Turn it on at the top of this page to start finding campaigns." };
+  if (await discoveryInFlight(env)) return { ok: true, started: false, note: "Already looking for campaigns. The list updates when it finishes." };
+  const r = await dispatchJob(env, "clip_discover", null);
+  if (!r.dispatched) return { ok: false, reason: `Finding campaigns could not start (${r.error ?? "unknown"}). It tries again tomorrow.` };
+  return { ok: true, started: true, note: "Looking for campaigns now. The list updates in a few minutes." };
+}
+
+/** Daily lane: re-score by the clock, then refresh the list (only while the switch is on). */
+export async function dailyClipping(env: Env, now = Date.now()): Promise<void> {
+  if (!clippingConfig(env).on) return;
+  await rerank(env, now);
+  if (!(await clippingRuns(env))) return;
+  const r = await startDiscovery(env);
+  log.info("clipping.daily", { started: r.ok && r.started });
 }

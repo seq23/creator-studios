@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import type { Env, Vars } from "../env";
 import { requireUser } from "../lib/auth";
 import { fail, readJson } from "../lib/http";
-import { addCampaign, clippingConfig, clippingHome, getCampaign, markRulesSeen, setSwitch, type CampaignInput } from "../lib/clipping";
+import { addCampaign, clippingConfig, clippingHome, getCampaign, markRulesSeen, setSwitch, startDiscovery, type CampaignInput } from "../lib/clipping";
 
 export const clipping = new Hono<{ Bindings: Env; Variables: Vars }>();
 clipping.use("*", requireUser);
@@ -38,4 +38,11 @@ clipping.post("/campaigns/:id/rules-read", async (c) => {
   if (!row) return fail(c, 404, "That campaign is gone.");
   await markRulesSeen(c.env, row.id);
   return c.json({ ok: true, rules_text: row.rules_text, rights_text: row.rights_text, rights_url: row.rights_url, disclosure: row.disclosure });
+});
+
+/** The Refresh button: find campaigns now (one run at a time; never while switched off). */
+clipping.post("/refresh", async (c) => {
+  const r = await startDiscovery(c.env);
+  if (!r.ok) return fail(c, 409, r.reason);
+  return c.json(r);
 });

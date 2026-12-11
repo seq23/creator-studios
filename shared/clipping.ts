@@ -111,10 +111,15 @@ export function withDisclosure(caption: string, disclosure: string): string {
   return c ? `${d} ${c}` : d;
 }
 
-/** True when the caption opens with the disclosure (within its first 40 characters). */
+/**
+ * True when the caption opens with the disclosure as a whole tag (starting within its first 40
+ * characters): "#adventure" is not "#ad", and neither is "#ads".
+ */
 export function hasDisclosure(caption: string, disclosure: string): boolean {
   const d = (disclosure || DEFAULT_DISCLOSURE).trim().toLowerCase();
-  return caption.trim().toLowerCase().slice(0, 40 + d.length).includes(d) && caption.trim().toLowerCase().indexOf(d) <= 40;
+  const esc = d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp(`(^|[^\\p{L}\\p{N}_#])${esc}(?![\\p{L}\\p{N}_])`, "u").exec(caption.trim().toLowerCase());
+  return !!m && m.index + m[1].length <= 40;
 }
 
 // ---------- money (an estimate; the studio never holds or moves a payout) ----------
@@ -222,3 +227,28 @@ export function clipsLeftToday(o: { accountCap: number; campaignCap: number | nu
   const camp = o.campaignCap == null ? Infinity : o.campaignCap - o.campaignPostedToday;
   return Math.max(0, Math.min(acct, camp, o.weeklyLeft));
 }
+
+
+// ---------- discovery: the marketplaces read (public pages only) ----------
+
+/**
+ * The only marketplace discovery reads (checked 11 Dec 2026; RUNBOOK "Clipping: where campaigns come
+ * from"). Its robots.txt allows the public pages and disallows /api/, which is never read; its terms
+ * carry no scraping ban, and Creator Terms 17.1 is the written licence every campaign there runs
+ * under. A campaign found there is kept only when that sentence is still, word for word, on the
+ * terms page read in the same run. Not read: Vyro (its terms forbid scraping), Clipify and every
+ * Whop page (Whop's terms forbid automated access), clipping.net (behind a bot checkpoint).
+ */
+export const CONTENT_REWARDS = {
+  marketplace: "content_rewards",
+  origin: "https://contentrewards.com",
+  listPath: "/c/discover",
+  campaignPath: "/c/campaigns/",
+  termsUrl: "https://contentrewards.com/terms",
+  grant:
+    "Where a Brand provides footage or assets for a Campaign, the Brand grants you a limited, revocable, non-exclusive license to use that footage only to create and post the Campaign’s Clip.",
+} as const;
+
+/** The discovery stops the tab names (each a plain-words line, never a silent empty list). */
+export const DISCOVERY_STOPS = ["ROBOTS_DISALLOW", "LIST_UNREADABLE", "TERMS_CHANGED", "MODEL_UNAVAILABLE", "NOTHING_FOUND"] as const;
+export type DiscoveryStop = (typeof DISCOVERY_STOPS)[number];
