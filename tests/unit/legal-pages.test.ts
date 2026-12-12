@@ -49,6 +49,11 @@ describe("public legal pages", () => {
     expect(html).toContain("youtube.com/t/terms");
   });
 
+  it("terms say AI-written captions, titles and research can be wrong (counsel pass 11 Dec 2026, a legal line)", async () => {
+    const html = await (await worker.fetch(new Request("https://w.example/terms"), envFor("code"), ctx)).text();
+    expect(html).toContain("AI-written captions, titles and research can be wrong; check them before posting.");
+  });
+
   it("every studio (and local dev) sends /privacy and /terms to the Worker first", () => {
     const cfg = read("wrangler.jsonc");
     const studios = (cfg.match(/"STUDIO_SLUG"/g) ?? []).length;

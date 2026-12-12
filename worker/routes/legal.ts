@@ -154,6 +154,7 @@ time on the Connect screen or, for Google, at
 <p>The dashboard is provided as is. Uploads and posts depend on YouTube, Buffer and other services
 that can be slow, refuse a request or change; when that happens the dashboard says so and shows
 what to do. It is not liable for anything those services do.</p>
+<p>AI-written captions, titles and research can be wrong; check them before posting.</p>
 
 <h2>Changes and contact</h2>
 <p>These terms may change; the date above says when. Questions:
