@@ -164,7 +164,7 @@
         {
           "binding": "DB",
           "database_name": "creator-studios-clips-db",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "69825205-7ae5-4086-a25f-b03cf9d8637c",
           "migrations_dir": "migrations"
         }
       ],

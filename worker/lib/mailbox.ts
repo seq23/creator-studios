@@ -4,14 +4,15 @@
 // Owner's rulings:
 //  - 1 Nov 2026: "I don't need creator studio emails at all, not even pnp studio".
 //  - 2 Nov 2026: "pnp is different since im running it u can keep that one". So Porch & Party
-//    Studio (slug sample1, HOST_EMAIL_STUDIOS) still mails her and replies reach her; every other
+//    Studio (slug sample1, HOST_EMAIL_STUDIOS) still mails her and replies reach her; so does her own
+//    clips studio (11 Dec 2026: "i should get an email with what has been sent out"); every other
 //    studio never addresses her: not as a recipient
 //    and not as the reply-to. Their reply-to is the studio's own owner, or none.
 // Pure. Pinned by tests/unit/notify-override.test.ts.
 import type { Env } from "../env";
 
 /** The studios whose mail still reaches the host developer (owner's ruling 2 Nov 2026: she runs Porch & Party). */
-export const HOST_EMAIL_STUDIOS: readonly string[] = Object.freeze(["sample1"]);
+export const HOST_EMAIL_STUDIOS: readonly string[] = Object.freeze(["sample1", "clips"]);
 
 const GMAIL = new Set(["gmail.com", "googlemail.com"]);
 

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "@worker/env";
 import { routeRecipients, sendEmail, type EmailKind } from "@worker/services/email";
 import { hostBase } from "@worker/lib/hostKeys";
+import { HOST_EMAIL_STUDIOS } from "@worker/lib/mailbox";
 // @ts-expect-error plain .mjs module
 import { loadRegistry, secretPlan } from "../../scripts/studio.mjs";
 import path from "node:path";
@@ -80,7 +81,10 @@ describe("who mails the host developer (1 and 2 Nov 2026)", () => {
     return /^(gmail|googlemail)\.com$/.test(domain ?? "") && local.split("+")[0].replace(/\./g, "") === "devhost";
   };
   const reg = loadRegistry(path.resolve(__dirname, "../.."));
-  const others = reg.studios.map((s: { slug: string }) => s.slug).filter((slug: string) => slug !== "sample1");
+  // Her own studios mail her: Porch & Party (2 Nov 2026) and her clips studio (11 Dec 2026: "i should get an
+  // email with what has been sent out"). Every other studio never does.
+  const HERS = ["sample1", "clips"];
+  const others = reg.studios.map((s: { slug: string }) => s.slug).filter((slug: string) => !HERS.includes(slug));
 
   async function realSends(over: Partial<Env>) {
     const calls: { to: string[]; reply_to?: string }[] = [];
@@ -120,6 +124,10 @@ describe("who mails the host developer (1 and 2 Nov 2026)", () => {
       expect(hostBase({ ...base, OWNER_EMAIL: OWNER }).RESEND_REPLY_TO, slug).toBe(OWNER);
       for (const v of VARIANTS) expect(hostBase({ ...base, OWNER_EMAIL: v }).RESEND_REPLY_TO, `${slug} ${v}`).toBeUndefined();
     }
+  });
+
+  it("her clips studio is one of hers (HOST_EMAIL_STUDIOS), so its sent-out email reaches her", () => {
+    expect([...HOST_EMAIL_STUDIOS].sort()).toEqual([...HERS].sort());
   });
 
   it("negative proof, Porch & Party (sample1): the same sends DO reach her, as the 2 Nov ruling says, so the check above can see her", async () => {

@@ -18,7 +18,8 @@
   "_weeklyCron": "Monday lane (recap, stats, brand finder), UTC: 06:40 Central Standard Time, 20 minutes after Ashly Studio (tests/unit/weekly-stagger.test.ts).",
   "audienceTimezone": "America/Chicago",
   "d1": {
-    "name": "creator-studios-clips-db"
+    "name": "creator-studios-clips-db",
+    "id": "69825205-7ae5-4086-a25f-b03cf9d8637c"
   },
   "r2": {
     "bucket": "creator-studios-clips-files"
