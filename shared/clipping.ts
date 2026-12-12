@@ -158,6 +158,8 @@ export interface CampaignFacts {
   dailyCap: number | null;
   /** This studio's median views per clip on this campaign so far (null = no clips yet). */
   ownMedianViews: number | null;
+  /** Her own footage (rights kind own_content): no one pays for it, so a missing rate never kills it. */
+  ownContent?: boolean;
   /** Clips this studio posted to it in the last 3 days, and their total views. */
   recentClips: number;
   recentViews: number;
@@ -182,9 +184,10 @@ export const PRIOR_VIEWS = 1500;
 export function rankCampaign(c: CampaignFacts, postsPerDay: number, now = Date.now()): Ranked {
   const why: string[] = [];
   const rate = c.ratePer1k ?? 0;
+  const reachOnly = !!c.ownContent && rate <= 0;
   const hoursLeft = c.endsAt ? (Date.parse(c.endsAt) - now) / 3_600_000 : null;
   let dead = false;
-  if (rate <= 0) {
+  if (rate <= 0 && !c.ownContent) {
     dead = true;
     why.push("No pay rate listed");
   }
@@ -215,11 +218,13 @@ export function rankCampaign(c: CampaignFacts, postsPerDay: number, now = Date.n
   let perDay = perClip * perDayClips * crowd * fit;
   if (c.budgetLeft != null && perDay > c.budgetLeft) perDay = c.budgetLeft;
   if (dead) perDay = 0;
-  why.unshift(`$${rate.toFixed(2)} per 1K views`);
+  if (!reachOnly) why.unshift(`$${rate.toFixed(2)} per 1K views`);
   if (c.budgetLeft != null) why.push(`$${Math.round(c.budgetLeft).toLocaleString("en-US")} budget left`);
   if (hoursLeft != null && hoursLeft > 0) why.push(`${Math.max(1, Math.round(hoursLeft / 24))} days left`);
-  // 0..100: $25 a day or more of expected value scores 100.
-  const score = dead ? 0 : Math.round(Math.min(100, (perDay / 25) * 100));
+  // 0..100: $25 a day or more of expected value scores 100. Her own footage with no rate is made for
+  // reach, not pay: it keeps a middle score so it is clipped beside paid campaigns, never ranked dead.
+  if (reachOnly) why.splice(0, 0, "Your own footage: made for reach, no pay rate");
+  const score = dead ? 0 : reachOnly ? 50 : Math.round(Math.min(100, (perDay / 25) * 100));
   return { id: c.id, score, expectedPerDay: Math.round(perDay * 100) / 100, dead, why };
 }
 

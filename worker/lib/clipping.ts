@@ -224,6 +224,7 @@ export async function rerank(env: Env, now = Date.now()): Promise<void> {
       ownMedianViews: v ? median(v.views) : null,
       recentClips: v?.recentClips ?? 0,
       recentViews: v?.recentViews ?? 0,
+      ownContent: c.rights_kind === "own_content",
     };
     const r = rankCampaign(facts, perDay, now);
     await env.DB.prepare("UPDATE clip_campaigns SET score = ?, expected_per_day = ?, score_why = ?, status = CASE WHEN ? THEN 'dead' ELSE status END, updated_at = ? WHERE id = ?")
