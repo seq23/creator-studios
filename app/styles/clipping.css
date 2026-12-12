@@ -1,0 +1,127 @@
+/* Clipping (app/pages/Clipping.tsx): one column on a phone, two on a wide screen. Tokens only. */
+.clipping .clip-switches {
+  display: grid;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-sm);
+}
+.clipping .clip-last {
+  margin: 0 0 var(--space-sm);
+  display: grid;
+  gap: var(--space-2xs);
+}
+.clipping .clip-tabs {
+  margin-bottom: var(--space-sm);
+}
+.clip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-sm);
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 900px) {
+  .clip-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.clip-campaign,
+.clip-card,
+.clip-money-campaign {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+.clip-campaign p,
+.clip-card p,
+.clip-money-campaign p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.clip-campaign-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2xs);
+}
+.clip-rate {
+  font-weight: 600;
+}
+.clip-rights.ok::before {
+  content: "✓ ";
+  color: var(--success);
+}
+.clip-rights.bad {
+  color: var(--warning-ink);
+}
+.clip-room {
+  font-size: var(--text-sm);
+}
+.clip-card video,
+.clip-card .clip-gone {
+  width: 100%;
+  max-height: 60vh;
+  aspect-ratio: 9 / 16;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  background: var(--line);
+}
+.clip-card-body {
+  display: grid;
+  gap: var(--space-2xs);
+}
+.clip-status {
+  font-weight: 600;
+}
+.clip-rules {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.clip-money {
+  display: grid;
+  gap: var(--space-sm);
+}
+.clip-total p {
+  margin: 0;
+}
+.clip-total-figure {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.clip-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2xs);
+  margin: 0;
+}
+.clip-figures dt {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.clip-figures dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.clip-posts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+}
+.clip-posts li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2xs);
+  padding: var(--space-3xs) 0;
+  border-top: 1px solid var(--line);
+}
+.clip-posts li span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.clip-posts li span:last-child {
+  flex-shrink: 0;
+  text-align: right;
+}

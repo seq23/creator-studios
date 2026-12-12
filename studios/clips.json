@@ -1,0 +1,56 @@
+{
+  "slug": "clips",
+  "worker": "clipsstudio",
+  "hostname": "clips-studio.spryexecutiveos.com",
+  "appName": "Clips Studio",
+  "ownerName": "",
+  "_ownerEmail": "Never in this file (public repo). Set at deploy time from the 0600 file <secrets dir>/clips/OWNER_EMAIL by `npm run studio:create clips` (README \"Owner email\").",
+  "_why": "The host's own clipping studio (owner, 11 Dec 2026: \"do it for me for clipping\"; spry brain: clipping is for making money, one master switch, off until she starts her clipping career). Clipping is on as a feature but not running (running false): nothing is found, cut or posted until she taps the switch on the Clipping tab.",
+  "theme": "slate",
+  "kind": "host-accounts",
+  "_hostAccounts": "The host's own studio, so its AI writing (the host's OpenRouter, free models only: the moment picker and the buyer read) and studio email run on the host's accounts, plus the host's job runner. Only the keys in hostKeys; validator host-keys-host-only pins the list. Everything else (Buffer and the channels) is pasted on Setup.",
+  "hostKeys": [
+    "OPENROUTER_API_KEY",
+    "RESEND_API_KEY",
+    "STUDIO_EMAIL_FROM"
+  ],
+  "weeklyCron": "40 12 * * 1",
+  "_weeklyCron": "Monday lane (recap, stats, brand finder), UTC: 06:40 Central Standard Time, 20 minutes after Ashly Studio (tests/unit/weekly-stagger.test.ts).",
+  "audienceTimezone": "America/Chicago",
+  "d1": {
+    "name": "creator-studios-clips-db"
+  },
+  "r2": {
+    "bucket": "creator-studios-clips-files"
+  },
+  "githubRepo": "seq23/creator-studios",
+  "hostSecrets": {
+    "_why": "The host's job runner (the clip cut and discovery jobs run in this repo's Actions), AI writing and studio email, from the 0600 files <secrets dir>/clips/<NAME>. file? = optional: a missing file is a named stop and that service stays in practice mode (README Secrets).",
+    "GITHUB_DISPATCH_TOKEN": "gh-auth-token",
+    "OPENROUTER_API_KEY": "studio-file?:OPENROUTER_API_KEY",
+    "RESEND_API_KEY": "studio-file?:RESEND_API_KEY",
+    "STUDIO_EMAIL_FROM": "studio-file?:STUDIO_EMAIL_FROM"
+  },
+  "jobSecretOnHostRepo": true,
+  "hostStorageGb": 0,
+  "_hostStorageGb": "No share of the host's upload storage: the five shares already total 3.75 of the 4 GB cap (tests/unit/host-storage.test.ts), and a clipping campaign's video comes from its link, not an upload. An upload here points to Use your own storage (worker/lib/storage.ts uploadRefusal). Giving it a share is the owner's call.",
+  "studioRules": {
+    "_why": "Studio fix defaults (shared/studioRules.ts): no call to action of its own (a campaign's own rules decide what a clip says), Made with AI only on clips that use an AI picture, 8 to 15 distinct clips per dump, review bar 70, no prices.",
+    "cta_phrases": [],
+    "cta_link": "",
+    "ai_note": "ai_images",
+    "clip_target": {
+      "min": 8,
+      "max": 15
+    },
+    "bar": 70,
+    "place_words": [],
+    "prices": false
+  },
+  "clipping": {
+    "_why": "The host's clips studio (owner, 11 Dec 2026). Clipping on, running false: fully off until she taps the switch (spry brain, 11 Dec 2026). Do it for me left at its default, on (shared/clipping.ts parseClipping: on unless the registry says false), so once she switches Clipping on, each clip posts after every gate passes or is held with its reason. No postsPerAccountPerDay: no pacing of ours, so only campaign rules and her Buffer plan bound it (CLAUDE.md locked line, owner 11 Dec 2026).",
+    "on": true,
+    "running": false,
+    "scoreFloor": 60
+  }
+}

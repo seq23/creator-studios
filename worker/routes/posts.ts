@@ -19,7 +19,8 @@ import type { FillResult, FillState } from "@shared/posts";
 import { readSettings } from "./settings";
 import { getBuffer } from "../services/buffer";
 import { newId, nowIso } from "../lib/ids";
-import { HARD_CAP_PER_CHANNEL_PER_WEEK, PLATFORMS, PLATFORM_LABEL, type Platform } from "@shared/constants";
+import { PLATFORMS, PLATFORM_LABEL, type Platform } from "@shared/constants";
+import { channelCap } from "@shared/bufferPlan";
 import type { ClipRow, PostRow } from "@shared/types";
 
 /** How far one "More like this" / "Less like this" moves a kind up or down the week (scores are 0–1). */
@@ -69,7 +70,7 @@ export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: nu
     `SELECT c.id, c.asset_id, c.score, c.platforms, d.door, c.full_video, c.clip_type,
        EXISTS (SELECT 1 FROM posts p WHERE p.clip_id = c.id AND p.status = 'unscheduled') AS held
      FROM clips c JOIN dumps d ON d.id = c.dump_id
-     WHERE ${POSTABLE_CLIP_SQL}`,
+     WHERE ${POSTABLE_CLIP_SQL} AND c.campaign_id IS NULL`,
   ).all<{ id: string; asset_id: string; score: number; platforms: string; door: "new" | "recycle"; held: number; full_video: number; clip_type: string | null }>();
   const { results: fullRows } = await env.DB.prepare("SELECT id FROM clips WHERE full_video = 1").all<{ id: string }>();
   const fullClipIds = new Set(fullRows.map((r) => r.id));
@@ -83,7 +84,7 @@ export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: nu
     .filter((r) => !(opts.respectHeld && r.held && !hasActive.has(r.id)))
     .map((r) => ({ id: r.id, asset_id: r.asset_id, score: r.score + lean(r.clip_type), door: r.door, full: !!r.full_video, kind: r.clip_type, platforms: (r.full_video ? ["youtube"] : parseJson<Platform[]>(r.platforms, [...PLATFORMS])).filter((p): p is Platform => PLATFORMS.includes(p as Platform)) }));
 
-  const caps = Object.fromEntries(PLATFORMS.map((p) => [p, Math.min(s.weekly_caps[p] ?? 0, s.hard_cap_per_channel, HARD_CAP_PER_CHANNEL_PER_WEEK)])) as Record<Platform, number>;
+  const caps = Object.fromEntries(PLATFORMS.map((p) => [p, channelCap(s.weekly_caps[p], s.buffer_plan, p)])) as Record<Platform, number>;
   const weeks = Math.max(1, Math.min(opts.weeks ?? PLAN_AHEAD_WEEKS, MAX_PLAN_WEEKS));
   const startWeek = Math.max(0, Math.min(opts.startWeek ?? 0, MAX_PLAN_WEEKS));
   const now = nowIso();
@@ -121,7 +122,7 @@ async function countInWeek(env: Env, platform: Platform, iso: string, excludeIds
 
 async function capFor(env: Env, platform: Platform): Promise<number> {
   const s = await readSettings(env);
-  return Math.min(s.weekly_caps[platform] ?? 0, s.hard_cap_per_channel, HARD_CAP_PER_CHANNEL_PER_WEEK);
+  return channelCap(s.weekly_caps[platform], s.buffer_plan, platform);
 }
 
 /** Pull a post back out of Buffer (move, unschedule, swap). Never loses the post if Buffer is down. */
@@ -277,8 +278,10 @@ posts.post("/", async (c) => {
   if (!body?.clip_id || !body.platform || !PLATFORMS.includes(body.platform) || !body.scheduled_at || Number.isNaN(Date.parse(body.scheduled_at))) return fail(c, 400, "Pick a clip, a platform and a time.");
   const at = new Date(body.scheduled_at).toISOString();
   if (at <= nowIso()) return fail(c, 422, "That time has already passed. Pick a later one.");
-  const clip = await c.env.DB.prepare("SELECT c.status, c.platforms, a.source_owner, a.source_note FROM clips c LEFT JOIN assets a ON a.id = c.asset_id WHERE c.id = ?").bind(body.clip_id).first<{ status: string; platforms: string; source_owner: string | null; source_note: string | null }>();
+  const clip = await c.env.DB.prepare("SELECT c.status, c.platforms, c.campaign_id, a.source_owner, a.source_note FROM clips c LEFT JOIN assets a ON a.id = c.asset_id WHERE c.id = ?").bind(body.clip_id).first<{ status: string; platforms: string; campaign_id: string | null; source_owner: string | null; source_note: string | null }>();
   if (!clip) return fail(c, 404, "That clip is gone.");
+  // Campaign clips go out from Clipping only (today's room and the campaign's rules are counted there).
+  if (clip.campaign_id) return c.json({ error: "This is a clipping campaign's clip. It posts from Clipping, never from the Calendar.", stop: "CAMPAIGN_CLIP_ELSEWHERE" }, 409);
   if (clip.status !== "approved") return fail(c, 409, "Only approved clips can go on the calendar. Approve it in Review first.", "review-and-approve-clips");
   if (clip.source_owner === "other") return fail(c, 409, clip.source_note ?? "Looks like someone else's video. Tap This is my video on its dump if it is yours.", "someone-elses-video");
   if (!parseJson<Platform[]>(clip.platforms, [...PLATFORMS]).includes(body.platform)) return fail(c, 422, `This clip is not set to go to ${PLATFORM_LABEL[body.platform]}. Tick it in Review to allow it.`, "edit-a-caption");

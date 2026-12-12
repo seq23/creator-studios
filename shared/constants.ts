@@ -10,10 +10,16 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   youtube: "YouTube Shorts",
 };
 
-/** Hard cap: no channel ever gets more than this many posts per week. */
-export const HARD_CAP_PER_CHANNEL_PER_WEEK = 10;
+/**
+ * Buffer's free plan: 10 scheduled posts per channel (Organization.limits.scheduledPosts read 10 on
+ * three live free keys, 11 Dec 2026). The cap is NOT ours (owner, 11 Dec 2026: "others should be able
+ * to do more than 10 if they pay for buffer"): each studio's ceiling per channel per week is what its
+ * own Buffer plan allows, read on every Buffer check (shared/bufferPlan.ts). This number is used ONLY
+ * while that plan can't be read, with a logged note.
+ */
+export const BUFFER_FREE_PLAN_POSTS_PER_CHANNEL = 10;
 
-/** Launch defaults from the research baseline (section 10b). */
+/** Launch defaults from the research baseline (section 10b): her pacing, editable in Settings up to the Buffer plan. */
 export const DEFAULT_WEEKLY_CAPS: Record<Platform, number> = {
   tiktok: 10,
   instagram: 7,
@@ -54,9 +60,8 @@ export const HOME_CAPS = {
   health: 2,
 } as const;
 
-/** Buffer only ever holds the next N days; free plan queue is 10 per channel. */
+/** Buffer only ever holds the next N days; how many it holds per channel is the plan's (shared/bufferPlan.ts). */
 export const BUFFER_WINDOW_DAYS = 7;
-export const BUFFER_QUEUE_LIMIT_PER_CHANNEL = 10;
 export const BUFFER_MAX_RETRIES = 2;
 
 /** Upload chunking: 10 MB parts (R2 minimum is 5 MB except the last). */

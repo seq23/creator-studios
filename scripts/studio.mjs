@@ -80,6 +80,23 @@ export function loadRegistry(root = ROOT) {
 }
 
 /**
+ * The studios a "--all" run (deploy, secrets, parity) acts on: those already made. A new registry entry
+ * has no D1 id until `npm run studio:create <slug>` makes its D1, R2 and Worker and writes the id back,
+ * so it may land on main first without turning every later deploy red (deploy.yml runs deploy:all,
+ * and one throw would also stop the studios after it). Each one left out is a NAMED STOP line, never
+ * silent; a registry with nothing made is an error (Rule 0). Pure.
+ */
+export function madeStudios(studios) {
+  const notMade = studios.filter((s) => !s.d1?.id);
+  const made = studios.filter((s) => s.d1?.id);
+  if (studios.length && !made.length) throw new Error("no studio in the registry has been created yet (Rule 0)");
+  return { made, stops: notMade.map((s) => `NAMED STOP [STUDIO_NOT_CREATED] ${s.slug}: not created yet, so it is left out; run npm run studio:create ${s.slug}`) };
+}
+export function sayStops(stops, env = process.env) {
+  for (const stop of stops) console.log(env.GITHUB_ACTIONS ? `::warning::${stop}` : stop);
+}
+
+/**
  * A registry entry names its `hostname` (its own custom domain, attached as a Workers Custom
  * Domain on deploy); the URLs are derived from it, so renaming a studio is one field. `url` is the
  * studio's one public address (PUBLIC_BASE_URL: links, cookies, OAuth redirects); `workersDevUrl`
@@ -104,6 +121,7 @@ export const DEV_PHOTO_POSTS = { on: true, platforms: ["facebook", "instagram", 
 export const DEV_CONTENT_RULES = { banWords: ["insured"], blockAddresses: true, blockFaces: true, prices: [{ name: "Sample Package", usd: 500 }] };
 
 /** Local dev / e2e only: a sample call to action on an example address (never a real business's). */
+export const DEV_CLIPPING = { on: true, running: true, postsPerAccountPerDay: 3, scoreFloor: 60 };
 export const DEV_STUDIO_RULES = { cta_phrases: ["Request a quote", "Book your date"], cta_link: "https://example.com/request", ai_note: "ai_images", clip_target: { min: 6, max: 12 }, bar: 70, place_words: ["Springfield"], prices: false };
 
 /** The wrangler env block for one studio. Pure. */
@@ -147,6 +165,8 @@ export function envBlock(s, themes) {
       // into the JSON the deploy's live secret check parses (22 Oct 2026: deploy:all stopped at sample2).
       PHOTO_POSTS: s.photoPosts ? JSON.stringify(s.photoPosts) : "",
       CONTENT_RULES: s.contentRules ? JSON.stringify(s.contentRules) : "",
+      // Clipping tab, its master switch default and hands-off mode (shared/clipping.ts parseClipping); "" = off.
+      CLIPPING: s.clipping ? JSON.stringify(Object.fromEntries(Object.entries(s.clipping).filter(([k]) => !k.startsWith("_")))) : "",
       // Camera sound and voice defaults (shared/sound.ts soundSettings); "" = the plain defaults.
       STUDIO_SOUND: s.sound ? JSON.stringify({ cameraSound: s.sound.cameraSound, voice: s.sound.voice }) : "",
       // Clip rules: call to action, Made with AI, clips per dump, review bar (shared/studioRules.ts); "" = the plain defaults.
@@ -198,6 +218,7 @@ export function wranglerConfig({ studios, themes }) {
       // Local dev and e2e exercise photo posts with a sample rule set (no real business's words).
       PHOTO_POSTS: JSON.stringify(DEV_PHOTO_POSTS),
       CONTENT_RULES: JSON.stringify(DEV_CONTENT_RULES),
+      CLIPPING: JSON.stringify(DEV_CLIPPING),
       STUDIO_SOUND: "",
       STUDIO_RULES: JSON.stringify(DEV_STUDIO_RULES),
       AUTO_REDO_FROM: "",
@@ -575,8 +596,10 @@ export function buildSha(env = process.env) {
 
 async function deploy(target) {
   const reg = loadRegistry();
-  const list = target === "--all" ? reg.studios : [studioBySlug(target).s];
-  if (!list.length) throw new Error("no studios in the registry");
+  if (!reg.studios.length) throw new Error("no studios in the registry");
+  const all = target === "--all" ? madeStudios(reg.studios) : null;
+  if (all) sayStops(all.stops);
+  const list = all ? all.made : [studioBySlug(target).s];
   gen();
   run("npm", ["run", "build"], { quiet: true });
   // Guard (a) on what is about to ship: no host identifier in the client or Worker bundle.
@@ -793,7 +816,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const refresh = process.argv.includes("--refresh");
       // --only=NAME,NAME limits a run to those secrets (e.g. the platform sender on every studio).
       const only = process.argv.find((x) => x.startsWith("--only="))?.slice(7).split(",").filter(Boolean) ?? null;
-      for (const slug of arg === "--all" ? loadRegistry().studios.map((x) => x.slug) : [arg]) {
+      const all = arg === "--all" ? madeStudios(loadRegistry().studios) : null;
+      if (all) sayStops(all.stops);
+      for (const slug of all ? all.made.map((x) => x.slug) : [arg]) {
         console.log(`==> ${slug}: secrets${refresh ? " (refresh)" : ""}`);
         secrets(slug, { refresh, only });
       }

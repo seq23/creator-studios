@@ -5,6 +5,7 @@
 import type { Env } from "../env";
 import { fakeServices } from "../env";
 import type { Platform } from "@shared/constants";
+import type { BufferPlanRead } from "@shared/bufferPlan";
 import { getConnectionSecret } from "../lib/connections";
 import { log } from "../lib/log";
 
@@ -99,7 +100,12 @@ export function postMetadata(platform: Platform | "facebook", title: string, aiG
 }
 
 export interface BufferClient {
-  checkKey(): Promise<{ ok: boolean; channels: BufferChannel[]; error: string | null; organizationId?: string; facebook?: BufferFacebookPage | null }>;
+  /**
+   * `plan`: what the studio's Buffer plan allows (shared/bufferPlan.ts); null when Buffer would not
+   * say, which the caller treats as the free-plan limit and logs; absent when `plan: false` (the
+   * caller read it within the day and keeps that, saving one request of the free API budget).
+   */
+  checkKey(opts?: { plan?: boolean }): Promise<{ ok: boolean; channels: BufferChannel[]; error: string | null; organizationId?: string; facebook?: BufferFacebookPage | null; plan?: BufferPlanRead | null }>;
   createPost(input: CreatePostArgs): Promise<{ ok: boolean; id: string | null; error: string | null }>;
   getPost(id: string): Promise<BufferPostStatus>;
   deletePost(id: string): Promise<boolean>;
@@ -143,7 +149,10 @@ export class FakeBuffer implements BufferClient {
     if (this.key.startsWith("bad")) return { ok: false, channels: [], error: "Buffer says this key is not valid." };
     if (this.key.startsWith("expired")) return { ok: false, channels: [], error: "Buffer says this key has expired." };
     // "no-channels": a real Buffer account where nothing has been added yet (her state on 25 Sep).
-    if (this.key.includes("no-channels")) return { ok: true, channels: [], error: null, organizationId: "fake_org" };
+    // Plan (shared/bufferPlan.ts): free = 10 scheduled per channel; "paid-plan" = Buffer's paid 2,000;
+    // "plan-unreadable" = Buffer answered the key but not the limits (the free-plan fallback path).
+    const plan: BufferPlanRead | null = this.key.includes("plan-unreadable") ? null : { postsPerChannel: this.key.includes("paid-plan") ? 2000 : 10, weekly: {} };
+    if (this.key.includes("no-channels")) return { ok: true, channels: [], error: null, organizationId: "fake_org", plan };
     const channels: BufferChannel[] = [
       { id: "ch_tiktok", platform: "tiktok", handle: "@sample.creator", connected: true },
       { id: "ch_instagram", platform: "instagram", handle: "@samplechannel", connected: !this.key.includes("ig-missing"), service_id: "17841400000000001", link: "https://instagram.com/samplechannel" },
@@ -151,7 +160,7 @@ export class FakeBuffer implements BufferClient {
     ];
     // "fb-page": a Buffer account with a Facebook Page added (Porch & Party's, 13 Nov 2026).
     const facebook: BufferFacebookPage | null = this.key.includes("fb-page") ? { id: "ch_facebook", handle: "Sample Creator Page", connected: true } : null;
-    return { ok: true, channels, error: null, organizationId: "fake_org", facebook };
+    return { ok: true, channels, error: null, organizationId: "fake_org", facebook, plan };
   }
   async createPost(input: CreatePostArgs) {
     if (!this.key) return { ok: false, id: null, error: "Buffer is not connected." };
@@ -230,7 +239,30 @@ class RealBuffer implements BufferClient {
     this.orgId = org;
     return org;
   }
-  async checkKey() {
+  /**
+   * The plan's limits (one request, own try: a failure here never fails the key check; null = the
+   * caller uses the free-plan limit and logs it). Fields CONFIRMED by introspection and on three live
+   * free keys 11 Dec 2026: Organization.limits.scheduledPosts = 10, Channel.weeklyPostingLimit = null.
+   */
+  private async plan(org: string): Promise<BufferPlanRead | null> {
+    try {
+      const data = await this.gql<{ account: { organizations: { id: string; limits: { scheduledPosts: number } | null }[] }; channels: { service: string; weeklyPostingLimit: { limit: number } | null }[] }>(
+        `query { account { organizations { id limits { scheduledPosts } } } channels(input: { organizationId: ${JSON.stringify(org)} }) { service weeklyPostingLimit { limit } } }`,
+      );
+      const limits = data.account.organizations.find((o) => o.id === org)?.limits;
+      if (!limits || typeof limits.scheduledPosts !== "number") return null;
+      const weekly: Partial<Record<string, number>> = {};
+      for (const ch of data.channels) {
+        const name = ch.service.toLowerCase() === "facebook" ? "facebook" : platformOf(ch.service);
+        if (name && ch.weeklyPostingLimit && typeof ch.weeklyPostingLimit.limit === "number") weekly[name] = Math.min(weekly[name] ?? Infinity, ch.weeklyPostingLimit.limit);
+      }
+      return { postsPerChannel: limits.scheduledPosts, weekly, read_at: new Date().toISOString() };
+    } catch (e) {
+      log.warn("buffer_plan_unread", { error: e instanceof Error ? e.message.slice(0, 120) : "unknown" });
+      return null;
+    }
+  }
+  async checkKey(opts: { plan?: boolean } = {}) {
     try {
       const org = await this.organization();
       // serviceId / externalLink CONFIRMED on a live key 25 Sep 2026: YouTube's serviceId is the
@@ -246,7 +278,7 @@ class RealBuffer implements BufferClient {
         if (!platform || channels.some((c) => c.platform === platform)) continue;
         channels.push({ id: ch.id, platform, handle: ch.displayName || ch.name, connected: !ch.isDisconnected, paused: ch.isQueuePaused, service_id: ch.serviceId ?? null, link: ch.externalLink ?? null });
       }
-      return { ok: true, channels, error: null, organizationId: org, facebook };
+      return { ok: true, channels, error: null, organizationId: org, facebook, ...(opts.plan === false ? {} : { plan: await this.plan(org) }) };
     } catch (e) {
       return { ok: false, channels: [], error: e instanceof Error ? e.message : "Buffer did not answer." };
     }

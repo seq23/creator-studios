@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { APIRequestContext } from "@playwright/test";
+import { cleanupBlock } from "./seed-sql";
 
 const ROOT = process.cwd(); // playwright runs from the repo root
 const SEED = path.join("tests", "e2e", "seed-demo.sql");
@@ -70,28 +71,26 @@ export function demoPostsSql(now: Date): string {
     .join(" ");
 }
 
-/** The seed file's own clean-up block (everything before the first INSERT). */
+/** The seed file's own clean-up block (every statement before its first INSERT; tests/e2e/seed-sql.ts). */
 export function clearDemo() {
-  const sql = readFileSync(path.join(ROOT, SEED), "utf8");
-  const clean = sql
-    .slice(0, sql.indexOf("INSERT"))
-    .split("\n")
-    .filter((l) => l.trim() && !l.startsWith("--"))
-    .join(" ");
-  d1(["--command", clean]);
+  d1(["--command", cleanupOf(SEED)]);
 }
 
 const EXTRA = path.join("tests", "e2e", "seed-help-extra.sql");
 const LIGHTS = path.join("tests", "e2e", "seed-help-lights.sql");
+const CLIPPING = path.join("tests", "e2e", "seed-clipping.sql");
 
-/** A seed file's own clean-up block (everything before the first INSERT). */
-function cleanupOf(file: string): string {
-  const text = readFileSync(path.join(ROOT, file), "utf8");
-  return text
-    .slice(0, text.indexOf("INSERT"))
-    .split("\n")
-    .filter((l) => l.trim() && !l.startsWith("--"))
-    .join(" ");
+/** Clipping's demo campaigns, clips, posts and views (on top of seedDemo()). */
+export function seedClipping() {
+  d1File(CLIPPING);
+}
+export function clearClipping() {
+  d1(["--command", cleanupOf(CLIPPING)]);
+}
+
+/** A seed file's own clean-up block: every statement before its first INSERT, read as SQL (tests/e2e/seed-sql.ts). */
+export function cleanupOf(file: string): string {
+  return cleanupBlock(readFileSync(path.join(ROOT, file), "utf8"), file);
 }
 const BUCKET = "creator-studios-dev-files";
 
@@ -117,6 +116,7 @@ export async function seedHelpBaseline(request: APIRequestContext) {
   if (!ig.ok()) throw new Error(`demo: Instagram numbers refused: ${ig.status()}`);
   d1File(EXTRA);
   d1File(LIGHTS);
+  d1File(CLIPPING);
   d1(["--command", helpPostsSql(new Date())]);
   const offer = await request.post("/api/deals/deals/demo_deal_4/offer", {
     data: {
@@ -165,7 +165,7 @@ export function setLight(name: string, light: string, note: string) {
 /** Puts back what seedHelpBaseline changed (seedDemo's own clean-up runs in clearDemo). */
 export async function clearHelpBaseline(request: APIRequestContext) {
   for (const s of Object.keys(HELP_CONNECTED)) await request.post(`/api/connections/${s}/disconnect`);
-  d1(["--command", `${cleanupOf(EXTRA)} ${cleanupOf(LIGHTS)} DELETE FROM connections WHERE service IN ('buffer', 'openrouter', 'elevenlabs'); DELETE FROM health WHERE name IN ('buffer', 'openrouter', 'elevenlabs', 'Voice · ElevenLabs');`]);
+  d1(["--command", `${cleanupOf(EXTRA)} ${cleanupOf(LIGHTS)} ${cleanupOf(CLIPPING)} DELETE FROM connections WHERE service IN ('buffer', 'openrouter', 'elevenlabs'); DELETE FROM health WHERE name IN ('buffer', 'openrouter', 'elevenlabs', 'Voice · ElevenLabs');`]);
 }
 
 /** Store a file in the local R2 bucket the e2e Worker serves (covers for the demo clips). */

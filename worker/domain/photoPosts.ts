@@ -21,7 +21,7 @@ export interface PlannedSocialPost {
  * before/after (when two photos made one), each at the studio's post hour, never sooner than the
  * heads-up lead (so the heads-up always comes first), and at most one photo post per platform
  * per local day (`taken`: "platform|YYYY-MM-DD" already used), skipping any week that channel
- * already has 10 posts in (`weekFull`: the locked hard cap, clips and photo posts together). Pure.
+ * already has as many posts as her Buffer plan allows (`weekFull`: clips and photo posts together). Pure.
  */
 export function planPack(nowMs: number, cfg: PhotoPostsConfig, timeZone: string, kinds: ItemKind[], taken: Set<string>, weekFull: (platform: Social, at: string) => boolean = () => false): PlannedSocialPost[] {
   const earliest = nowMs + cfg.headsUpHours * 3_600_000;

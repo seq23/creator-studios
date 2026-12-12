@@ -18,7 +18,7 @@ Open **Settings**. Under **Posting**, tap **+** or **−** for each app. It save
 ![Step 2](/help/screenshots/change-posts-per-week-2.png)
 <!-- target: .card:has(button[aria-label="More TikTok posts per week"]) -->
 
-Each app goes up to 10 posts a week, never more. Raise one only if you have enough clips (see your runway on Home).
+Each app goes up to what your Buffer plan allows (the free plan holds 10 a channel; a paid plan holds more). Settings shows the most next to each app. Raise one only if you have enough clips (see your runway on Home).
 
 ## Use the new numbers now
 

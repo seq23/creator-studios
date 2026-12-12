@@ -16,6 +16,7 @@ import { briefInUseNotice, monthlyBriefRefresh, weeklyBriefAdjust } from "./brie
 import { monthlyNicheRefresh } from "../lib/niche";
 import { pollEditorJobs } from "../lib/editorJobs";
 import { dailyBrandRefresh } from "./deals";
+import { dailyClipping } from "../lib/clipping";
 import { refreshPublicStats } from "../lib/publicStats";
 import { youtubeDirectSync } from "../lib/youtubeDirect";
 import { photoPostsTick, photoStopLights } from "../lib/photoPosts";
@@ -93,6 +94,8 @@ export async function runCron(env: Env, cron: string): Promise<void> {
       // No-login stats, daily: YouTube's public numbers; Instagram's at most once a day.
       await refreshPublicStats(env);
       await dailyBrandRefresh(env);
+      // Clipping: re-score by the clock and find campaigns (only while its switch is on; worker/lib/clipping.ts).
+      await dailyClipping(env).catch(() => log.warn("cron.clipping_failed"));
     } else if (lane === "weekly") {
       await weekly(env);
       await weeklyBriefAdjust(env);

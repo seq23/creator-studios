@@ -229,5 +229,6 @@ export const SCREEN_ROUTES: Record<string, string> = {
   deals: "/deals",
   mediakit: "/deals?tab=kit",
   help: "/help",
+  clipping: "/clipping",
   login: "/",
 };

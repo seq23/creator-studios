@@ -5,6 +5,7 @@
 // real setup" never over an AI scene, the posting window, no picture in two neighbouring pieces, and
 // her service mix on a plan that asks for it (20 Nov 2026).
 import { readFileSync, readdirSync } from "node:fs";
+import { BUFFER_FREE_PLAN_POSTS_PER_CHANNEL } from "@shared/constants";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { NEVER_USE, SHOWS, aiScene, localToUtc, validatePlan, type Plan, type PlanPiece, type Shows } from "../../engine/src/plan";
@@ -65,7 +66,7 @@ describe("every committed plan", () => {
   it.each(COMMITTED)("%s makes no picture it never uses", (f) => {
     expect(generatedButUnused(planFile(f))).toEqual([]);
   });
-  it("keeps every channel under the studio's cap of 10 posts a week, all plans counted together", () => {
+  it("keeps every channel within Porch & Party's Buffer plan (the free plan's limit) a week, all plans counted together", () => {
     const load = new Map<string, number>();
     for (const f of COMMITTED) {
       for (const piece of planFile(f).pieces) {
@@ -75,7 +76,7 @@ describe("every committed plan", () => {
         }
       }
     }
-    expect([...load].filter(([, n]) => n > 10)).toEqual([]);
+    expect([...load].filter(([, n]) => n > BUFFER_FREE_PLAN_POSTS_PER_CHANNEL)).toEqual([]);
   });
 });
 

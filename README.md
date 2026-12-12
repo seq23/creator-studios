@@ -19,6 +19,7 @@ entry in the registry, `studios/<slug>.json`. `wrangler.jsonc` is generated from
 | Porch & Party Studio (was Sample 1) | `sample1` | https://pnpstudio.spryexecutiveos.com (old sample1-studio address 301s here) | client | deploy-time `OWNER_EMAIL` (see "Owner email") |
 | Ashly Studio (was Sample 2) | `ashly` | https://ashly-studio.spryexecutiveos.com (old sample2-studio address 301s here) | host-accounts (like Hadiyah, owner decision 2 Nov 2026) | deploy-time `OWNER_EMAIL` + a first-login link |
 | Sample 3 Studio | `sample3` | https://sample3-studio.spryexecutiveos.com | client | claimed with its first-login link |
+| Clips Studio (the host's own clipping studio) | `clips` | https://clips-studio.spryexecutiveos.com (once `npm run studio:create clips` has run) | host-accounts (AI writing, studio email, job runner) | deploy-time `OWNER_EMAIL` (see "Owner email") |
 
 **Domains.** Each studio answers on its own `hostname` (a field in its registry entry), attached to
 its Worker as a **Workers Custom Domain** on the host's Cloudflare zone `spryexecutiveos.com`
@@ -180,6 +181,43 @@ the defaults; the owner changes them in Settings → Your clips. They reach ever
 (jobs/niche_research.py, $0) and `exif_camera` on each file. At posting, the caption's link becomes
 a per-platform tracking link (utm_source = the platform, utm_medium=social, utm_campaign = the
 studio slug, utm_content = the clip tag, e.g. clip-1022-5b). Guard: tests/unit/studio-rules.test.ts.
+
+## Clipping
+
+**What it does.** A studio with Clipping on (registry `clipping.on`) finds paid clipping campaigns
+whose terms grant clip and repost rights in writing (the daily lane and Refresh, `jobs/clip_discover.py`),
+ranks them by expected dollars a day, and on **Clip it** cuts the campaign's long video into 9:16
+captioned clips (`jobs/clipping.py`: yt-dlp, whisper sentences, a free model's moments, face framing,
+karaoke captions, the critic). Clips live on the Clipping tab, never in normal Review. One master
+switch at the top of Clipping (`running`): while it is off nothing is found, cut or posted. The
+host's own studio is `clips` (`studios/clips.json`): Clipping on, not running, until she taps it on.
+
+**Do it for me** (on by default; off when the registry says `clipping.doItForMe: false` or she taps it
+off): each new clip posts without an approve tap only after every gate passes, in this order
+(`worker/lib/clipping.ts` `autoGates`):
+
+1. **Rights**: Clipping is running, the campaign has its written rights record (its own rights
+   sentence with the https link, or her own-content statement) and it is still open.
+2. **Disclosure first**: the caption starts with the campaign's disclosure (`#ad` by default).
+3. **The critic**: the finished clip passed the quality check (one the critic held stays held).
+4. **The buyer read**: a model reads the campaign's rules as the paying brand would; only a clear
+   yes passes. A model that is down or unsure holds the clip.
+5. **The legal line**: the studio's content rules (never-list, addresses, prices).
+
+A clip that fails any gate is held with its stop and reason; every outcome is recorded in
+`clip_auto`. Posting goes through Buffer, capped by the studio's own Buffer plan.
+
+**How to pull back**: tap **Pull back** on the clip in Clipping (every post not yet out comes off the
+calendar and out of Buffer; a post already out is named, delete it on the platform). To stop all of
+it: tap Do it for me off (new clips wait for her approve tap) or the master switch off (nothing posts;
+at the next hourly Buffer run any campaign clip still planned comes off the calendar with its reason).
+
+**Lights and their fixes**: Clipping discovery, Clipping cuts and Clipping posts, each with a fix
+guide (`shared/clipping.ts` `CLIPPING_FIX`; RUNBOOK "Clipping").
+
+**A TEST campaign**: `selftest-clipping.yml` job `run` (on a pull request that touches the clipping
+code, or `gh workflow run selftest-clipping.yml --ref <branch>`) runs one marked TEST campaign end to
+end on a local Worker with fakes (RUNBOOK "Clipping").
 
 ## Rename a studio (a sample taken by a client)
 

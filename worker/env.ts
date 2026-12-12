@@ -130,6 +130,8 @@ export interface Env {
   FILES_PLACE?: "own" | "host" | "none";
   /** Set by hydrate() when her storage settings could not be read: nothing is counted as gone until they can. */
   FILES_UNSURE?: string;
+  /** studios/<slug>.json "clipping" as JSON (shared/clipping.ts parseClipping); missing = off. */
+  CLIPPING?: string;
   /** studios/<slug>.json "contentRules" as JSON (shared/contentRules.ts parseRules); missing = no rules. */
   CONTENT_RULES?: string;
   /** studios/<slug>.json "sound" as JSON: camera sound and voice defaults (shared/sound.ts soundSettings). */

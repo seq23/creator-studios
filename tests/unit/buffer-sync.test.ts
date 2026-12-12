@@ -19,7 +19,12 @@ import {
 } from "@worker/domain/sync";
 import { orderForWeek, planWeek, weekBounds, zonedToUtc, type SchedulableClip } from "@worker/domain/slotting";
 import { FakeBuffer, platformOf, resetFakeBuffer } from "@worker/services/buffer";
-import { BUFFER_MAX_RETRIES, BUFFER_QUEUE_LIMIT_PER_CHANNEL, DEFAULT_WEEKLY_CAPS, HARD_CAP_PER_CHANNEL_PER_WEEK, LAUNCH_SLOTS, PLATFORMS } from "@shared/constants";
+import { BUFFER_MAX_RETRIES, DEFAULT_WEEKLY_CAPS, LAUNCH_SLOTS, PLATFORMS, type Platform } from "@shared/constants";
+import { bufferPlan, channelCap, planCap } from "@shared/bufferPlan";
+
+const FREE = bufferPlan({ postsPerChannel: 10 });
+const PAID = bufferPlan({ postsPerChannel: 2000 });
+const capsUnder = (want: number, plan = FREE) => Object.fromEntries(PLATFORMS.map((p) => [p, channelCap(want, plan, p)])) as Record<Platform, number>;
 
 const TZ = "America/New_York";
 const WEEK = weekBounds(new Date("2026-09-30T12:00:00Z"), TZ); // Mon 28 Sep → Mon 5 Oct
@@ -94,9 +99,15 @@ describe("fillWeek (plan ahead)", () => {
     expect(fill(cs, asExisting(first))).toEqual([]);
   });
 
-  it("never exceeds the cap, even when settings ask for more than 10", () => {
-    const out = fill(clips(30), [], BEFORE, { tiktok: 40, instagram: 40, youtube: 40 });
-    for (const p of PLATFORMS) expect(count(out, p)).toBeLessThanOrEqual(HARD_CAP_PER_CHANNEL_PER_WEEK);
+  it("the cap follows the Buffer plan: a setting above the plan is held to the plan", () => {
+    const out = fill(clips(30), [], BEFORE, capsUnder(40, FREE));
+    for (const p of PLATFORMS) expect(count(out, p)).toBe(planCap(FREE, p));
+  });
+
+  it("the cap follows the Buffer plan: a paid plan lets a channel post past the free plan's limit", () => {
+    const out = fill(clips(30), [], BEFORE, capsUnder(25, PAID));
+    for (const p of PLATFORMS) expect(count(out, p)).toBe(25);
+    expect(count(out, "tiktok")).toBeGreaterThan(planCap(FREE, "tiktok"));
   });
 
   it("fills only the room left after posts she placed by hand", () => {
@@ -172,8 +183,9 @@ describe("capRefusal", () => {
     expect(capRefusal("TikTok", 10, 10)).toMatch(/TikTok already has 10 posts that week and your limit is 10/);
     expect(capRefusal("Instagram", 7, 7)).toMatch(/limit is 7/);
   });
-  it("the hard cap of 10 wins over a bigger setting", () => {
-    expect(capRefusal("TikTok", 10, 50)).not.toBeNull();
+  it("the limit it is given is the limit (a paid Buffer plan's 50 allows an 11th post)", () => {
+    expect(capRefusal("TikTok", 10, 50)).toBeNull();
+    expect(capRefusal("TikTok", 50, 50)).not.toBeNull();
   });
 });
 
@@ -208,11 +220,24 @@ describe("choosePostsToLoad (what goes to Buffer this hour)", () => {
     expect(r.load.map((p) => p.id)).toEqual(["a", "b"]);
   });
 
-  it("never lets a channel pass 10 queued posts", () => {
+  it("never lets a channel pass what its Buffer plan holds", () => {
     const planned = Array.from({ length: 6 }, (_, i) => ({ id: `t${i}`, platform: "tiktok" as const, scheduled_at: at(1 + i / 10) }));
-    const r = choosePostsToLoad(planned, { tiktok: BUFFER_QUEUE_LIMIT_PER_CHANNEL - 4 }, ready, now);
+    const r = choosePostsToLoad(planned, { tiktok: planCap(FREE, "tiktok") - 4 }, ready, now, 7, { tiktok: planCap(FREE, "tiktok") });
     expect(r.load).toHaveLength(4);
     expect(r.waitingNoRoom).toBe(2);
+  });
+
+  it("a paid plan's bigger queue loads past the free plan's limit", () => {
+    const planned = Array.from({ length: 6 }, (_, i) => ({ id: `t${i}`, platform: "tiktok" as const, scheduled_at: at(1 + i / 10) }));
+    const r = choosePostsToLoad(planned, { tiktok: planCap(FREE, "tiktok") }, ready, now, 7, { tiktok: planCap(PAID, "tiktok") });
+    expect(r.load).toHaveLength(6);
+    expect(r.waitingNoRoom).toBe(0);
+  });
+
+  it("a channel whose plan limit was not given gets Buffer's free-plan limit, never unlimited", () => {
+    const planned = Array.from({ length: 6 }, (_, i) => ({ id: `t${i}`, platform: "tiktok" as const, scheduled_at: at(1 + i / 10) }));
+    const r = choosePostsToLoad(planned, { tiktok: planCap(FREE, "tiktok") - 1 }, ready, now);
+    expect(r.load).toHaveLength(1);
   });
 
   it("holds posts for a disconnected channel safely and still loads the others", () => {
@@ -352,5 +377,26 @@ describe("Buffer service enum mapping", () => {
     expect(platformOf("instagram")).toBe("instagram");
     expect(platformOf("youtube")).toBe("youtube");
     expect(platformOf("twitter")).toBeNull();
+  });
+});
+
+describe("bufferPlan: the cap is what the studio's Buffer plan allows, never ours", () => {
+  it("a plan Buffer reported is the ceiling, whatever its size", () => {
+    expect(PAID.fromBuffer).toBe(true);
+    expect(planCap(PAID, "tiktok")).toBe(2000);
+    expect(channelCap(25, PAID, "tiktok")).toBe(25);
+    expect(channelCap(5000, PAID, "tiktok")).toBe(2000);
+  });
+  it("Buffer's own weekly limit on a channel wins when it is lower", () => {
+    const plan = bufferPlan({ postsPerChannel: 2000, weekly: { instagram: 25 } });
+    expect(planCap(plan, "instagram")).toBe(25);
+    expect(planCap(plan, "tiktok")).toBe(2000);
+  });
+  it("a plan that can't be read falls back to Buffer's free plan, flagged as not read", () => {
+    for (const bad of [null, undefined, { postsPerChannel: null }, { postsPerChannel: 0 }, { postsPerChannel: -3 }, { postsPerChannel: 2.5 }, { postsPerChannel: "2000" as unknown as number }]) {
+      const plan = bufferPlan(bad);
+      expect(plan.fromBuffer).toBe(false);
+      expect(planCap(plan, "tiktok")).toBe(planCap(FREE, "tiktok"));
+    }
   });
 });

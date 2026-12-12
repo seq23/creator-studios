@@ -322,8 +322,9 @@ describe("secret plan and validator host-keys-host-only", () => {
   const reg = loadRegistry(root);
   const cfg = () => parseJsonc(readFileSync(path.join(root, "wrangler.jsonc"), "utf8"));
 
-  it("the pinned list is exactly hadiyah (all five), sample1 (email + AI writing), sheila (email only), mercedes (email + AI writing host-first, her key the backup, 24 Oct 2026), ashly (all five, 2 Nov 2026); sample3 carries none", () => {
+  it("the pinned list is exactly hadiyah (all five), sample1 (email + AI writing), sheila (email only), mercedes (email + AI writing host-first, her key the backup, 24 Oct 2026), ashly (all five, 2 Nov 2026), clips (email + AI writing, the host's own clips studio, 11 Dec 2026); sample3 carries none", () => {
     expect(ALLOWED).toEqual({
+      clips: ["OPENROUTER_API_KEY", "RESEND_API_KEY", "STUDIO_EMAIL_FROM"],
       ashly: ["OPENROUTER_API_KEY", "RESEND_API_KEY", "STUDIO_EMAIL_FROM", "FIRECRAWL_API_KEY", "HUNTER_API_KEY"],
       hadiyah: ["OPENROUTER_API_KEY", "RESEND_API_KEY", "STUDIO_EMAIL_FROM", "FIRECRAWL_API_KEY", "HUNTER_API_KEY"],
       sample1: ["OPENROUTER_API_KEY", "RESEND_API_KEY", "STUDIO_EMAIL_FROM"],
@@ -334,7 +335,7 @@ describe("secret plan and validator host-keys-host-only", () => {
     const gen = parseJsonc(wranglerConfig(reg));
     for (const s of reg.studios) expect(gen.env[s.slug].vars.OPENROUTER_ORDER, s.slug).toBe(s.slug === "mercedes" ? "host-first" : "pasted-first");
     expect(gen.vars.OPENROUTER_ORDER).toBe("pasted-first");
-    expect(reg.studios.filter((s: { kind: string }) => s.kind === "host-accounts").map((s: { slug: string }) => s.slug).sort()).toEqual(["ashly", "hadiyah", "mercedes", "sample1", "sheila"]);
+    expect(reg.studios.filter((s: { kind: string }) => s.kind === "host-accounts").map((s: { slug: string }) => s.slug).sort()).toEqual(["ashly", "clips", "hadiyah", "mercedes", "sample1", "sheila"]);
     for (const slug of ["sample3"]) expect(reg.studios.find((s: { slug: string }) => s.slug === slug).kind, slug).toBe("client");
   });
 
@@ -409,7 +410,7 @@ describe("secret plan and validator host-keys-host-only", () => {
     const sources = { "worker/lib/practice.ts": "hydrate: const out = hostBase(env);", "worker/lib/hostKeys.ts": "allowedHostKeys(env)" };
     const r = checkHostKeys({ studios, cfg: c, secretPlan, cliList: CLI_LIST, workerList: CLI_LIST, sources });
     const text = r.problems.join("\n");
-    expect(text).toMatch(/host-accounts studios are \[ashly,extra,hadiyah,mercedes,sample1,sheila\], the pinned list is \[ashly,hadiyah,mercedes,sample1,sheila\]/);
+    expect(text).toMatch(/host-accounts studios are \[ashly,clips,extra,hadiyah,mercedes,sample1,sheila\], the pinned list is \[ashly,clips,hadiyah,mercedes,sample1,sheila\]/);
     expect(text).toMatch(/env\.sample1 would carry the host's FIRECRAWL_API_KEY, which is not pinned for it/);
     expect(text).toMatch(/studios\/sample1\.json hostKeys .* differ from the pinned/);
     expect(text).toMatch(/studios\/sample3\.json: a client studio has hostKeys/);

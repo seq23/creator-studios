@@ -1,10 +1,11 @@
 // Scheduling rules (section 10 + 10b), pure functions so the unit tests pin them:
-//   - hard cap 10 per channel per week, caps per platform from Settings
+//   - caps per platform from Settings, never above the studio's Buffer plan (shared/bufferPlan.ts);
+//     a plan that allows more posts than there are times gets more times (widenSlots)
 //   - 10 unique clips a week: every approved clip → TikTok, best 7 also → Instagram,
 //     best 5 also → YouTube, staggered by a few hours (each platform has its own slots)
 //   - mix new + recycled; never two clips from the same source video back to back
 //   - launch slots in the audience's local time, later replaced by her own data
-import { HARD_CAP_PER_CHANNEL_PER_WEEK, LAUNCH_SLOTS, PLATFORMS, type Platform, type Slot } from "@shared/constants";
+import { LAUNCH_SLOTS, PLATFORMS, type Platform, type Slot } from "@shared/constants";
 
 export interface SchedulableClip {
   id: string;
@@ -65,7 +66,7 @@ export function slotsForWeek(weekStartUtc: string, timeZone: string, caps: Recor
   const p = Object.fromEntries(fmt.formatToParts(new Date(weekStartUtc)).map((x) => [x.type, x.value]));
   const monday = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)));
   for (const platform of PLATFORMS) {
-    const cap = Math.min(caps[platform] ?? 0, HARD_CAP_PER_CHANNEL_PER_WEEK);
+    const cap = Math.max(0, caps[platform] ?? 0);
     const list = slots[platform]
       .map((s) => {
         const d = new Date(monday);
@@ -73,9 +74,36 @@ export function slotsForWeek(weekStartUtc: string, timeZone: string, caps: Recor
         return zonedToUtc(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), s.hour, s.minute, timeZone);
       })
       .sort();
-    out[platform] = list.slice(0, cap);
+    out[platform] = widenSlots(list, cap, weekStartUtc);
   }
   return out;
+}
+
+/**
+ * Times for `cap` posts. When her Buffer plan allows more posts than she has times (owner, 11 Dec
+ * 2026: "others should be able to do more than 10 if they pay for buffer"), each extra post goes in
+ * the middle of the widest gap between her times (to the week's end after the last), rounded to
+ * 5 minutes, so the extra posts spread through the week instead of piling up. At most `cap`, sorted.
+ */
+export function widenSlots(times: string[], cap: number, weekStartUtc: string): string[] {
+  if (cap <= times.length || !times.length) return times.slice(0, Math.max(0, cap));
+  const end = Date.parse(weekStartUtc) + 7 * 86_400_000;
+  const step = 5 * 60_000;
+  const have = new Set(times.map((t) => Date.parse(t)));
+  while (have.size < cap) {
+    const ms = [...have].sort((a, b) => a - b);
+    const gaps = ms.map((t, i) => ({ from: t, gap: (i + 1 < ms.length ? ms[i + 1] : end) - t })).sort((a, b) => b.gap - a.gap || a.from - b.from);
+    let added = 0;
+    for (const g of gaps) {
+      if (have.size >= cap) break;
+      const t = Math.round((g.from + g.gap / 2) / step) * step;
+      if (g.gap < 2 * step || have.has(t) || t >= end) continue;
+      have.add(t);
+      added++;
+    }
+    if (!added) break; // the week is full to the 5 minutes
+  }
+  return [...have].sort((a, b) => a - b).map((t) => new Date(t).toISOString());
 }
 
 /**
@@ -115,9 +143,9 @@ export function planWeek(clips: SchedulableClip[], weekStartUtc: string, timeZon
   return posts.sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
 }
 
-/** Enforce the hard cap after any manual move: count per platform per local week. */
+/** Enforce the cap after any manual move (her setting, held to her Buffer plan): count per platform per local week. */
 export function exceedsCap(existing: PlannedPost[], candidate: PlannedPost, timeZone: string, caps: Record<Platform, number>): boolean {
   const { start, end } = weekBounds(new Date(candidate.scheduled_at), timeZone);
   const n = existing.filter((p) => p.platform === candidate.platform && p.scheduled_at >= start && p.scheduled_at < end && p.clip_id !== candidate.clip_id).length;
-  return n + 1 > Math.min(caps[candidate.platform] ?? 0, HARD_CAP_PER_CHANNEL_PER_WEEK);
+  return n + 1 > (caps[candidate.platform] ?? 0);
 }

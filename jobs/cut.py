@@ -836,9 +836,14 @@ def mp_faces(available: bool) -> Any:
     return find
 
 
-def face_center(src: Path, s: float, e: float, available: bool) -> float | None:
-    """Median horizontal face centre (0..1) across the clip, sampled every 0.5 s; None when
-    the detector is unavailable or no face is found (then the centre crop is used)."""
+Box = tuple[float, float, float, float]  # a face as (x0, y0, x1, y1), each 0..1 of the frame
+
+
+def face_samples(src: Path, s: float, e: float, available: bool, step: float = 0.5, limit: int = 240) -> list[tuple[float, list[Box]]] | None:
+    """Every face the detector sees at each sampled time from s to e (seconds into the video, boxes
+    as 0..1 of the frame); a sample with no face has an empty list. None when the detector is
+    unavailable or the video cannot be read (never "no faces"). The crop's face centre and the
+    clipping job's face tracking (jobs/clipping.py) both read this."""
     d = face_detector(available)
     if not d:
         return None
@@ -847,26 +852,35 @@ def face_center(src: Path, s: float, e: float, available: bool) -> float | None:
 
         mp, det = d
         cap = cv2.VideoCapture(str(src))
-        xs: list[float] = []
+        out: list[tuple[float, list[Box]]] = []
         t = s
-        while t < e and len(xs) < 120:
+        while t < e and len(out) < limit:
             cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
             ok, frame = cap.read()
             if not ok:
                 break
             h, w = frame.shape[:2]
             res = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
-            if res.detections:
-                bb = max(res.detections, key=lambda x: x.bounding_box.width).bounding_box
-                xs.append((bb.origin_x + bb.width / 2) / max(1, w))
-            t += 0.5
+            boxes: list[Box] = []
+            for x in res.detections or []:
+                bb = x.bounding_box
+                boxes.append((bb.origin_x / max(1, w), bb.origin_y / max(1, h), (bb.origin_x + bb.width) / max(1, w), (bb.origin_y + bb.height) / max(1, h)))
+            out.append((round(t - s, 3), boxes))
+            t += step
         cap.release()
-        if not xs:
-            return None
-        xs.sort()
-        return min(1.0, max(0.0, xs[len(xs) // 2]))
+        return out if out else None
     except Exception:  # noqa: BLE001
         return None
+
+
+def face_center(src: Path, s: float, e: float, available: bool) -> float | None:
+    """Median horizontal face centre (0..1) across the clip, sampled every 0.5 s (the widest face in
+    each frame); None when the detector is unavailable or no face is found (then the centre crop)."""
+    samples = face_samples(src, s, e, available)
+    xs = sorted((b[0] + b[2]) / 2 for b in (max(boxes, key=lambda q: q[2] - q[0]) for _t, boxes in samples or [] if boxes))
+    if not xs:
+        return None
+    return min(1.0, max(0.0, xs[len(xs) // 2]))
 
 
 # ---------------------------------------------------------------- render (Looks, jobs/looks.py)

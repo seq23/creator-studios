@@ -1,0 +1,143 @@
+# The clipping cutter's self-test (jobs/selftest_clipping.py) when it changes. No secrets, never the Worker
+# (scripts/validators/keys-stay-on-main.mjs). Two runs side by side:
+#   selftest: TEST footage made on the runner, taken in through yt-dlp from a local server, cut for real
+#             (whisper, sentence edges, karaoke captions burned with libass); a no-model run must make no clip.
+#   sample:   a public-domain NASA video (a marked TEST run) through yt-dlp from archive.org: 5+ clips, and at
+#             least one framed on a face. Its clips are kept as a run artifact for a look by eye.
+#   run:      the TEST run end to end through the real job path (scripts/clipping-test-run.mjs): the local Worker
+#             (fresh D1 and R2, fake Buffer, model and email, so nothing reaches a real channel), a TEST campaign
+#             added and cut through the real routes, jobs/clipping_test_run.py cutting it and posting its signed
+#             result, Do it for me's gates on every clip; its receipts are kept as a run artifact.
+name: selftest-clipping
+
+on:
+  pull_request:
+    paths:
+      - jobs/clipping.py
+      - jobs/selftest_clipping.py
+      - jobs/cut.py
+      - jobs/looks.py
+      - jobs/looks.json
+      - jobs/critic.py
+      - jobs/protect.py
+      - jobs/ai.py
+      - jobs/common.py
+      - .github/scripts/apt-install.sh
+      - .github/scripts/ffmpeg-static.sh
+      - .github/workflows/selftest-clipping.yml
+      - jobs/clipping_test_run.py
+      - scripts/clipping-test-run.mjs
+      - worker/jobs/clip_cut.ts
+      - worker/lib/clipping.ts
+      - worker/routes/clipping.ts
+      - shared/clipping.ts
+      - tests/e2e/serve.sh
+  workflow_dispatch:
+
+concurrency:
+  group: selftest-clipping-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  JOB_HEAVY: "1"          # faster-whisper, MediaPipe and yt-dlp are installed by the job
+  WHISPER_MODEL: base
+  GLOG_minloglevel: "2"
+  HF_HUB_DISABLE_PROGRESS_BARS: "1"
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30    # fault detector (~4x a normal run), never a budget
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            jobs/requirements.txt
+            jobs/clipping.py
+      - name: Whisper model cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ env.WHISPER_MODEL }}-v1
+      - name: System tools (ffmpeg with libass; GLES/EGL for MediaPipe; espeak-ng for the TEST voice)
+        run: bash .github/scripts/ffmpeg-static.sh && bash .github/scripts/apt-install.sh libgles2 libegl1 espeak-ng
+      - run: pip install -q -r jobs/requirements.txt pillow
+      - name: Clipping self-test (TEST footage, no secrets)
+        run: python3 jobs/selftest_clipping.py --require-heavy --out clipping-selftest
+
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45    # fault detector (~4x a normal run), never a budget
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            jobs/requirements.txt
+            jobs/clipping.py
+      - name: Whisper model cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ env.WHISPER_MODEL }}-v1
+      - name: System tools (ffmpeg with libass; GLES/EGL for MediaPipe)
+        run: bash .github/scripts/ffmpeg-static.sh && bash .github/scripts/apt-install.sh libgles2 libegl1
+      - run: pip install -q -r jobs/requirements.txt pillow
+      - name: TEST run on a public-domain video (NASA STS-135 in-flight media event, archive.org)
+        run: python3 jobs/selftest_clipping.py --require-heavy --sample "https://archive.org/details/Sts-135FlightDay7In-flightMediaEvent01" --out clipping-sample
+      - name: Keep the TEST clips for a look by eye
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clipping-sample-TEST
+          path: clipping-sample/
+          retention-days: 14
+
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45    # fault detector (~4x a normal run), never a budget
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            jobs/requirements.txt
+            jobs/clipping.py
+      - name: Whisper model cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ env.WHISPER_MODEL }}-v1
+      - name: System tools (ffmpeg with libass; GLES/EGL for MediaPipe; tesseract for the house-number blur)
+        run: bash .github/scripts/ffmpeg-static.sh && bash .github/scripts/apt-install.sh libgles2 libegl1 tesseract-ocr tesseract-ocr-eng
+      - run: pip install -q -r jobs/requirements.txt pillow
+      - run: npm ci
+      - run: npm run build
+      - name: Local Worker (fresh local D1 and R2; fake Buffer, model and email)
+        run: |
+          nohup bash tests/e2e/serve.sh > worker.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:8787/healthz > /dev/null && exit 0; sleep 2; done
+          tail -20 worker.log; exit 1
+      - name: TEST run (a marked TEST campaign on a public-domain NASA video, campaign to cut to gates to held or posted)
+        run: node scripts/clipping-test-run.mjs --out=clipping-test-run
+      - name: Keep the TEST run's receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clipping-test-run-TEST
+          path: clipping-test-run/
+          retention-days: 30

@@ -85,5 +85,13 @@
     "bar": 70,
     "place_words": [],
     "prices": false
+  },
+  "clipping": {
+    "_why": "Owner, 11 Dec 2026: Clipping for her friends' studios, approve tap kept (doItForMe false); discovery runs while the switch is on. shared/clipping.ts.",
+    "on": true,
+    "running": true,
+    "doItForMe": false,
+    "postsPerAccountPerDay": 3,
+    "scoreFloor": 60
   }
 }

@@ -19,6 +19,8 @@ import { photoPackJob } from "./photopack";
 import { nicheJob } from "./niche";
 import { pastVideosJob } from "./pastvideos";
 import { sponsorJob } from "./sponsor";
+import { clipDiscoverJob } from "./clip_discover";
+import { clipCutJob } from "./clip_cut";
 
 /**
  * How the callback runs an apply: `defer` hands slow follow-on work (AI calls, vendor calls,
@@ -51,4 +53,6 @@ export const JOB_HANDLERS: Record<JobType, JobHandler> = {
   niche: nicheJob,
   pastvideos: pastVideosJob,
   sponsor: sponsorJob,
+  clip_discover: clipDiscoverJob,
+  clip_cut: clipCutJob,
 };

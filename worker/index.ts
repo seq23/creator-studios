@@ -43,6 +43,7 @@ import { skipPage } from "./routes/skip";
 import { originals } from "./routes/originals";
 import { whatsNew } from "./routes/whatsNew";
 import { ops } from "./routes/ops";
+import { clipping } from "./routes/clipping";
 import { runCron } from "./crons/index";
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -70,6 +71,7 @@ app.route("/api/dumps", dumps);
 app.route("/api/uploads", uploads);
 app.route("/api/jobs", jobs);
 app.route("/api/ops", ops);
+app.route("/api/clipping", clipping);
 app.route("/api/settings", settings);
 app.route("/api/connections", connections);
 app.route("/api/clips", clips);

@@ -104,7 +104,7 @@ describe("queueing a piece", () => {
     expect(count("SELECT COUNT(*) AS n FROM social_posts")).toBe(0);
   });
 
-  it("never queues a piece twice and never takes a channel over 10 posts in a week", async () => {
+  it("never queues a piece twice and never takes a channel past its Buffer plan in a week (not read here: the free plan's 10)", async () => {
     await stored("tg-countdown", "reel.mp4", "cover.jpg");
     expect((await importEnginePack(env, piece("tg-countdown"), NOW)).ok).toBe(true);
     expect(await importEnginePack(env, piece("tg-countdown"), NOW)).toMatchObject({ ok: false, status: 409 });

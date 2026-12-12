@@ -193,6 +193,9 @@ class Seg:
     bars: tuple[int, int, int, int] | None = None
     cx: float | None = None
     zoom: float = 1.0
+    # Face tracking (jobs/clipping.py): (seconds into this stretch, face centre 0..1) keyframes. With two
+    # or more, the crop glides between them instead of holding one centre for the whole stretch.
+    track: tuple[tuple[float, float], ...] | None = None
 
     @property
     def dur(self) -> float:
@@ -218,12 +221,31 @@ def crop_to(seg: Seg, out_w: int, out_h: int) -> str:
     z = max(1.0, seg.zoom)
     cw, ch = even(cw / z), even(ch / z)
     centre = seg.cx if seg.cx is not None else 0.5
-    x = int(min(max(bx, bx + centre * bw - cw / 2), bx + bw - cw))
+    x: int | str = int(min(max(bx, bx + centre * bw - cw / 2), bx + bw - cw))
+    if seg.track and len(seg.track) >= 2:
+        x = track_x(seg.track, bx, bw, cw)
     y = int(by + (bh - ch) * (0.4 if z > 1 else 0.5))
     up = out_w / max(1, cw)
     flags = "lanczos" if up > 1 else "area"
     sharpen = ",unsharp=5:5:0.6:5:5:0.0" if up >= 1.8 else ""
     return f"crop={cw}:{ch}:{x}:{y},scale={out_w}:{out_h}:flags={flags}{sharpen},setsar=1"
+
+
+def track_x(track: tuple[tuple[float, float], ...], bx: int, bw: int, cw: int) -> str:
+    """The crop's left edge as an ffmpeg expression of t: straight lines between the keyframes, held
+    before the first and after the last, always inside the picture. Quoted for the filtergraph."""
+    pts = sorted(track)
+    lo, hi = bx, bx + bw - cw
+
+    def left(c: float) -> float:
+        return round(min(max(lo, bx + c * bw - cw / 2), hi), 1)
+
+    expr = f"{left(pts[-1][1])}"
+    for (t0, c0), (t1, c1) in reversed(list(zip(pts, pts[1:]))):
+        a, b = left(c0), left(c1)
+        span = max(0.001, t1 - t0)
+        expr = f"if(lt(t,{t1:.3f}),{a}+({b - a:.1f})*(t-{t0:.3f})/{span:.3f},{expr})"
+    return f"'if(lt(t,{pts[0][0]:.3f}),{left(pts[0][1])},{expr})'"
 
 
 # ---------------------------------------------------------------- captions (ASS)
