@@ -124,15 +124,26 @@ export async function sendEmail(env: Env, original: OutgoingEmail): Promise<Emai
   return result;
 }
 
+/** A line of an email: plain words, or words with tappable links under them (each its own 44 px button). */
+export type EmailLine = string | { text: string; links: { label: string; url: string }[] };
+
 /** Plain, phone-friendly email frame. Every email says exactly what to click. */
-export function emailFrame(title: string, lines: string[], cta?: { label: string; url: string }): { html: string; text: string } {
-  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export function emailFrame(title: string, lines: EmailLine[], cta?: { label: string; url: string }): { html: string; text: string } {
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const para = (t: string) => `<p style="font-size:16px;line-height:1.5;margin:0 0 12px">${esc(t)}</p>`;
+  const htmlLine = (l: EmailLine) =>
+    typeof l === "string"
+      ? para(l)
+      : `${l.text ? para(l.text) : ""}<p style="margin:0 0 20px">${l.links
+          .map((k) => `<a href="${esc(k.url)}" style="display:inline-block;min-height:44px;line-height:44px;padding:0 16px;margin:0 8px 8px 0;border:2px solid #1f2328;border-radius:999px;color:#1f2328;text-decoration:none;font-weight:700;font-size:15px">${esc(k.label)}</a>`)
+          .join("")}</p>`;
+  const textLine = (l: EmailLine) => (typeof l === "string" ? l : [l.text, ...l.links.map((k) => `${k.label}: ${k.url}`)].filter(Boolean).join("\n"));
   const html = `<!doctype html><html><body style="margin:0;background:#f5f5f2;font-family:Helvetica,Arial,sans-serif;color:#1b1d21">
 <div style="max-width:520px;margin:0 auto;padding:32px 20px">
 <h1 style="font-family:Georgia,'Times New Roman',serif;font-size:26px;margin:0 0 16px">${esc(title)}</h1>
-${lines.map((l) => `<p style="font-size:16px;line-height:1.5;margin:0 0 12px">${esc(l)}</p>`).join("")}
+${lines.map(htmlLine).join("")}
 ${cta ? `<p style="margin:24px 0"><a href="${esc(cta.url)}" style="display:inline-block;background:#1f2328;color:#ffffff;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:999px">${esc(cta.label)}</a></p>` : ""}
 </div></body></html>`;
-  const text = [title, "", ...lines, cta ? `\n${cta.label}: ${cta.url}` : ""].join("\n");
+  const text = [title, "", ...lines.map(textLine), cta ? `\n${cta.label}: ${cta.url}` : ""].join("\n");
   return { html, text };
 }

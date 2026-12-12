@@ -3,7 +3,7 @@ title: "Clipping: find paid campaigns, clip them and see what you are owed"
 group: everyday
 screen: clipping
 last_checked: 2026-12-11
-keywords: clipping, campaigns, content rewards, rights, refresh, clip it, per 1000 views, cpm, do it for me, approve, held, money, owed, switched off, terms changed
+keywords: clipping, campaigns, content rewards, rights, refresh, clip it, per 1000 views, cpm, do it for me, approve, held, money, owed, switched off, terms changed, sent out email, pull back, leave a note, never do this again
 ---
 
 Clipping pays you per 1,000 views for short clips cut from other creators' long videos. The studio finds the campaigns for you and shows only the ones that give you the right to clip, in writing.
@@ -21,6 +21,8 @@ Open **Clipping** from the menu. **Clipping on** is the master switch: while it 
 <!-- target: [data-switch="auto"] -->
 
 **Do it for me** is on unless you turn it off. A clip then posts by itself only after every check passes: the written rights, #ad first, the quality check, a buyer read and your own content rules. A clip that fails one waits for you with the reason. Turn it off and every clip waits for your **Approve**.
+
+On a day Do it for me posts something, you get one **Do it for me today** email at 7 PM Central. Each clip in it shows where it goes, why each check passed, and three links that work for 7 days without signing in: **Read it**, **Pull it back** (every post not out yet comes off the calendar and out of Buffer; a post already out stays up until you delete it in that app) and **Leave a note** (“never do this again” or “change this”). Your notes are read by the next round: the clip picker and the buyer read. If that email could not go out, the **Sent-out email** light on the health board turns red and says why: no owner email to send to, the email service refused it, or the studio's records could not be read. It tries again every hour that evening, and anything not sent goes in the next day's email.
 
 ## Tap Refresh
 

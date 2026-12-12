@@ -223,7 +223,8 @@ def ask_moments(spec: dict[str, Any], part: list[Sentence], want: int, lo: float
     """One model call over one stretch of sentences: its raw clip list, or None when no model answered."""
     camp = spec.get("campaign") or {}
     lines = "\n".join(f"[{s.i}] ({s.start:.1f}) {s.text}" for s in part)
-    user = f"Campaign rules:\n{str(camp.get('rules_text') or '')[:2000]}\n\nPick up to {want} clips.\n\nTranscript:\n{lines}"
+    notes = str(spec.get("owner_notes") or "")[:6000]  # her notes from the sent-out email (worker/lib/clipNotes.ts)
+    user = f"Campaign rules:\n{str(camp.get('rules_text') or '')[:2000]}\n\n{notes + chr(10) + chr(10) if notes else ''}Pick up to {want} clips.\n\nTranscript:\n{lines}"
     payload = {"messages": [{"role": "system", "content": MOMENT_SYSTEM.format(lo=int(lo), hi=int(hi))}, {"role": "user", "content": user}], "max_tokens": 2400, "temperature": 0.2}
     text, _model = ask(spec.get("llm_key"), lambda model: {**payload, "model": model}, [MODEL], "clip_moments")
     data = A.first_json(text)

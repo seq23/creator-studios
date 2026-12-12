@@ -26,6 +26,7 @@ import { ensureFirstResearch } from "../lib/setupWait";
 import { sendIdleDumps, sendWaitingDumps } from "../routes/dumps";
 import { autoRedoSweep } from "../lib/autoRedo";
 import { redoBadVoiceOvers } from "../lib/autoVoice";
+import { sentDigestTick } from "../lib/sentDigest";
 
 /**
  * The "Last <lane> run" note: "OK · Wed, Oct 7, 1:00 PM" in her audience time zone, the same parts
@@ -65,6 +66,8 @@ export async function runCron(env: Env, cron: string): Promise<void> {
       // Photo posts (per studio, studios/<slug>.json photoPosts): heads-ups, Skip honoured, due posts out.
       await photoPostsTick(env);
       await photoStopLights(env);
+      // The sent-out email: from 7 PM Central, once a day, what Do it for me posted (worker/lib/sentDigest.ts).
+      await sentDigestTick(env).catch(() => log.warn("cron.sent_digest_failed"));
       // Setup runs by itself and holds nothing (worker/lib/setupWait.ts): a profile with no brief on
       // the way gets one, a brief just written is put to use, and any upload still waiting goes
       // (each at most once). A brief that replaced an earlier one is told to her once.
