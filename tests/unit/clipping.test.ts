@@ -127,6 +127,16 @@ const NOW = Date.parse("2026-12-11T12:00:00Z");
 const base: CampaignFacts = { id: "a", name: "A", ratePer1k: 1, capPerClip: null, budgetLeft: 5000, endsAt: "2026-12-25T00:00:00Z", nicheFit: 0.8, competitors: 40, dailyCap: null, ownMedianViews: null, recentClips: 0, recentViews: 0 };
 
 describe("ranking by expected dollars a day", () => {
+  it("her own footage with no pay rate stays alive for reach; a paid campaign with no rate is still dead", () => {
+    const own = rankCampaign({ ...base, ratePer1k: null, budgetLeft: null, endsAt: null, ownContent: true }, 3, NOW);
+    expect(own.dead).toBe(false);
+    expect(own.score).toBeGreaterThan(0);
+    expect(own.expectedPerDay).toBe(0);
+    expect(own.why[0]).toMatch(/own footage/i);
+    const paid = rankCampaign({ ...base, ratePer1k: null }, 3, NOW);
+    expect(paid.dead).toBe(true);
+    expect(paid.why.join(" ")).toMatch(/no pay rate/i);
+  });
   it("a higher rate ranks higher, all else equal", () => {
     const r = rankCampaigns([{ ...base, id: "low" }, { ...base, id: "high", ratePer1k: 3 }], 3, NOW);
     expect(r.map((x) => x.id)).toEqual(["high", "low"]);
