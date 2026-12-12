@@ -13,6 +13,7 @@ import { log } from "../lib/log";
 import { contentRules } from "../lib/photoPosts";
 import { fixFor, rightsGate, withDisclosure, type RightsKind } from "@shared/clipping";
 import { autoPostCut } from "../lib/clipping";
+import { notesPrompt, ownerNotes } from "../lib/clipNotes";
 import { textProblems, type ContentRules } from "@shared/contentRules";
 
 export const CUT_LIGHT = "Clipping cuts";
@@ -43,6 +44,8 @@ export interface ClipCutSpec {
   clip_target: number;
   min_s: number;
   max_s: number;
+  /** Her notes from the sent-out email (worker/lib/clipNotes.ts), as the prompt block; "" when none. */
+  owner_notes: string;
 }
 
 async function campaign(env: Env, id: string | null): Promise<CampaignRow | null> {
@@ -79,6 +82,7 @@ async function buildSpec(env: Env, jobId: string, refId: string | null): Promise
     clip_target: 6,
     min_s: 15,
     max_s: 60,
+    owner_notes: notesPrompt(await ownerNotes(env)),
   };
 }
 

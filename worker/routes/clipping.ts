@@ -2,7 +2,8 @@
 // adding a campaign by hand (refused without a written rights record) and reading its rules.
 import { Hono, type Context } from "hono";
 import type { Env, Vars } from "../env";
-import { requireUser } from "../lib/auth";
+import { developerEmail, requireUser } from "../lib/auth";
+import { sendTestDigest } from "../lib/sentDigest";
 import { fail, readJson } from "../lib/http";
 import {
   addCampaign,
@@ -100,4 +101,15 @@ clipping.post("/clips/:id/pull-back", async (c) => {
   const r = await pullBack(c.env, c.req.param("id"), await getBuffer(c.env), c.get("user").email);
   if (!r.ok) return stop(c, r.status, r);
   return c.json(r);
+});
+
+/**
+ * Developer only: a TEST sent-out email from the newest auto-posted clips, to the host developer's own
+ * address (DEVELOPER_EMAIL), never the owner's. Proves the email end to end; marks nothing.
+ */
+clipping.post("/digest-test", async (c) => {
+  const dev = developerEmail(c.env);
+  if (!dev || (c.get("user").email ?? "").trim().toLowerCase() !== dev) return fail(c, 403, "Only the studio's developer login can send a test sent-out email.");
+  const r = await sendTestDigest(c.env);
+  return c.json(r, r.ok ? 200 : 409);
 });

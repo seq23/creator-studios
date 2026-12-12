@@ -10,16 +10,18 @@ import { ITEM_LABEL, SOCIAL_LABEL, type ItemKind, type Social } from "@shared/ph
 
 export const skipPage = new Hono<{ Bindings: Env; Variables: Vars }>();
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-function page(appName: string, title: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ${esc(appName)}</title>
+export function page(appName: string, title: string, body: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>${esc(title)} · ${esc(appName)}</title>
 <link rel="stylesheet" href="/studio-theme.css"><style>
-body{margin:0;font-family:var(--font-body,Helvetica,Arial,sans-serif);background:var(--bg,#f5f5f2);color:var(--ink,#1b1d21)}
+body{margin:0;font-family:var(--font-body,Helvetica,Arial,sans-serif);background:var(--bg,#f5f5f2);color:var(--text,var(--ink,#1b1d21))}
 main{max-width:480px;margin:0 auto;padding:24px 16px}h1{font-size:26px;margin:0 0 16px}p{font-size:18px;line-height:1.5;margin:0 0 14px}
 .card{background:var(--surface,#fff);border-radius:16px;padding:16px;margin:0 0 20px}
 button,a.btn{display:block;width:100%;box-sizing:border-box;min-height:52px;font-size:18px;font-weight:700;border-radius:999px;border:0;margin:0 0 12px;text-align:center;text-decoration:none;line-height:52px;padding:0 16px;cursor:pointer}
-button{background:var(--ink,#1f2328);color:var(--bg,#fff)}a.btn{background:transparent;color:var(--ink,#1f2328);border:2px solid currentColor;line-height:48px}
+button{background:var(--text,var(--ink,#1f2328));color:var(--bg,#fff)}a.btn{background:transparent;color:var(--text,var(--ink,#1f2328));border:2px solid currentColor;line-height:48px}
+textarea{display:block;width:100%;box-sizing:border-box;min-height:120px;font:inherit;font-size:18px;padding:12px;border-radius:12px;border:2px solid currentColor;background:var(--surface,#fff);color:inherit;margin:0 0 14px}
+label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:18px}.err{font-weight:700}.card a{color:inherit;text-decoration:underline}video{display:block;width:100%;max-height:70vh;border-radius:12px;margin:0 0 14px;background:#000}
 </style></head><body><main>${body}</main></body></html>`;
 }
 

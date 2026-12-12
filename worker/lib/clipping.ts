@@ -32,6 +32,7 @@ import { PLATFORMS as SOCIALS, PLATFORM_LABEL, type Platform } from "@shared/con
 import { parseRules, textProblems } from "@shared/contentRules";
 import { getLlm, type LlmClient } from "../services/openrouter";
 import type { BufferClient } from "../services/buffer";
+import { notesPrompt, ownerNotes } from "./clipNotes";
 
 export const SWITCH_KEY = "clipping.running";
 const PLATFORMS = ["tiktok", "instagram", "youtube"] as const;
@@ -617,11 +618,13 @@ export type BuyerVerdict = { fits: "yes" | "no" | "unsure"; reason: string };
 export async function buyerRead(env: Env, c: Pick<CampaignRow, "name" | "rules_text" | "platforms">, clip: Pick<ClipRow, "hook_text" | "caption" | "start_s" | "end_s" | "platforms">, llm?: LlmClient): Promise<BuyerVerdict> {
   if (!c.rules_text.trim()) return { fits: "unsure", reason: "The campaign has no rules written down to check the clip against." };
   try {
+    // Her notes from the sent-out email feed this gate (worker/lib/clipNotes.ts).
+    const notes = notesPrompt(await ownerNotes(env));
     const model = llm ?? (await getLlm(env));
     const r = await model.complete({
       system:
-        'You are the brand paying for clips in a view campaign. Read the campaign rules and the facts about one clip, and say whether the clip meets every rule you can check from those facts. Reply with JSON only: {"fits": "yes" | "no" | "unsure", "reason": "one short sentence"}. Say "no" when a rule is broken. Say "unsure" when a rule needs something the facts do not show.',
-      user: `Campaign: ${c.name}\nRules:\n${c.rules_text.slice(0, 4000)}\n\nClip facts:\nLength: ${Math.round(clip.end_s - clip.start_s)} seconds\nChannels: ${parseJson<string[]>(clip.platforms, []).join(", ")}\nHook on screen: ${clip.hook_text}\nCaption: ${clip.caption}`,
+        'You are the brand paying for clips in a view campaign. Read the campaign rules and the facts about one clip, and say whether the clip meets every rule you can check from those facts. Reply with JSON only: {"fits": "yes" | "no" | "unsure", "reason": "one short sentence"}. Say "no" when a rule is broken. Say "unsure" when a rule needs something the facts do not show. The studio owner\'s notes, when given, count as rules too: a clip that does something she said never to do again is a "no".',
+      user: `Campaign: ${c.name}\nRules:\n${c.rules_text.slice(0, 4000)}\n\n${notes ? `${notes}\n\n` : ""}Clip facts:\nLength: ${Math.round(clip.end_s - clip.start_s)} seconds\nChannels: ${parseJson<string[]>(clip.platforms, []).join(", ")}\nHook on screen: ${clip.hook_text}\nCaption: ${clip.caption}`,
       json: true,
       maxTokens: 400,
       accept: (t) => /"fits"/.test(t),
@@ -643,7 +646,10 @@ export async function buyerRead(env: Env, c: Pick<CampaignRow, "name" | "rules_t
  * line; then the same approve as her tap (which checks rights, disclosure and today's room again).
  * The first gate that fails holds the clip (it stays a draft for her) with its reason.
  */
-export async function autoGates(env: Env, clip: ClipRow, llm?: LlmClient): Promise<{ ok: true } | Stopped> {
+/** One gate that passed, and why, in plain words: the sent-out email shows these (worker/lib/sentDigest.ts). */
+export type GatePass = { gate: "rights" | "disclosure" | "critic" | "buyer" | "legal"; why: string };
+
+export async function autoGates(env: Env, clip: ClipRow, llm?: LlmClient): Promise<{ ok: true; passed: GatePass[] } | Stopped> {
   const c = clip.campaign_id ? await getCampaign(env, clip.campaign_id) : null;
   // 1. rights (and the switch, and the campaign still open)
   const refused = await postRefusal(env, c);
@@ -660,7 +666,16 @@ export async function autoGates(env: Env, clip: ClipRow, llm?: LlmClient): Promi
   const rules = parseRules(env.CONTENT_RULES);
   const problems = [...textProblems(clip.hook_text, rules), ...textProblems(clip.caption, rules)];
   if (problems.length) return stopped("LEGAL_LINE", `Its words break the studio's rules: ${problems[0]}`);
-  return { ok: true };
+  return {
+    ok: true,
+    passed: [
+      { gate: "rights", why: `Written rights on file for ${c.name}.` },
+      { gate: "disclosure", why: `The caption starts with ${c.disclosure}.` },
+      { gate: "critic", why: "The quality check passed the finished clip." },
+      { gate: "buyer", why: b.reason },
+      { gate: "legal", why: "No words from the studio's never-list, no addresses, no prices." },
+    ],
+  };
 }
 
 /** Do it for me on a finished cut: each clip posts after every gate, or is held with its reason. Recorded either way. */
@@ -674,8 +689,9 @@ export async function autoPostCut(env: Env, clipIds: string[], llm?: LlmClient):
     const gates = await autoGates(env, clip, llm);
     const r = gates.ok ? await approveCampaignClip(env, id, "do-it-for-me") : gates;
     const out = r.ok ? { outcome: "posted", stop: null, reason: null, posts: r.posts.map((p) => p.id) } : { outcome: "held", stop: r.stop, reason: r.reason, posts: [] as string[] };
-    await env.DB.prepare("INSERT OR REPLACE INTO clip_auto (id, clip_id, campaign_id, outcome, stop, reason, post_ids) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(newId("cau"), id, clip.campaign_id, out.outcome, out.stop, out.reason, JSON.stringify(out.posts))
+    const passed = gates.ok && r.ok ? gates.passed : [];
+    await env.DB.prepare("INSERT OR REPLACE INTO clip_auto (id, clip_id, campaign_id, outcome, stop, reason, post_ids, gates) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(newId("cau"), id, clip.campaign_id, out.outcome, out.stop, out.reason, JSON.stringify(out.posts), JSON.stringify(passed))
       .run();
     if (r.ok && r.posts.length) posted++;
     else held++;

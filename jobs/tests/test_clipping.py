@@ -127,6 +127,15 @@ class MomentTest(unittest.TestCase):
         CL.find_moments({"campaign": {"rules_text": "No clips about TEST-RULE-42."}}, self.sents, 15, 60, 6, OK_TEXT, ask)
         self.assertIn("TEST-RULE-42", ask.calls[0]["messages"][1]["content"])
 
+    def test_owner_notes_reach_the_model(self):
+        ask = asker({"clips": []})
+        notes = "The studio owner said NEVER do these again (a clip that does any of them fails):\n- TEST-NOTE-7 no clips that open on a laugh"
+        CL.find_moments({"campaign": {"rules_text": "r"}, "owner_notes": notes}, self.sents, 15, 60, 6, OK_TEXT, ask)
+        self.assertIn("TEST-NOTE-7", ask.calls[0]["messages"][1]["content"])
+        ask2 = asker({"clips": []})
+        CL.find_moments({"campaign": {"rules_text": "r"}}, self.sents, 15, 60, 6, OK_TEXT, ask2)
+        self.assertNotIn("NEVER do these again", ask2.calls[0]["messages"][1]["content"])
+
 
 class EdgeTest(unittest.TestCase):
     def test_window_never_reaches_into_a_neighbour_word(self):
