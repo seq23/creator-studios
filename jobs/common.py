@@ -18,6 +18,7 @@ import io
 import json
 import os
 import re
+import socket
 import sys
 import time
 import traceback
@@ -139,14 +140,20 @@ def openrouter_content(key: str, payload: dict[str, Any], timeout: float = 180, 
     """POST a chat completion; returns (content, raw response). HTTP errors propagate.
 
     `usable(content) -> bool`: when an answer that stopped for length is not usable, ask again
-    with more room (at most twice). On a host-first job a refused or used-up first key moves the
-    job to the backup key and asks again (set_openrouter_fallback)."""
+    with more room (at most twice), all within one shared wall-clock `timeout`. On a host-first
+    job a refused or used-up first key moves the job to the backup key and asks again
+    (set_openrouter_fallback)."""
     body = dict(payload)
     data: dict[str, Any] = {}
     content = ""
+    total = max(0.05, float(timeout))
+    deadline = time.monotonic() + total
     for _ in range(3):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError(f"openrouter call exceeded {total:.1f}s wall-clock deadline")
         try:
-            data = _post_openrouter(openrouter_key(key) or key, body, timeout)
+            data = _post_openrouter(openrouter_key(key) or key, body, left)
         except urllib.error.HTTPError as e:
             raw = b""
             try:
@@ -154,7 +161,10 @@ def openrouter_content(key: str, payload: dict[str, Any], timeout: float = 180, 
             except Exception:  # noqa: BLE001
                 raw = b""
             if key_refused(e.code, raw.decode("utf-8", "replace")) and switch_openrouter_key(f"http_{e.code}"):
-                data = _post_openrouter(openrouter_key(key) or key, body, timeout)
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError(f"openrouter call exceeded {total:.1f}s wall-clock deadline") from None
+                data = _post_openrouter(openrouter_key(key) or key, body, left)
             else:
                 raise urllib.error.HTTPError(e.url, e.code, e.msg, e.hdrs, io.BytesIO(raw)) from None
         choice = (data.get("choices") or [{}])[0]
@@ -165,19 +175,53 @@ def openrouter_content(key: str, payload: dict[str, Any], timeout: float = 180, 
         more = min(OPENROUTER_MAX_TOKENS_CEILING, int(body.get("max_tokens") or 1200) * 4)
         if more <= int(body.get("max_tokens") or 0):
             break
+        if deadline - time.monotonic() <= 0:
+            raise TimeoutError(f"openrouter call exceeded {total:.1f}s wall-clock deadline")
         log("llm.more_room", max_tokens=more)
         body["max_tokens"] = more
     return content, data
 
 
+def _read_bounded(res: Any, deadline: float, timeout: float) -> bytes:
+    """Read an HTTP response body within one wall-clock deadline.
+
+    urllib's socket timeout only fires on silence between packets; OpenRouter drips
+    keep-alive whitespace while a slow reasoning model thinks, so res.read() can sit
+    far past `timeout`. Reading one underlying recv at a time (read1) and tightening
+    the socket timeout before each read bounds total wall time.
+    """
+    chunks: list[bytes] = []
+    reader = getattr(res, "read1", None) or res.read
+    raw_sock = getattr(getattr(getattr(res, "fp", None), "raw", None), "_sock", None)
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError(f"openrouter response exceeded {timeout:.1f}s wall-clock deadline")
+        if raw_sock is not None and hasattr(raw_sock, "settimeout"):
+            raw_sock.settimeout(left)
+        try:
+            chunk = reader(16384)
+        except (TimeoutError, socket.timeout):
+            raise TimeoutError(f"openrouter response exceeded {timeout:.1f}s wall-clock deadline") from None
+        if not chunk:
+            break
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def _post_openrouter(key: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
+    total = max(0.05, float(timeout))
+    deadline = time.monotonic() + total
     req = urllib.request.Request(OPENROUTER_URL, data=json.dumps(body).encode(), method="POST", headers={
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
         "X-Title": "Sample Studio",
     })
-    with urllib.request.urlopen(req, timeout=timeout) as res:
-        return json.loads(res.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=total) as res:
+            return json.loads(_read_bounded(res, deadline, total).decode())
+    except (TimeoutError, socket.timeout):
+        raise TimeoutError(f"openrouter response exceeded {total:.1f}s wall-clock deadline") from None
 
 
 def json_object_in(text: str) -> bool:
