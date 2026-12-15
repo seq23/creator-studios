@@ -134,16 +134,17 @@ describe("the pinned model table (shared/models.json)", () => {
 });
 
 describe("which studios get pinned models", () => {
-  it("on for Porch & Party (sample1) only; every other studio keeps the old ladder", () => {
+  it("on in every studio (owner, 15 Dec 2026: every studio gets the updates together)", () => {
     const dir = path.join(root, "studios");
-    for (const f of readdirSync(dir).filter((x) => x.endsWith(".json") && x !== "themes.json")) {
+    const files = readdirSync(dir).filter((x) => x.endsWith(".json") && x !== "themes.json");
+    expect(files.length).toBeGreaterThanOrEqual(7);
+    for (const f of files) {
       const s = JSON.parse(readFileSync(path.join(dir, f), "utf8"));
-      expect(s.upgrades?.pinnedModels === true, f).toBe(f === "sample1.json");
+      expect(s.upgrades?.pinnedModels === true, f).toBe(true);
     }
     const { studios, themes } = loadRegistry(root);
     const up = (slug: string) => parseUpgrades((envBlock(studios.find((s: { slug: string }) => s.slug === slug), themes) as { vars: Record<string, string> }).vars.UPGRADES);
-    expect(up("sample1").pinnedModels).toBe(true);
-    for (const s of studios.filter((x: { slug: string }) => x.slug !== "sample1")) expect(up(s.slug).pinnedModels, s.slug).toBe(false);
+    for (const s of studios) expect(up(s.slug).pinnedModels, s.slug).toBe(true);
   });
 
   it("the Gemini key is sample1's own optional secret file, never required and never a host fallback key", () => {

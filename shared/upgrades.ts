@@ -1,6 +1,8 @@
-// Per-studio upgrades (studios/<slug>.json "upgrades", var UPGRADES). Every studio runs the same
-// code; each new behavior from the Creator Studio rebuild sits behind one of these switches so it
-// reaches a studio only when its registry turns it on. Missing, malformed or unknown = off, so a
+// Per-studio upgrades (studios/<slug>.json "upgrades", var UPGRADES). Owner rule, 15 Dec 2026: ONE
+// codebase, every studio gets every update at the same time. So every general key below is on in
+// every studio's registry, and tests/unit/phase1-control.test.ts fails (blocking the deploy) if a key
+// added here is not turned on in every studio. Only fewerClips, clipsLink and clipBusiness belong to
+// one studio. A switch reaches a studio only when its registry turns it on. Missing, malformed or unknown = off, so a
 // studio never gets a new behavior by accident and nothing an owner already chose is overwritten.
 // Pure: shared by the Worker and the app.
 

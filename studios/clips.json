@@ -48,8 +48,8 @@
     "place_words": [],
     "prices": false
   },
-  "_upgrades": "The rebuild's new behaviors (shared/upgrades.ts). Here only clipBusiness: campaigns by link, marking clips submitted and the earnings ledger, for the host's own clips studio (Creator Studio rebuild phase 5, 15 Dec 2026).",
-  "upgrades": { "clipBusiness": true },
+  "_upgrades": "The rebuild's new behaviors (shared/upgrades.ts). Owner, 15 Dec 2026: every studio gets the updates together, so the general ones are on here too; clipBusiness (campaigns by link, marking clips submitted, the earnings ledger) is this clips studio's own.",
+  "upgrades": { "pausePosting": true, "bulkCalendar": true, "postCheck": true, "smartFill": true, "emailDigest": true, "lanes": true, "workView": true, "keepPartly": true, "calendarQueue": true, "liveFeedback": true, "brandExamples": true, "longEdit": true, "voiceWhenChosen": true, "pinnedModels": true, "clipBusiness": true },
   "whatsNew": {
     "id": "2026-12-rebuild-phase-5",
     "title": "New in Clipping",
