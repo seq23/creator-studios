@@ -5,6 +5,8 @@ import { getSetting, recordEvent } from "./db";
 import { readStudioRules } from "./studioRules";
 import { parseUpgrades, type Upgrades } from "@shared/upgrades";
 import { checkPost, cleanTagList, type CheckResult, type CheckRules } from "@shared/postCheck";
+import { cleanLongEdit, LONG_EDIT_KEY, type LongEditChoice } from "@shared/longEdit";
+import { cleanVoiceMode, VOICE_MODE_DEFAULT, VOICE_MODE_KEY, type VoiceMode } from "@shared/voiceMode";
 import { applyLaneLimits, cleanAllLaneRules, laneInfo, laneOfClipPost, type AllLaneRules } from "@shared/lanes";
 
 export const upgradesFor = (env: Env): Upgrades => parseUpgrades(env.UPGRADES);
@@ -62,4 +64,29 @@ export async function checkClipBeforePosting(
     await recordEvent(env.DB, "post.held_by_check", row.id, { clip_id: row.clip_id, lane: lane ?? undefined });
   }
   return r;
+}
+
+/** Long YouTube videos: edited or whole, and the hook. The default only where she never chose. */
+export async function readLongEdit(env: Env): Promise<LongEditChoice> {
+  return cleanLongEdit(await getSetting<unknown>(env.DB, LONG_EDIT_KEY, null));
+}
+
+/**
+ * Voice-overs added on their own ("auto") or offered in Review ("offer"). Without the upgrade: "auto",
+ * as before. With it, where she never chose: "offer", unless the studio's owner already ruled that
+ * voice overs replace the camera sound (registry sound cameraSound "off"); that choice stays "auto".
+ */
+export async function readVoiceMode(env: Env): Promise<VoiceMode> {
+  if (!upgradesFor(env).voiceWhenChosen) return "auto";
+  return cleanVoiceMode(await getSetting<unknown>(env.DB, VOICE_MODE_KEY, null), voiceModeDefault(env.STUDIO_SOUND));
+}
+
+/** The starting voice-over mode for a studio from its registry sound (see readVoiceMode). Pure. */
+export function voiceModeDefault(registrySound: string | undefined | null): VoiceMode {
+  try {
+    const j = registrySound ? (JSON.parse(registrySound) as { cameraSound?: unknown }) : {};
+    return j.cameraSound === "off" ? "auto" : VOICE_MODE_DEFAULT;
+  } catch {
+    return VOICE_MODE_DEFAULT;
+  }
 }

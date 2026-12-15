@@ -34,6 +34,8 @@ import { voiceInUse, voiceReadyFor } from "@shared/sound";
 import { cleanVoiceNotes, shotLines, shotScript, shotsOf } from "@shared/voiceShots";
 import { feelLine } from "@shared/videoFeel";
 import { servicesOf } from "@shared/services";
+import { readVoiceMode } from "./upgrades";
+import type { VoiceChoice } from "@shared/steer";
 import { firstUnused, lineKey, placeFor, plainStarter, sellStarters, serviceForClip, spokenBusiness, thingsShown, voiceScriptProblem, withSale, type SellContext } from "@shared/sellLine";
 
 export const AUTO_BATCH_PREFIX = "auto/";
@@ -264,13 +266,16 @@ async function voiceClips(env: Env, items: { clip: TargetClip; script: string; a
  * dump's note > the Settings switch (worker/domain/autoVoice.ts voiceFor).
  */
 export async function voicePlans(env: Env, dumpId: string): Promise<{ dump: VoicePlan; assets: Map<string, VoicePlan> }> {
-  const [on, sample, tracks] = [await autoVoiceOn(env), await voiceReady(env), await tracksOf(env)];
+  const [on, sample, tracks, mode] = [await autoVoiceOn(env), await voiceReady(env), await tracksOf(env), await readVoiceMode(env)];
+  // Voice-overs only when chosen (upgrade voiceWhenChosen): with nothing chosen for this upload or
+  // video, they are offered in Review ("pick") instead of added on their own.
+  const fallback: VoiceChoice | undefined = on && mode === "offer" ? "pick" : undefined;
   const dump = await env.DB.prepare("SELECT steer, steer_notes FROM dumps WHERE id = ?").bind(dumpId).first<{ steer: string | null; steer_notes: string | null }>();
   const chips = cleanControls(parseJson(dump?.steer ?? null, {}), tracks).controls;
   const note = readUnderstood(dump?.steer_notes ?? null)?.controls ?? {};
   const { results } = await env.DB.prepare("SELECT id, steer_notes FROM assets WHERE dump_id = ?").bind(dumpId).all<{ id: string; steer_notes: string | null }>();
-  const assets = new Map(results.map((a) => [a.id, voiceFor(mergeControls(chips, note, readUnderstood(a.steer_notes)?.controls ?? {}).controls.voice, on, sample)]));
-  return { dump: voiceFor(mergeControls(chips, note).controls.voice, on, sample), assets };
+  const assets = new Map(results.map((a) => [a.id, voiceFor(mergeControls(chips, note, readUnderstood(a.steer_notes)?.controls ?? {}).controls.voice ?? fallback, on, sample)]));
+  return { dump: voiceFor(mergeControls(chips, note).controls.voice ?? fallback, on, sample), assets };
 }
 
 /**

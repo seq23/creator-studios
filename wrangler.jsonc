@@ -414,8 +414,8 @@
         "STUDIO_AI_BUDGET": "2500",
         "HOST_STORAGE_GB": "0.75",
         "SPONSOR_KIND": "event",
-        "WHATS_NEW": "{\"id\":\"2026-12-rebuild-phase-3\",\"title\":\"New in your studio\",\"lines\":[\"Redo now on any planned post: make the cut, caption, hashtags or voice again and it keeps its day and time.\",\"Drag a post in the Posts list onto another day to move it, or onto Take off to take it off.\",\"Thumbs up or down on clips while an upload is still being made, with a reason: the clips still to come follow it.\",\"Brand examples: add links to videos you like and say what you like about them. Moments and captions lean that way.\"]}",
-        "UPGRADES": "{\"pausePosting\":true,\"bulkCalendar\":true,\"postCheck\":true,\"smartFill\":true,\"emailDigest\":true,\"lanes\":true,\"workView\":true,\"keepPartly\":true,\"calendarQueue\":true,\"liveFeedback\":true,\"brandExamples\":true}",
+        "WHATS_NEW": "{\"id\":\"2026-12-rebuild-phase-4\",\"title\":\"New in your studio\",\"lines\":[\"Long YouTube videos come back edited: long pauses shortened, retakes and filler lines cut, chapters that match, and a short teaser up front. Your whole video is kept too, so you can pick it in Review.\",\"YouTube thumbnails are now picked by face and sharpness.\",\"Settings > Features: choose whether long videos are edited or posted whole, and whether voice overs are added for you or offered in Review.\",\"Your clip count, Made with AI rule and camera sound stay as you set them. Change them any time in Settings.\"]}",
+        "UPGRADES": "{\"pausePosting\":true,\"bulkCalendar\":true,\"postCheck\":true,\"smartFill\":true,\"emailDigest\":true,\"lanes\":true,\"workView\":true,\"keepPartly\":true,\"calendarQueue\":true,\"liveFeedback\":true,\"brandExamples\":true,\"longEdit\":true,\"voiceWhenChosen\":true,\"fewerClips\":true}",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }

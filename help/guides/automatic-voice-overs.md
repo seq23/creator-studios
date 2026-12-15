@@ -17,6 +17,8 @@ Clips where you don't talk (the table, the flowers, the reveal) can get a short 
 
 On **Voice overs**, **Automatic voice overs** is on unless you switched it off. It needs your recorded voice first.
 
+Some studios offer voice overs instead of adding them: in **Settings**, pick **Offer them in Review** and quiet clips keep their own sound until you add a voice over in **New posts to look at**, or **Add them for me** to have them made after each dump.
+
 ## Choose for one dump
 
 ![Step 2](/help/screenshots/automatic-voice-overs-2.png)

@@ -34,6 +34,13 @@ const SELECT = `SELECT c.id, c.status, c.created_at, c.r2_key, c.media_token, c.
   (SELECT p.status FROM posts p WHERE p.clip_id = c.id ORDER BY p.created_at DESC LIMIT 1) AS post_status
   FROM clips c WHERE c.full_video = 1 AND c.status != 'deleted'`;
 
+/** The video files of a full video besides its current one: the other version (edited or whole) and edit parts. */
+export function extraVideoKeys(youtube: string | null, current: string): string[] {
+  const d = parseJson<{ edit?: { key?: string; parts?: { key?: string }[] }; whole?: { key?: string } } | null>(youtube, null);
+  const keys = [d?.whole?.key, d?.edit?.key, ...(d?.edit?.parts ?? []).map((p) => p.key)].filter((k): k is string => typeof k === "string" && k.startsWith("full/") && k !== current);
+  return [...new Set(keys)];
+}
+
 export async function fullVideoRetention(env: Env, now = new Date()): Promise<{ deleted: number }> {
   const { results } = await env.DB.prepare(`${SELECT} AND c.file_deleted_at IS NULL LIMIT 200`).all<Row>();
   let deleted = 0;
@@ -41,6 +48,8 @@ export async function fullVideoRetention(env: Env, now = new Date()): Promise<{ 
     const a = storageAction({ status: r.status, created_at: r.created_at, posted_at: r.posted_at, file_deleted_at: r.file_deleted_at }, now);
     if (a.do !== "delete") continue;
     await env.FILES.delete(r.r2_key);
+    // Long-form editing: the other version and any parts left go too (the whole copy and the edit).
+    for (const key of extraVideoKeys(r.youtube, r.r2_key)) await env.FILES.delete(key);
     // Posted: it stays in the list with its thumbnail, words and numbers. Never approved: it leaves Review.
     await env.DB.prepare(`UPDATE clips SET file_deleted_at = ?${a.why === "unapproved" ? ", status = 'deleted'" : ""} WHERE id = ?`).bind(nowIso(), r.id).run();
     await recordEvent(env.DB, "fullvideo.file_deleted", r.id, { why: a.why });

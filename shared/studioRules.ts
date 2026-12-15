@@ -102,9 +102,16 @@ export function cleanRules(input: unknown, base: StudioRules): StudioRules {
   };
 }
 
+/**
+ * Fewer, better clips (Creator Studio rebuild phase 4, owner direction 15 Dec 2026), behind the
+ * per-studio upgrade "fewerClips": the starting point is 5 to 8 clips per upload with a higher bar.
+ * Only a default: a studio's registry rules and anything she saved in Settings still win.
+ */
+export const RULES_FEWER: Pick<StudioRules, "clip_target" | "bar"> = { clip_target: { min: 5, max: 8 }, bar: 80 };
+
 /** The studio's registry defaults (var STUDIO_RULES), then anything saved in Settings on top. Pure. */
-export function studioRules(registry: string | undefined | null, saved: unknown): StudioRules {
-  let base = { ...RULES_DEFAULT };
+export function studioRules(registry: string | undefined | null, saved: unknown, fewer = false): StudioRules {
+  let base = fewer ? { ...RULES_DEFAULT, ...RULES_FEWER, clip_target: { ...RULES_FEWER.clip_target } } : { ...RULES_DEFAULT };
   try {
     if (registry && registry.trim()) base = cleanRules(JSON.parse(registry), base);
   } catch {

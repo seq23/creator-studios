@@ -264,6 +264,10 @@ export interface SettingsShape {
   /** The one digest email (upgrades.emailDigest): the local hour it goes, and every day or Mondays only. */
   digest_hour: number;
   digest_days: "daily" | "monday";
+  /** Long YouTube videos (upgrades.longEdit): edited or whole, and whether a hook starts them. */
+  long_edit: import("./longEdit").LongEditChoice;
+  /** Voice-overs (upgrades.voiceWhenChosen): added on their own, or offered in Review. "auto" without the upgrade. */
+  voice_mode: import("./voiceMode").VoiceMode;
 }
 
 export interface ConnectionView {
@@ -384,7 +388,7 @@ export interface HelpGuideMeta {
 
 export interface JobRow {
   id: string;
-  type: "cut" | "extract" | "research" | "brand_finder" | "voice" | "help_screenshots" | "metrics" | "fullvideo" | "ytupload" | "photopack" | "niche" | "pastvideos";
+  type: "cut" | "extract" | "research" | "brand_finder" | "voice" | "help_screenshots" | "metrics" | "fullvideo" | "ytupload" | "photopack" | "niche" | "pastvideos" | "longedit";
   status: "queued" | "dispatched" | "running" | "done" | "failed";
   ref_id: string | null;
   safe_error: string | null;

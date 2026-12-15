@@ -27,6 +27,12 @@ export const UPGRADE_KEYS = [
   "liveFeedback",
   /** A Brand examples page: links to videos she likes and why, read when moments and words are picked. */
   "brandExamples",
+  /** Long YouTube videos edited: dead air shortened, retakes and filler out, chapters that match, best thumbnails, an intro hook. */
+  "longEdit",
+  /** Voice-overs only when chosen: offered in Review unless she picks "add them for me" in Settings. */
+  "voiceWhenChosen",
+  /** Fewer, better clips: 5 to 8 clips per upload with a higher bar, as the starting point only (registry rules and Settings win). */
+  "fewerClips",
 ] as const;
 export type UpgradeKey = (typeof UPGRADE_KEYS)[number];
 export type Upgrades = Record<UpgradeKey, boolean>;
