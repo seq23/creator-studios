@@ -44,8 +44,10 @@ describe("per-studio switches", () => {
     const base = JSON.parse(readFileSync("studios/sample1.json", "utf8"));
     // Every switch on for Porch & Party but clipBusiness, which is on in the host's own Clips Studio only (phase 5).
     expect(JSON.parse(envBlock(base, themes).vars.UPGRADES)).toEqual(Object.fromEntries(UPGRADE_KEYS.filter((k) => k !== "clipBusiness").map((k) => [k, true])));
-    // Owner, 15 Dec 2026: every studio gets the updates together. Every general switch is on in every
-    // studio; fewer clips and the Clipping link stay Porch & Party's, the clipping business the Clips Studio's.
+    // Owner, 15 Dec 2026: ONE codebase, every studio gets every update at the same time. Every general
+    // switch is on in every studio; fewer clips and the Clipping link stay Porch & Party's, the clipping
+    // business the Clips Studio's. This list is read from UPGRADE_KEYS, so a new feature added there
+    // fails this check (and so cannot deploy) until it is on in every studio's registry.
     const own: Record<string, string[]> = { "sample1.json": ["fewerClips", "clipsLink"], "clips.json": ["clipBusiness"] };
     const general = UPGRADE_KEYS.filter((k) => !["fewerClips", "clipsLink", "clipBusiness"].includes(k));
     for (const f of readdirSync("studios").filter((x) => x.endsWith(".json") && x !== "themes.json")) {
