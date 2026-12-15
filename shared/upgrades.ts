@@ -37,6 +37,8 @@ export const UPGRADE_KEYS = [
   "clipsLink",
   /** Clipping as a business: add a campaign by its link from any marketplace, mark posted clips submitted, and an earnings ledger. */
   "clipBusiness",
+  /** One named free model per job (shared/models.json): Gemini Flash first when the studio has a key, then pinned OpenRouter and Workers AI models; frames go as separate pictures. */
+  "pinnedModels",
 ] as const;
 export type UpgradeKey = (typeof UPGRADE_KEYS)[number];
 export type Upgrades = Record<UpgradeKey, boolean>;
