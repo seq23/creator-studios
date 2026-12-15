@@ -35,7 +35,7 @@ describe("per-studio switches", () => {
     expect(parseUpgrades(undefined).pausePosting).toBe(false);
     expect(parseUpgrades("").postCheck).toBe(false);
     expect(parseUpgrades("{not json").smartFill).toBe(false);
-    expect(parseUpgrades(JSON.stringify({ pausePosting: "true", postCheck: 1, smartFill: true, made_up: true }))).toEqual({ pausePosting: false, bulkCalendar: false, postCheck: false, smartFill: true, emailDigest: false, lanes: false, workView: false, keepPartly: false, calendarQueue: false, liveFeedback: false, brandExamples: false, longEdit: false, voiceWhenChosen: false, fewerClips: false, clipsLink: false, clipBusiness: false });
+    expect(parseUpgrades(JSON.stringify({ pausePosting: "true", postCheck: 1, smartFill: true, made_up: true }))).toEqual({ pausePosting: false, bulkCalendar: false, postCheck: false, smartFill: true, emailDigest: false, lanes: false, workView: false, keepPartly: false, calendarQueue: false, liveFeedback: false, brandExamples: false, longEdit: false, voiceWhenChosen: false, fewerClips: false, clipsLink: false, clipBusiness: false, pinnedModels: false });
     expect(Object.values(parseUpgrades(ALL_ON)).every(Boolean)).toBe(true);
   });
 

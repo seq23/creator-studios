@@ -39,6 +39,8 @@ export interface Env {
   OPENROUTER_ORDER?: string;
   /** Hugging Face token for realistic motion (Setup → Realistic motion, or a Worker secret). */
   HF_TOKEN?: string;
+  /** A free Google AI Studio key: Gemini Flash goes first in the jobs when set and the studio's pinnedModels upgrade is on (worker/lib/models.ts). */
+  GEMINI_API_KEY?: string;
   /** Higgsfield key ID and secret (Setup → Moving video, or the studio's own secret files). */
   HIGGSFIELD_KEY_ID?: string;
   HIGGSFIELD_KEY_SECRET?: string;
