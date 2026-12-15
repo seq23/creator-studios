@@ -20,6 +20,7 @@ import { channelCap } from "@shared/bufferPlan";
 import { Icon } from "../components/Icon";
 import { CalendarHistory } from "../components/CalendarHistory";
 import { ToFilm } from "../components/ToFilm";
+import { BulkBar, QuickSelect } from "../components/CalendarSelect";
 import "../styles/calendar.css";
 
 type PoolClip = Pick<ClipRow, "id" | "hook_text" | "cover_url" | "recipe" | "door" | "platforms" | "score"> & { clip_label?: string };
@@ -98,6 +99,15 @@ export function Calendar() {
   const [allDays, setAllDays] = useState(false);
   const [shownGroups, setShownGroups] = useState<Record<string, boolean>>({});
   const [adding, setAdding] = useState<{ clip: PoolClip; day: string } | null>(null);
+  // Select mode (switch bulkCalendar): the posts she has ticked.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const pick = (ids: string[], on: boolean) =>
+    setPicked((cur) => {
+      const next = new Set(cur);
+      for (const id of ids) on ? next.add(id) : next.delete(id);
+      return next;
+    });
 
   const byDay = useMemo(() => {
     const m = new Map<string, PostRow[]>();
@@ -254,6 +264,21 @@ export function Calendar() {
             ) : null}
           </div>
         )}
+        {settings.data.upgrades?.bulkCalendar ? (
+          <button
+            type="button"
+            className={`btn small${selecting ? "" : " quiet"}`}
+            aria-pressed={selecting}
+            data-select-mode
+            onClick={() => {
+              setSelecting((v) => !v);
+              setPicked(new Set());
+              setView("list");
+            }}
+          >
+            {selecting ? "Done selecting" : "Select"}
+          </button>
+        ) : null}
         <div className="cal-toggle" role="group" aria-label="View">
           {(["list", "week", "month"] as View[]).map((v) => (
             <button key={v} className={view === v ? "on" : ""} aria-pressed={view === v} onClick={() => setView(v)}>
@@ -276,12 +301,20 @@ export function Calendar() {
         {view === "list" ? (
           <div className="posts-list" aria-label="Posts coming" data-posts-list>
             {!list.data ? <Skeleton blocks={3} /> : null}
+            {selecting ? <QuickSelect posts={[...coming, ...(list.data?.blocked ?? []).flatMap((g) => g.posts)].filter((p) => p.can.remove)} picked={picked} onPick={pick} /> : null}
             {list.data && coming.length === 0 && !noClips ? <p className="soft">Nothing is planned to go out. Tap Fill the calendar, or add photos and videos.</p> : null}
             {shownDays.map((g) => (
               <section key={g.day} className="posts-day" data-day={g.day} aria-label={plainDay(`${g.day}T12:00:00Z`, "UTC")}>
-                <h3 className="posts-day-name">{g.day === today ? `Today, ${plainDay(`${g.day}T12:00:00Z`, "UTC")}` : plainDay(`${g.day}T12:00:00Z`, "UTC")}</h3>
+                <h3 className="posts-day-name">
+                  {g.day === today ? `Today, ${plainDay(`${g.day}T12:00:00Z`, "UTC")}` : plainDay(`${g.day}T12:00:00Z`, "UTC")}
+                  {selecting ? (
+                    <button type="button" className="link-btn" onClick={() => pick(g.posts.filter((p) => p.can.remove).map((p) => p.id), !g.posts.every((p) => picked.has(p.id)))}>
+                      {g.posts.every((p) => picked.has(p.id)) ? " Clear this day" : " Select this day"}
+                    </button>
+                  ) : null}
+                </h3>
                 {g.posts.map((p) => (
-                  <PostListRow key={p.id} p={p} tz={tz} onOpen={() => setOpen(p.id)} />
+                  <PostListRow key={p.id} p={p} tz={tz} onOpen={() => setOpen(p.id)} picked={selecting ? picked.has(p.id) : undefined} onPick={(on) => pick([p.id], on)} />
                 ))}
               </section>
             ))}
@@ -312,7 +345,7 @@ export function Calendar() {
                       {shown ? "Hide them ▴" : "Show them ▾"}
                     </button>
                   ) : null}
-                  {shown ? g.posts.map((p) => <PostListRow key={p.id} p={p} tz={tz} withDay onOpen={() => setOpen(p.id)} />) : null}
+                  {shown ? g.posts.map((p) => <PostListRow key={p.id} p={p} tz={tz} withDay onOpen={() => setOpen(p.id)} picked={selecting ? picked.has(p.id) : undefined} onPick={(on) => pick([p.id], on)} />) : null}
                 </section>
               );
             })}
@@ -448,6 +481,7 @@ export function Calendar() {
         </div>
       ) : null}
 
+      {selecting && picked.size ? <BulkBar picked={[...picked]} onDone={() => { setPicked(new Set()); reload(); }} onCancel={() => { setSelecting(false); setPicked(new Set()); }} /> : null}
       {open ? <PostSheet id={open} tz={tz} today={today} others={swappable} onClose={() => setOpen(null)} onChanged={reload} /> : null}
       {adding ? <AddClip clip={adding.clip} day={adding.day} today={today} tz={tz} onClose={() => setAdding(null)} onDone={() => { setAdding(null); reload(); }} /> : null}
       <HelpButton guide="move-or-remove-a-post" />
@@ -456,9 +490,10 @@ export function Calendar() {
 }
 
 /** One post in the list: its picture, what it is in plain words, when and where, its words, and Open. */
-function PostListRow({ p, tz, withDay, onOpen }: { p: PostItem; tz: string; withDay?: boolean; onOpen: () => void }) {
+function PostListRow({ p, tz, withDay, onOpen, picked, onPick }: { p: PostItem; tz: string; withDay?: boolean; onOpen: () => void; picked?: boolean; onPick?: (on: boolean) => void }) {
   return (
-    <div className={`post-row ${p.state}`} data-post={p.id} data-kind={p.kind}>
+    <div className={`post-row ${p.state}${picked ? " picked" : ""}`} data-post={p.id} data-kind={p.kind}>
+      {picked !== undefined && p.can.remove ? <input type="checkbox" className="post-pick" checked={picked} onChange={(e) => onPick?.(e.target.checked)} aria-label={`Select the ${p.kind_label} for ${p.platform_label}: ${p.headline}`} /> : null}
       {p.thumb_url ? <img className="post-thumb" src={p.thumb_url} alt="" loading="lazy" /> : <span className="post-thumb post-thumb-none" aria-hidden="true">{p.video_url || p.source === "clip" ? "▶" : "▣"}</span>}
       <div className="grow post-row-text">
         <div className="post-row-top">

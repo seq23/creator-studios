@@ -13,6 +13,8 @@ keywords: more like this, less like this, move, reschedule, remove, delete post,
 
 Open **Posts**. Every post that is coming is listed, soonest first. Tap **Open ›** on the one you want to change.
 
+To change several at once, tap **Select** (when your studio has it), tick the posts or pick a whole day, platform, kind or everything from one video, then choose **Take off**, **Skip a week**, **Move…**, **Change words…**, **Change hashtags…** or **Make again…**. What you take off stays off: neither the studio nor **Fill the calendar** puts it back.
+
 ## Move it to another day
 
 ![Step 2](/help/screenshots/move-or-remove-a-post-2.png)

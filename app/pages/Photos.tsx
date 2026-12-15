@@ -19,7 +19,7 @@ export function Photos() {
   const { data, reload } = useLoad(() => get<PhotosHome>("/api/photos"));
   return (
     <div className="page photos-page">
-      <PageHead eyebrow="Photos" title="Turn a photo into posts" lede="Add a photo. The studio makes a few posts from it and they go out on their own. You get an email the day before, and you can skip any one.">
+      <PageHead eyebrow="Photos" title="Turn a photo into posts" lede="Add a photo. The studio makes a few posts from it and they go out on their own, without waiting in New posts. You hear about each one before it goes out, and you can skip any one.">
         <HelpButton guide="photo-posts" />
       </PageHead>
       {!data ? <Skeleton lines={6} /> : !data.on ? <Notice>{data.off_line}</Notice> : <PhotosBody home={data} reload={reload} />}

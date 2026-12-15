@@ -66,6 +66,7 @@
     "AUTO_REDO_FROM": "",
     "STUDIO_AI_BUDGET": "0",
     "SPONSOR_KIND": "experience",
+    "UPGRADES": "",
     "ENV_NAME": "dev",
     "AUTH_MODE": "code"
   },
@@ -138,6 +139,7 @@
         "STUDIO_AI_BUDGET": "1000",
         "HOST_STORAGE_GB": "0.25",
         "SPONSOR_KIND": "experience",
+        "UPGRADES": "",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -205,6 +207,7 @@
         "STUDIO_AI_BUDGET": "0",
         "HOST_STORAGE_GB": "0",
         "SPONSOR_KIND": "experience",
+        "UPGRADES": "",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -268,6 +271,7 @@
         "HOST_STORAGE_GB": "0",
         "SPONSOR_KIND": "experience",
         "WHATS_NEW": "{\"id\":\"2026-10-photo-posts\",\"title\":\"New in your studio\",\"lines\":[\"You can now add photos, not just videos.\",\"One photo becomes a few posts: a short moving video, a photo set and captions.\",\"They post to Facebook, Instagram, TikTok and Pinterest on their own.\",\"You get an email the day before. Tap Skip to stop one.\"]}",
+        "UPGRADES": "",
         "FILES_S3_BUCKET": "creator-studios-hadiyah-files",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
@@ -337,6 +341,7 @@
         "HOST_STORAGE_GB": "1.25",
         "SPONSOR_KIND": "experience",
         "WHATS_NEW": "{\"id\":\"2026-10-new-studio\",\"title\":\"New in your studio\",\"lines\":[\"Your studio now watches your videos before it cuts them, so clips show what really happened.\",\"Each clip says what it thinks it shows. Tap to fix it, no typing.\",\"Camera sound you don't want is left out, and music or a voice over is added.\",\"To keep your accounts safe, you now sign in with a code we email you.\"]}",
+        "UPGRADES": "",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -409,7 +414,8 @@
         "STUDIO_AI_BUDGET": "2500",
         "HOST_STORAGE_GB": "0.75",
         "SPONSOR_KIND": "event",
-        "WHATS_NEW": "{\"id\":\"2026-10-photo-posts\",\"title\":\"New in your studio\",\"lines\":[\"Add a photo and the studio makes a few posts from it.\",\"Posts go to Facebook, Instagram and TikTok on their own.\",\"You get an email the day before. Tap Skip to stop one.\",\"House numbers are blurred before anything posts.\"]}",
+        "WHATS_NEW": "{\"id\":\"2026-12-rebuild-phase-1\",\"title\":\"New in your studio\",\"lines\":[\"Settings has a Posting on switch. Turn it off and nothing posts until you turn it back on.\",\"On Calendar, tap Select to take off, move, skip or reword many posts at once.\",\"Every post is checked right before it goes out: no stock captions, only your hashtags.\",\"Holiday clips stop after their season and evergreen clips fill in.\",\"One email a day when there is news, instead of many.\"]}",
+        "UPGRADES": "{\"pausePosting\":true,\"bulkCalendar\":true,\"postCheck\":true,\"smartFill\":true,\"emailDigest\":true}",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -477,6 +483,7 @@
         "STUDIO_AI_BUDGET": "0",
         "HOST_STORAGE_GB": "0.25",
         "SPONSOR_KIND": "experience",
+        "UPGRADES": "",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -545,6 +552,7 @@
         "HOST_STORAGE_GB": "1.25",
         "SPONSOR_KIND": "experience",
         "WHATS_NEW": "{\"id\":\"2026-10-new-studio\",\"title\":\"New in your studio\",\"lines\":[\"Your studio now watches your videos before it cuts them, so clips show what really happened.\",\"Each clip says what it thinks it shows. Tap to fix it, no typing.\",\"Camera sound you don't want is left out, and music or a voice over is added.\",\"To keep your accounts safe, you now sign in with a code we email you.\"]}",
+        "UPGRADES": "",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }

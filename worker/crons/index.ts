@@ -27,6 +27,7 @@ import { sendIdleDumps, sendWaitingDumps } from "../routes/dumps";
 import { autoRedoSweep } from "../lib/autoRedo";
 import { redoBadVoiceOvers } from "../lib/autoVoice";
 import { sentDigestTick } from "../lib/sentDigest";
+import { digestTick, stoppedTick } from "../lib/digest";
 
 /**
  * The "Last <lane> run" note: "OK · Wed, Oct 7, 1:00 PM" in her audience time zone, the same parts
@@ -68,6 +69,9 @@ export async function runCron(env: Env, cron: string): Promise<void> {
       await photoStopLights(env);
       // The sent-out email: from 7 PM Central, once a day, what Do it for me posted (worker/lib/sentDigest.ts).
       await sentDigestTick(env).catch(() => log.warn("cron.sent_digest_failed"));
+      // One digest (per-studio switch emailDigest): "Posting stopped" at most hourly, the day's digest at her hour.
+      await stoppedTick(env).catch(() => log.warn("cron.stopped_digest_failed"));
+      await digestTick(env).catch(() => log.warn("cron.digest_failed"));
       // Setup runs by itself and holds nothing (worker/lib/setupWait.ts): a profile with no brief on
       // the way gets one, a brief just written is put to use, and any upload still waiting goes
       // (each at most once). A brief that replaced an earlier one is told to her once.

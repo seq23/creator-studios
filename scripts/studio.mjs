@@ -180,6 +180,8 @@ export function envBlock(s, themes) {
       // Get it sponsored: "event" for a business studio, "experience" for a creator (shared/sponsored.ts).
       SPONSOR_KIND: s.sponsorKind === "event" ? "event" : "experience",
       ...(s.whatsNew ? { WHATS_NEW: JSON.stringify(s.whatsNew) } : {}),
+      // The rebuild's new behaviors, each behind its own switch (shared/upgrades.ts parseUpgrades); "" = all off.
+      UPGRADES: s.upgrades ? JSON.stringify(Object.fromEntries(Object.entries(s.upgrades).filter(([k]) => !k.startsWith("_")))) : "",
       ...(s.r2.s3 ? { FILES_S3_BUCKET: s.r2.bucket } : {}),
       ENV_NAME: "production",
       AUTH_MODE: "code",
@@ -224,6 +226,7 @@ export function wranglerConfig({ studios, themes }) {
       AUTO_REDO_FROM: "",
       STUDIO_AI_BUDGET: "0",
       SPONSOR_KIND: "experience",
+      UPGRADES: "",
       ENV_NAME: "dev",
       AUTH_MODE: "code",
     },

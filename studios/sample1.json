@@ -83,15 +83,18 @@
     "ownerFace": "show"
   },
   "whatsNew": {
-    "id": "2026-10-photo-posts",
+    "id": "2026-12-rebuild-phase-1",
     "title": "New in your studio",
     "lines": [
-      "Add a photo and the studio makes a few posts from it.",
-      "Posts go to Facebook, Instagram and TikTok on their own.",
-      "You get an email the day before. Tap Skip to stop one.",
-      "House numbers are blurred before anything posts."
+      "Settings has a Posting on switch. Turn it off and nothing posts until you turn it back on.",
+      "On Calendar, tap Select to take off, move, skip or reword many posts at once.",
+      "Every post is checked right before it goes out: no stock captions, only your hashtags.",
+      "Holiday clips stop after their season and evergreen clips fill in.",
+      "One email a day when there is news, instead of many."
     ]
   },
+  "_upgrades": "The rebuild's new behaviors, each its own switch (shared/upgrades.ts). On here first; other studios stay as they are until turned on.",
+  "upgrades": { "pausePosting": true, "bulkCalendar": true, "postCheck": true, "smartFill": true, "emailDigest": true },
   "sponsorKind": "event",
   "_sponsorKind": "Get it sponsored (23 Oct 2026): a business, so the Brand deals card reads \"Get an event sponsored\" (shared/sponsored.ts).",
   "aiBudget": 2500,

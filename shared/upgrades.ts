@@ -1,0 +1,34 @@
+// Per-studio upgrades (studios/<slug>.json "upgrades", var UPGRADES). Every studio runs the same
+// code; each new behavior from the Creator Studio rebuild sits behind one of these switches so it
+// reaches a studio only when its registry turns it on. Missing, malformed or unknown = off, so a
+// studio never gets a new behavior by accident and nothing an owner already chose is overwritten.
+// Pure: shared by the Worker and the app.
+
+export const UPGRADE_KEYS = [
+  /** Settings "Posting on" switch: off stops everything going out, keeps every slot. */
+  "pausePosting",
+  /** Calendar select mode and bulk actions (take off, move, skip, edit words, hashtags, redo). */
+  "bulkCalendar",
+  /** The check right before anything goes to Buffer or out as a photo post (shared/postCheck.ts). */
+  "postCheck",
+  /** Season end dates, posted-before record and one clip per video per platform per 14 days. */
+  "smartFill",
+  /** One digest email on days with news; only login codes and "posting stopped" go on their own. */
+  "emailDigest",
+] as const;
+export type UpgradeKey = (typeof UPGRADE_KEYS)[number];
+export type Upgrades = Record<UpgradeKey, boolean>;
+
+export const UPGRADES_OFF: Upgrades = Object.fromEntries(UPGRADE_KEYS.map((k) => [k, false])) as Upgrades;
+
+/** The studio's upgrades from its var. Only a literal true turns a switch on. */
+export function parseUpgrades(raw: string | undefined | null): Upgrades {
+  if (!raw || !raw.trim()) return { ...UPGRADES_OFF };
+  try {
+    const j = JSON.parse(raw) as Record<string, unknown>;
+    if (!j || typeof j !== "object") return { ...UPGRADES_OFF };
+    return Object.fromEntries(UPGRADE_KEYS.map((k) => [k, j[k] === true])) as Upgrades;
+  } catch {
+    return { ...UPGRADES_OFF };
+  }
+}

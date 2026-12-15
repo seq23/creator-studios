@@ -250,6 +250,15 @@ export interface SettingsShape {
   audience_timezone: string;
   /** Camera sound and whose voice the voice overs use (shared/sound.ts). */
   sound: import("./sound").SoundSettings;
+  /** The rebuild's per-studio switches (shared/upgrades.ts): which of the settings below this studio has. */
+  upgrades: import("./upgrades").Upgrades;
+  /** Posting on (upgrades.pausePosting): false = nothing goes out, every slot kept. Defaults on. */
+  posting_on: boolean;
+  /** The brand's approved hashtags (upgrades.postCheck). Empty = any tag that is not generic. */
+  approved_hashtags: string[];
+  /** The one digest email (upgrades.emailDigest): the local hour it goes, and every day or Mondays only. */
+  digest_hour: number;
+  digest_days: "daily" | "monday";
 }
 
 export interface ConnectionView {

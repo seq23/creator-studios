@@ -69,9 +69,10 @@ interface ClipPostDb {
   file_deleted_at: string | null;
   ai_voice: number;
   handed_over: number;
+  asset_id: string | null;
 }
 
-const CLIP_POST_SQL = `SELECT p.id, p.clip_id, p.platform, p.scheduled_at, p.status, p.url, p.error,
+const CLIP_POST_SQL = `SELECT p.id, p.clip_id, p.platform, p.scheduled_at, p.status, p.url, p.error, c.asset_id,
     c.hook_text, c.caption, c.hashtags, c.media_token, c.cover_r2_key, c.media_version, c.full_video, c.clip_type, c.uses_ai_images, c.file_deleted_at,
     (SELECT COUNT(*) FROM narrations n WHERE n.clip_id = c.id AND n.mix_status = 'ready' AND n.ai_generated = 1) AS ai_voice,
     EXISTS (SELECT 1 FROM posts q WHERE q.clip_id = c.id AND q.status = 'in_buffer') AS handed_over
@@ -109,6 +110,7 @@ function clipItem(r: ClipPostDb, aiNoteAll: boolean): PostItem {
     url: r.url,
     can: { move: live, swap: live, remove: live, retry: state === "failed" },
     ref_id: r.clip_id,
+    source_id: r.asset_id ?? null,
   };
 }
 
@@ -181,6 +183,7 @@ function photoItem(r: PhotoPostDb): PostItem {
     url: r.url,
     can: { move: editable, swap: false, remove: editable || r.status === "failed", retry: r.status === "failed" },
     ref_id: r.pack_id,
+    source_id: r.pack_id,
   };
 }
 

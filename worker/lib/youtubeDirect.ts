@@ -10,6 +10,7 @@
 //                       follows the Calendar (move → publishAt, taken off → private), reads back
 //   reconcileClip       the same for one video at once (after a move or a take-off)
 //   applyUpload         the job's answer: read back with videos.list and compare, or the named failure
+import { postingPaused } from "./upgrades";
 import type { Env } from "../env";
 import { practice } from "./practice";
 import { getConnectionSecret, markConnection, saveConnection } from "./connections";
@@ -411,7 +412,9 @@ export async function youtubeDirectSync(env: Env, now = new Date()): Promise<{ d
   const { results: stuck } = await env.DB.prepare("SELECT clip_id FROM youtube_uploads WHERE status = 'uploading' AND video_id IS NULL AND started_at < ?").bind(new Date(now.getTime() - UPLOAD_STUCK_MS).toISOString()).all<{ clip_id: string }>();
   for (const s of stuck) await nameFailure(env, s.clip_id, { kind: "other", http: 0 }, "upload");
 
-  if (mode === "on") {
+  // Posting off (Settings): no new upload starts. A video already uploaded and scheduled on YouTube
+  // still goes out there unless she takes it off (the Calendar take-off below makes it private).
+  if (mode === "on" && !(await postingPaused(env))) {
     // Reconnected: videos that fell back only because of the sign-in go again.
     await env.DB.prepare("UPDATE youtube_uploads SET status = 'queued', reason = NULL, note = NULL, job_id = NULL, updated_at = ? WHERE status = 'failed' AND reason = 'revoked' AND video_id IS NULL").bind(iso).run();
     const { results: due } = await env.DB.prepare(

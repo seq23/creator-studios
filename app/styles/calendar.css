@@ -654,3 +654,33 @@
   background: var(--success-soft);
   font-weight: 600;
 }
+
+/* Select mode (phase 1, switch bulkCalendar): quick picks, a tick on each row, the action bar. */
+.cal-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.post-row .post-pick {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.post-row.picked {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: -2px;
+}
+.cal-bulk {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line, #ddd);
+  background: var(--bg, #fff);
+}

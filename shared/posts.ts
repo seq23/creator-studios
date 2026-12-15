@@ -69,6 +69,8 @@ export interface PostItem {
   can: { move: boolean; swap: boolean; remove: boolean; retry: boolean };
   /** The clip or the photo set behind it (the app never shows it). */
   ref_id: string;
+  /** The source video (reels) or photo set (photo posts) it came from, for "select all from this video". */
+  source_id?: string | null;
 }
 
 /** Posts that cannot go out yet, by reason, each group with one button. */

@@ -1,6 +1,7 @@
 // Pure decisions behind the Calendar and the hourly Buffer sync (sections 10, 10b, 11).
 // No database, no network: the route and the cron gather rows, call these, and write back.
 // tests/unit/buffer-sync.test.ts pins every rule here.
+import { hookTokens, inSeason, nearDuplicate } from "@shared/seasons";
 import { BUFFER_FREE_PLAN_POSTS_PER_CHANNEL, BUFFER_MAX_RETRIES, BUFFER_WINDOW_DAYS, LAUNCH_SLOTS, PLATFORMS, type Platform, type Slot } from "@shared/constants";
 import { orderForWeek, slotsForWeek, type PlannedPost, type SchedulableClip } from "./slotting";
 
@@ -67,6 +68,19 @@ function isInt(v: unknown, min: number, max: number): boolean {
  */
 export const REST_WEEKS = 6;
 
+/** Smart fill (shared/upgrades.ts smartFill): what fillWeek needs beyond the plain fill. */
+export interface SmartFill {
+  /** Days before the same clip may post again on a platform (her recycle wait). */
+  restDays: number;
+  /** Days between two clips from the same source video on one platform. */
+  sourceGapDays: number;
+  /** Days a near-duplicate hook keeps another clip off a platform. */
+  dupDays: number;
+  /** Every clip's source video and hook (posted ones included), by clip id. */
+  assetOf: ReadonlyMap<string, string>;
+  hookOf: ReadonlyMap<string, string>;
+}
+
 export function fillWeek(input: {
   clips: SchedulableClip[];
   existing: ExistingPost[]; // every active post, any week
@@ -78,11 +92,15 @@ export function fillWeek(input: {
   now: string;
   /** Full videos (any, including ones already planned): at most one a week, inside the YouTube cap. */
   fullClipIds?: ReadonlySet<string>;
+  /** Smart fill (per-studio switch smartFill): seasons, the posted-before record and the source gap. */
+  smart?: SmartFill;
 }): PlannedPost[] {
-  const { clips, weekStart, weekEnd, timeZone, caps, slots, now } = input;
+  const { clips, weekStart, weekEnd, timeZone, caps, slots, now, smart } = input;
   const full = new Set([...(input.fullClipIds ?? []), ...clips.filter((c) => c.full).map((c) => c.id)]);
-  // A post that went out before the rest began no longer holds its reel back (REST_WEEKS).
-  const restedBefore = new Date(Date.parse(weekStart) - REST_WEEKS * 7 * 86_400_000).toISOString();
+  // A post that went out before the rest began no longer holds its reel back (REST_WEEKS; with
+  // smart fill, her recycle wait if longer: the same clip again only after that many days).
+  const restDays = Math.max(REST_WEEKS * 7, smart?.restDays ?? 0);
+  const restedBefore = new Date(Date.parse(weekStart) - restDays * 86_400_000).toISOString();
   const rested = (p: ExistingPost) => p.status === "posted" && p.scheduled_at < restedBefore;
   const everOn = new Set(input.existing.filter((p) => p.status === "posted").map((p) => `${p.clip_id}|${p.platform}`));
   const active = input.existing.filter((p) => p.status !== "unscheduled" && !rested(p));
@@ -97,6 +115,40 @@ export function fillWeek(input: {
   const eligibleClip = (c: SchedulableClip) => {
     const w = weekOf.get(c.id);
     return !w || !w.has("other");
+  };
+
+  // Smart fill indexes: when each source video went out or is due per platform, and recent hooks.
+  const DAY = 86_400_000;
+  const assetTimes = new Map<string, number[]>(); // platform|asset → post times
+  const recentHooks = new Map<Platform, { clip: string; at: number; words: Set<string> }[]>();
+  if (smart) {
+    const gapFrom = Date.parse(weekStart) - Math.max(smart.sourceGapDays, smart.dupDays) * DAY;
+    for (const p of input.existing) {
+      if (p.status === "unscheduled") continue;
+      const at = Date.parse(p.scheduled_at);
+      if (at < gapFrom || at > Date.parse(weekEnd) + smart.sourceGapDays * DAY) continue;
+      const asset = smart.assetOf.get(p.clip_id);
+      if (asset) assetTimes.set(`${p.platform}|${asset}`, [...(assetTimes.get(`${p.platform}|${asset}`) ?? []), at]);
+      const hook = smart.hookOf.get(p.clip_id);
+      if (hook) recentHooks.set(p.platform, [...(recentHooks.get(p.platform) ?? []), { clip: p.clip_id, at, words: hookTokens(hook) }]);
+    }
+  }
+  const smartSlot = (c: SchedulableClip, platform: Platform, free: string[]): number => {
+    if (!smart) return free.length ? 0 : -1;
+    const words = c.hook ? hookTokens(c.hook) : null;
+    return free.findIndex((t) => {
+      const at = Date.parse(t);
+      if (c.season && !inSeason(c.season, localDate(t, timeZone))) return false;
+      if ((assetTimes.get(`${platform}|${c.asset_id}`) ?? []).some((x) => Math.abs(x - at) < smart.sourceGapDays * DAY)) return false;
+      if (words && (recentHooks.get(platform) ?? []).some((h) => h.clip !== c.id && Math.abs(h.at - at) < smart.dupDays * DAY && nearDuplicate(words, h.words))) return false;
+      return true;
+    });
+  };
+  const noteSmart = (c: SchedulableClip, platform: Platform, t: string) => {
+    if (!smart) return;
+    const at = Date.parse(t);
+    assetTimes.set(`${platform}|${c.asset_id}`, [...(assetTimes.get(`${platform}|${c.asset_id}`) ?? []), at]);
+    if (c.hook) recentHooks.set(platform, [...(recentHooks.get(platform) ?? []), { clip: c.id, at, words: hookTokens(c.hook) }]);
   };
 
   const kindOf = new Map(clips.map((c) => [c.id, c.kind ?? null]));
@@ -131,7 +183,14 @@ export function fillWeek(input: {
           if (platform !== "youtube" || fullThisWeek >= 1) continue; // a full video is YouTube only, one a week
           fullThisWeek++;
         }
-        out.push({ clip_id: c.id, platform, scheduled_at: free.shift() as string });
+        const at = smartSlot(c, platform, free);
+        if (at < 0) {
+          if (full.has(c.id)) fullThisWeek--;
+          continue;
+        }
+        const slot = free.splice(at, 1)[0]!;
+        noteSmart(c, platform, slot);
+        out.push({ clip_id: c.id, platform, scheduled_at: slot });
         onPlatform.add(`${c.id}|${platform}`);
         if (c.kind) kindIn.set(c.kind, (kindIn.get(c.kind) ?? 0) + 1);
         room--;

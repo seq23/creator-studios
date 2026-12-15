@@ -13,6 +13,9 @@ import { cleanSound, soundSettings, type SoundSettings } from "@shared/sound";
 import { cleanRules, rulesProblem, studioRules } from "@shared/studioRules";
 import { readStudioRules } from "../lib/studioRules";
 import { stream } from "./media";
+import { APPROVED_TAGS_KEY, approvedTags, POSTING_ON_KEY, upgradesFor } from "../lib/upgrades";
+import { cleanTagList } from "@shared/postCheck";
+import { DEFAULT_DIGEST_HOUR, DIGEST_DAYS_KEY, DIGEST_HOUR_KEY, readDigestSchedule } from "../lib/digest";
 
 /** Camera sound and voice: the studio's registry defaults with anything saved in Settings on top. */
 export async function readSound(env: Env): Promise<SoundSettings> {
@@ -34,7 +37,24 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
     getSetting<string | null>(env.DB, "helper_email", null),
   ]);
   const emails = notify_emails.length ? notify_emails : [env.OWNER_EMAIL];
-  return { weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails: emails, posting_slots_source, features, recycle_cooldown_days, helper_email, audience_timezone: env.AUDIENCE_TIMEZONE, sound: await readSound(env) };
+  const upgrades = upgradesFor(env);
+  const base: SettingsShape = {
+    weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails: emails, posting_slots_source, features, recycle_cooldown_days, helper_email, audience_timezone: env.AUDIENCE_TIMEZONE, sound: await readSound(env),
+    upgrades,
+    posting_on: true,
+    approved_hashtags: [],
+    digest_hour: DEFAULT_DIGEST_HOUR,
+    digest_days: "daily",
+  };
+  // The phase 1 settings are read only where the studio has their switch, so a studio without them
+  // reads exactly what it read before.
+  if (!upgrades.pausePosting && !upgrades.postCheck && !upgrades.emailDigest) return base;
+  const [posting_on, approved_hashtags, digest] = await Promise.all([
+    upgrades.pausePosting ? getSetting<boolean>(env.DB, POSTING_ON_KEY, true) : true,
+    upgrades.postCheck ? approvedTags(env) : [],
+    upgrades.emailDigest ? readDigestSchedule(env) : { hour: DEFAULT_DIGEST_HOUR, days: "daily" as const },
+  ]);
+  return { ...base, posting_on: posting_on !== false, approved_hashtags, digest_hour: digest.hour, digest_days: digest.days };
 }
 
 settings.get("/", async (c) => c.json(await readSettings(c.env)));
@@ -65,6 +85,25 @@ settings.patch("/", requireOwner, async (c) => {
   if (body.features) {
     const current = await getSetting<Features>(c.env.DB, "features", { ...DEFAULT_FEATURES });
     await setSetting(c.env.DB, "features", { ...current, ...body.features });
+  }
+  const up = upgradesFor(c.env);
+  if (body.posting_on !== undefined) {
+    if (!up.pausePosting) return fail(c, 422, "This studio does not have the Posting on switch yet.");
+    await setSetting(c.env.DB, POSTING_ON_KEY, body.posting_on !== false);
+    await recordEvent(c.env.DB, body.posting_on === false ? "posting.paused" : "posting.resumed", null, {}, c.get("user").email);
+  }
+  if (body.approved_hashtags !== undefined) {
+    if (!up.postCheck) return fail(c, 422, "This studio does not check hashtags yet.");
+    await setSetting(c.env.DB, APPROVED_TAGS_KEY, cleanTagList(body.approved_hashtags));
+  }
+  if (body.digest_hour !== undefined || body.digest_days !== undefined) {
+    if (!up.emailDigest) return fail(c, 422, "This studio does not send the daily digest yet.");
+    if (body.digest_hour !== undefined) {
+      const h = Number(body.digest_hour);
+      if (!Number.isInteger(h) || h < 5 || h > 21) return fail(c, 422, "Pick an hour from 5 AM to 9 PM.");
+      await setSetting(c.env.DB, DIGEST_HOUR_KEY, h);
+    }
+    if (body.digest_days !== undefined) await setSetting(c.env.DB, DIGEST_DAYS_KEY, body.digest_days === "monday" ? "monday" : "daily");
   }
   if (body.sound) await setSetting(c.env.DB, "sound", cleanSound(body.sound, await readSound(c.env)));
   if (body.recycle_cooldown_days !== undefined) {

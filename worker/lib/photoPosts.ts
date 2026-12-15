@@ -9,6 +9,8 @@
 //   - Photos: with face/address rules on, a pack the photo maker has not checked is held; a pack it
 //     could not make safe ('blocked') never posts in any studio.
 //   - A platform with no token waits ("Connect Facebook"), then is planned again once connected.
+import { checkRules, postingPaused, upgradesFor } from "./upgrades";
+import { checkPost } from "@shared/postCheck";
 import { writerGate } from "./nicheBrief";
 import { planCap, planWords } from "@shared/bufferPlan";
 import { readBufferPlan } from "./bufferPlan";
@@ -539,6 +541,15 @@ export async function sendPost(env: Env, row: PostRow): Promise<SocialPostStatus
   if (pack.made_by === "engine" && parseJson<{ verdict?: string }>(pack.review, {}).verdict !== "PASS") return hold("it has not passed review.");
   const problems = textProblems(row.caption, rules);
   if (problems.length) return hold(problems[0]);
+  // The check before anything goes out (per-studio switch postCheck): same rules as clips.
+  if (upgradesFor(env).postCheck) {
+    const checked = checkPost({ caption: row.caption, hashtags: "" }, await checkRules(env));
+    if (checked.hold) return hold(checked.hold);
+    if (checked.changed) {
+      row = { ...row, caption: checked.hashtags ? `${checked.caption}\n\n${checked.hashtags}` : checked.caption };
+      await env.DB.prepare("UPDATE social_posts SET caption = ? WHERE id = ?").bind(row.caption, row.id).run();
+    }
+  }
   const gate = photoGate(pack.privacy, rules);
   if (gate) return pack.privacy === "blocked" ? hold(gate) : wait("photo-check");
   const images = parseJson<string[]>(item.images, []);
@@ -700,6 +711,8 @@ export async function replanWaiting(env: Env, now = Date.now()): Promise<number>
 export async function photoPostsTick(env: Env, now = Date.now()): Promise<{ headsUp: number; replanned: number; posted: number; held: number; waiting: number; failed: number }> {
   const out = { headsUp: 0, replanned: 0, posted: 0, held: 0, waiting: 0, failed: 0 };
   if (!photoConfig(env).on) return out;
+  // Posting off (Settings): nothing goes out and no heads-up is sent; posts wait in their slots.
+  if (await postingPaused(env)) return out;
   out.replanned = await replanWaiting(env, now);
   out.headsUp = await sendHeadsUp(env, now);
   const { results } = await env.DB.prepare("SELECT id, pack_id, item_kind, platform, caption, scheduled_at, status, error, posted_at, url FROM social_posts WHERE status = 'scheduled' AND scheduled_at <= ? ORDER BY scheduled_at LIMIT 12").bind(new Date(now).toISOString()).all<PostRow>();

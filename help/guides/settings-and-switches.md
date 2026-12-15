@@ -38,7 +38,7 @@ On lets the research search more of the web. It's free either way.
 <!-- route: /settings -->
 <!-- target: label.switch:has-text("Weekly recap email") -->
 
-Every Monday: last week's posts, what worked and your follow-ups.
+Every Monday: last week's posts, what worked and your follow-ups. When your studio sends one email a day, this rides in Monday's email instead of coming on its own.
 
 ## Music bed
 
@@ -55,6 +55,8 @@ Plays your own song quietly under clips. It turns on when you add a song under *
 <!-- target: #emails -->
 
 Change the address under **Emails go to** and tap **Save**.
+
+When your studio has it, **One email a day** puts everything in one email, only on days with news, at the hour you pick. Sign-in codes and "posting stopped" still come at once, at most one an hour. Under **Posting**, **Posting on** stops every post at once when you turn it off, and **Hashtags you allow** is the only list of hashtags that ever goes out.
 
 ## Add a helper
 
