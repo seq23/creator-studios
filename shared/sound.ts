@@ -17,7 +17,7 @@ export const CAMERA_LABEL: Record<CameraSound, string> = {
 export const CAMERA_HINT: Record<CameraSound, string> = {
   auto: "Keeps someone talking to the camera. Drops it when it is only background talk or noise, and music plays instead.",
   keep: "Every clip keeps the sound the camera recorded.",
-  off: "No camera sound and no captions from it. Music plays instead, and a voice over is added when a voice is set.",
+  off: "No camera sound and no captions from it. Music plays instead, and a voice over is offered in Review when a voice is set.",
 };
 
 /** The built-in music: original instrumentals made in this repo, CC0 (jobs/music/library.json). */

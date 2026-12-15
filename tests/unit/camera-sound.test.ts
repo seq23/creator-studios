@@ -189,7 +189,16 @@ describe("camera sound reaches the cut", () => {
     expect(((await cutJob.buildSpec(env, "job_3", "dmp_cs")) as CutSpec).camera).toBe("auto");
   });
 
+  it("a muted cut with nothing picked: no voice over is added (owner, 15 Dec 2026: only when she picks one)", async () => {
+    const { dispatchJob } = await import("@worker/services/github");
+    const job = await dispatchJob(env, "cut", "dmp_cs");
+    await cutJob.applyResult(env, job.jobId, "dmp_cs", await cutJob.fakeRun!(env, job.jobId, "dmp_cs", { clips: 4 }));
+    expect(all("SELECT id FROM clips WHERE dump_id = 'dmp_cs' AND status = 'draft' AND muted = 1")).toHaveLength(4);
+    expect(one<{ n: number }>("SELECT COUNT(*) AS n FROM narrations WHERE clip_id IN (SELECT id FROM clips WHERE dump_id = 'dmp_cs')").n).toBe(0);
+  });
+
   it("a muted cut: every clip muted, no talking, music on each, and the stock voice voices them with no recording", async () => {
+    await setSetting(env.DB, "voice_mode", "auto"); // she picked Add them for me
     const { dispatchJob } = await import("@worker/services/github");
     const job = await dispatchJob(env, "cut", "dmp_cs");
     await cutJob.applyResult(env, job.jobId, "dmp_cs", await cutJob.fakeRun!(env, job.jobId, "dmp_cs", { clips: 4 }));

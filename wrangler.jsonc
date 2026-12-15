@@ -207,7 +207,7 @@
         "STUDIO_AI_BUDGET": "0",
         "HOST_STORAGE_GB": "0",
         "SPONSOR_KIND": "experience",
-        "UPGRADES": "",
+        "UPGRADES": "{\"clipBusiness\":true}",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -409,13 +409,13 @@
         "CONTENT_RULES": "{\"_why\":\"Porch & Party's rules, enforced in code (shared/contentRules.ts): never the word insured, no customer address or house number, prices only from this one list. Host's word, 22 Oct 2026. Faces: owner's ruling 24 Oct 2026, \\\"None of the porch and party videos [are] of customers so no face blur needed\\\": blockFaces false (no face is blurred and no clip is held for a face); house numbers are still blurred (blockAddresses, jobs/protect.py). Pinned by tests/unit/content-rules.test.ts. 7 Nov 2026: there is no shop, so a clip never invites anyone to stop by, swing by, come by or tour (R-ADV-11; clips 61, 66, 68, 69 said so).\",\"banWords\":[\"insured\",\"stop by\",\"swing by\",\"come by\",\"our shop\",\"private tour\"],\"blockAddresses\":true,\"blockFaces\":false,\"prices\":[{\"name\":\"Grand Holiday Porch\",\"usd\":1050}],\"ownerFace\":\"show\"}",
         "CLIPPING": "",
         "STUDIO_SOUND": "{\"cameraSound\":\"off\",\"voice\":{\"source\":\"stock\",\"stock\":\"af_heart\"}}",
-        "STUDIO_RULES": "{\"cta_phrases\":[\"Check your date\",\"Tell us your date\",\"Request a quote\"],\"cta_link\":\"https://porchandparty901.com/request\",\"ai_note\":\"all\",\"clip_target\":{\"min\":15,\"max\":30},\"bar\":70,\"place_words\":[\"Memphis\",\"Germantown\",\"Collierville\",\"Bartlett\"],\"prices\":false}",
+        "STUDIO_RULES": "{\"cta_phrases\":[\"Check your date\",\"Tell us your date\",\"Request a quote\"],\"cta_link\":\"https://porchandparty901.com/request\",\"bar\":70,\"place_words\":[\"Memphis\",\"Germantown\",\"Collierville\",\"Bartlett\"],\"prices\":false}",
         "AUTO_REDO_FROM": "",
         "STUDIO_AI_BUDGET": "2500",
         "HOST_STORAGE_GB": "0.75",
         "SPONSOR_KIND": "event",
         "WHATS_NEW": "{\"id\":\"2026-12-rebuild-phase-4\",\"title\":\"New in your studio\",\"lines\":[\"Long YouTube videos come back edited: long pauses shortened, retakes and filler lines cut, chapters that match, and a short teaser up front. Your whole video is kept too, so you can pick it in Review.\",\"YouTube thumbnails are now picked by face and sharpness.\",\"Settings > Features: choose whether long videos are edited or posted whole, and whether voice overs are added for you or offered in Review.\",\"Your clip count, Made with AI rule and camera sound stay as you set them. Change them any time in Settings.\"]}",
-        "UPGRADES": "{\"pausePosting\":true,\"bulkCalendar\":true,\"postCheck\":true,\"smartFill\":true,\"emailDigest\":true,\"lanes\":true,\"workView\":true,\"keepPartly\":true,\"calendarQueue\":true,\"liveFeedback\":true,\"brandExamples\":true,\"longEdit\":true,\"voiceWhenChosen\":true,\"fewerClips\":true}",
+        "UPGRADES": "{\"pausePosting\":true,\"bulkCalendar\":true,\"postCheck\":true,\"smartFill\":true,\"emailDigest\":true,\"lanes\":true,\"workView\":true,\"keepPartly\":true,\"calendarQueue\":true,\"liveFeedback\":true,\"brandExamples\":true,\"longEdit\":true,\"voiceWhenChosen\":true,\"fewerClips\":true,\"clipsLink\":true}",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }

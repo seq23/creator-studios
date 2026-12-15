@@ -48,6 +48,8 @@
     "place_words": [],
     "prices": false
   },
+  "_upgrades": "The rebuild's new behaviors (shared/upgrades.ts). Here only clipBusiness: campaigns by link, marking clips submitted and the earnings ledger, for the host's own clips studio (Creator Studio rebuild phase 5, 15 Dec 2026).",
+  "upgrades": { "clipBusiness": true },
   "clipping": {
     "_why": "The host's clips studio (owner, 11 Dec 2026). Clipping on, running false: fully off until she taps the switch (spry brain, 11 Dec 2026). Do it for me left at its default, on (shared/clipping.ts parseClipping: on unless the registry says false), so once she switches Clipping on, each clip posts after every gate passes or is held with its reason. No postsPerAccountPerDay: no pacing of ours, so only campaign rules and her Buffer plan bound it (CLAUDE.md locked line, owner 11 Dec 2026).",
     "on": true,

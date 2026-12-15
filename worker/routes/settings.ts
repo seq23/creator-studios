@@ -114,7 +114,6 @@ settings.patch("/", requireOwner, async (c) => {
     await setSetting(c.env.DB, LONG_EDIT_KEY, cleanLongEdit(body.long_edit, await readLongEdit(c.env)));
   }
   if (body.voice_mode !== undefined) {
-    if (!up.voiceWhenChosen) return fail(c, 422, "This studio adds voice-overs the usual way.");
     if (body.voice_mode !== "auto" && body.voice_mode !== "offer") return fail(c, 422, "Pick Add them for me or Offer them in Review.");
     await setSetting(c.env.DB, VOICE_MODE_KEY, cleanVoiceMode(body.voice_mode));
   }

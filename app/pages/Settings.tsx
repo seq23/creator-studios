@@ -201,18 +201,16 @@ export function Settings() {
             <h2>Features</h2>
             <Card>
               <Switch label="Automatic voice overs" hint={AUTO_VOICE_HINT} checked={draft.features.voice} onChange={(v) => owner && save({ features: { ...draft.features, voice: v } })} />
-              {draft.upgrades?.voiceWhenChosen ? (
-                <div className="set-row" data-voice-mode>
-                  <div className="set-text">
-                    <div className="set-label">How voice overs are added</div>
-                    <div className="hint">With Offer, a quiet clip shows a voice over choice in Review and nothing is added until you pick one. With Add them for me, quiet clips get one on their own.</div>
-                  </div>
-                  <select className="input" aria-label="How voice overs are added" value={draft.voice_mode ?? "offer"} disabled={!owner} onChange={(e) => save({ voice_mode: e.target.value as "auto" | "offer" })}>
-                    <option value="offer">Offer them in Review</option>
-                    <option value="auto">Add them for me</option>
-                  </select>
+              <div className="set-row" data-voice-mode>
+                <div className="set-text">
+                  <div className="set-label">How voice overs are added</div>
+                  <div className="hint">With Offer, a quiet clip shows a voice over choice in Review and nothing is added until you pick one. With Add them for me, quiet clips get one on their own.</div>
                 </div>
-              ) : null}
+                <select className="input" aria-label="How voice overs are added" value={draft.voice_mode ?? "offer"} disabled={!owner} onChange={(e) => save({ voice_mode: e.target.value as "auto" | "offer" })}>
+                  <option value="offer">Offer them in Review</option>
+                  <option value="auto">Add them for me</option>
+                </select>
+              </div>
               {draft.upgrades?.longEdit ? (
                 <div className="set-row" data-long-edit>
                   <div className="set-text">

@@ -1,7 +1,7 @@
 // Studio fix (owner's rulings, 23 Oct 2026): the studio's clip rules must reach every cut and every
 // post, not merely exist. Fails when:
-//   - a studio in the registry has no studioRules, or Porch & Party's link / Made with AI / count /
-//     bar drifts from the ruling (the exact phrases and towns are pinned by tests/unit/studio-rules.test.ts);
+//   - a studio in the registry has no studioRules, or Porch & Party's link / AI label / count /
+//     bar drifts from the ruling (updated 15 Dec 2026 to the owner's new defaults) (the exact phrases and towns are pinned by tests/unit/studio-rules.test.ts);
 //   - the cut spec stops carrying studio_rules, niche_playbook, or exif_camera per asset, or sizes the
 //     cut to the calendar's need again;
 //   - a Buffer path builds post text without the tracking link and the AI note (clipPostText);
@@ -20,9 +20,12 @@ export default async function ({ root }) {
     const s = JSON.parse(await read(`studios/${f}`));
     const r = s.studioRules;
     if (!r) problems.push(`studios/${f}: no studioRules (call to action, Made with AI, clips per dump, bar)`);
-    else if (!r.clip_target || !Number.isInteger(r.bar)) problems.push(`studios/${f}: studioRules needs clip_target and bar`);
-    if (f === "sample1.json" && r && (r.cta_link !== "https://porchandparty901.com/request" || r.ai_note !== "all" || r.bar !== 70 || r.clip_target?.min !== 15 || r.clip_target?.max !== 30 || r.prices !== false))
-      problems.push("studios/sample1.json: studioRules no longer matches the owner's ruling (request link, Made with AI on every clip, 15–30 clips, bar 70, no prices)");
+    // A studio with the upgrade fewerClips may leave clip_target out: the code's 5 to 8 is its count.
+    else if ((!r.clip_target && s.upgrades?.fewerClips !== true) || !Number.isInteger(r.bar)) problems.push(`studios/${f}: studioRules needs clip_target (or upgrade fewerClips) and bar`);
+    // Porch & Party (owner's "Yes to both", 15 Dec 2026): the new defaults, so no ai_note (the AI label
+    // only where AI is used) and no clip_target (5 to 8 from fewerClips); link, bar 70 and no prices stay.
+    if (f === "sample1.json" && r && (r.cta_link !== "https://porchandparty901.com/request" || "ai_note" in r || "clip_target" in r || s.upgrades?.fewerClips !== true || r.bar !== 70 || r.prices !== false))
+      problems.push("studios/sample1.json: studioRules no longer matches the owner's ruling (request link, AI label only where AI is used, 5–8 clips via fewerClips, bar 70, no prices)");
   }
   const checks = [
     ["worker/jobs/cut.ts", /studio_rules: rules,/, "the cut spec carries studio_rules"],

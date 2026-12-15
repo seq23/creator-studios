@@ -55,7 +55,7 @@
     "postHour": 11
   },
   "sound": {
-    "_why": "Owner, 22 Oct 2026: this studio's phone videos carry only background talk, so the camera sound is off by default (music plays instead; a voice over is added), and voice overs use a stock voice (Kokoro preset, Apache-2.0) until the owner picks another or records her own (Settings > Sound). shared/sound.ts.",
+    "_why": "Owner, 22 Oct 2026: this studio's phone videos carry only background talk, so the camera sound is off by default (music plays instead; since 15 Dec 2026 a voice over is offered in Review and added only when she picks one, owner's \"Yes to both\"), and voice overs use a stock voice (Kokoro preset, Apache-2.0) until the owner picks another or records her own (Settings > Sound). shared/sound.ts.",
     "cameraSound": "off",
     "voice": {
       "source": "stock",
@@ -93,7 +93,7 @@
     ]
   },
   "_upgrades": "The rebuild's new behaviors, each its own switch (shared/upgrades.ts). On here first; other studios stay as they are until turned on.",
-  "upgrades": { "pausePosting": true, "bulkCalendar": true, "postCheck": true, "smartFill": true, "emailDigest": true, "lanes": true, "workView": true, "keepPartly": true, "calendarQueue": true, "liveFeedback": true, "brandExamples": true, "longEdit": true, "voiceWhenChosen": true, "fewerClips": true },
+  "upgrades": { "pausePosting": true, "bulkCalendar": true, "postCheck": true, "smartFill": true, "emailDigest": true, "lanes": true, "workView": true, "keepPartly": true, "calendarQueue": true, "liveFeedback": true, "brandExamples": true, "longEdit": true, "voiceWhenChosen": true, "fewerClips": true, "clipsLink": true },
   "sponsorKind": "event",
   "_sponsorKind": "Get it sponsored (23 Oct 2026): a business, so the Brand deals card reads \"Get an event sponsored\" (shared/sponsored.ts).",
   "aiBudget": 2500,
@@ -101,18 +101,13 @@
   "_hostStorageGb": "This studio's share of the host's storage, in GB (owner, 21 Nov 2026: \"it needs to rotate out often and keep my storage way below free max\"): at most 1.5 each, all studios under 4 (tests/unit/host-storage.test.ts). Originals clear 7 days after their clips or 14 days after upload; past the share an upload points to Use your own storage (worker/domain/tidy.ts HOST_STORAGE).",
   "_aiBudget": "Neurons a day of the Cloudflare account's free 10,000 (owner, 23 Oct 2026: \"use the cloudflare free allowance too\"). The four shares sum to 8,500, leaving headroom; past 10,000 the account is billed, so worker/lib/freeAi.ts refuses any call this share cannot cover. Lowered from 3,500 to 2,500 on 2 Nov 2026 so Ashly Studio gets 1,000 within the 8,500 total.",
   "studioRules": {
-    "_why": "Owner's rulings 23 Oct 2026 (studio fix): the call to action rotates these phrases and points at the one universal request form, on the end card and in the caption; every clip says Made with AI; 15 to 30 distinct clips per dump; the review bar is 70; local words; no prices. Settings > Your clips changes them (shared/studioRules.ts). CTA phrases changed 7 Nov 2026 (P&P captions v3, owner: mimic the winners; \"Check your date\" is the site's button).",
+    "_why": "Owner's rulings 23 Oct 2026 (studio fix): the call to action rotates these phrases and points at the one universal request form, on the end card and in the caption; the review bar is 70; local words; no prices. Settings > Your clips changes them (shared/studioRules.ts). 15 Dec 2026, owner's \"Yes to both\": the October \"15 to 30 clips\" and \"Made with AI on every clip\" moved to the new defaults (5 to 8 clips with upgrade fewerClips; the AI label only on clips that use an AI picture or voice), so neither is set here. CTA phrases changed 7 Nov 2026 (P&P captions v3, owner: mimic the winners; \"Check your date\" is the site's button).",
     "cta_phrases": [
       "Check your date",
       "Tell us your date",
       "Request a quote"
     ],
     "cta_link": "https://porchandparty901.com/request",
-    "ai_note": "all",
-    "clip_target": {
-      "min": 15,
-      "max": 30
-    },
     "bar": 70,
     "place_words": [
       "Memphis",

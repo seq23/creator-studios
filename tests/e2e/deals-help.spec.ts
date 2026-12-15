@@ -50,7 +50,7 @@ test.describe("voice", () => {
     await expect.poll(feature).toBe(false);
     await page.goto("/settings");
     await expect(page.locator("label.switch", { hasText: "Automatic voice overs" }).getByRole("checkbox")).not.toBeChecked();
-    await expect(page.getByText("On = clips with no talking get a voice over in your voice automatically; you can remove it in Review. Off = only the voice overs you add yourself.").first()).toBeVisible();
+    await expect(page.getByText("On = clips with no talking get a voice over choice in Review, and nothing is added until you pick one (or until you choose Add them for me). Off = only the voice overs you add yourself.").first()).toBeVisible();
     await page.goto("/voice");
     await clips.check();
     await expect.poll(feature).toBe(true);
