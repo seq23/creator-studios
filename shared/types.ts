@@ -27,6 +27,12 @@ export interface Me {
   workView?: boolean;
   /** This studio has the Brand examples page (registry upgrade "brandExamples"). Not a Settings switch. */
   brandExamples?: boolean;
+  /** Clipping lives in another studio (upgrade clipsLink + registry clipsStudio; this studio's own Clipping off): the Clipping item links there. */
+  clipsLink?: boolean;
+  /** That clips studio's address (https), when clipsLink. */
+  clipsStudioUrl?: string;
+  /** Campaign links, submissions and the earnings ledger on the Clipping tab (upgrade clipBusiness). */
+  clipBusiness?: boolean;
 }
 
 export interface Features {

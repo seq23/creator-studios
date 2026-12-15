@@ -13,16 +13,17 @@ import { harness } from "./helpers/studio-fix-env";
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const reg = (slug: string) => JSON.parse(readFileSync(path.join(ROOT, "studios", `${slug}.json`), "utf8")) as Record<string, any>;
-const varOf = (slug: string) => (envBlock(reg(slug), JSON.parse(readFileSync(path.join(ROOT, "studios", "themes.json"), "utf8"))) as { vars: Record<string, string> }).vars.STUDIO_RULES;
+const varsOf = (slug: string) => (envBlock(reg(slug), JSON.parse(readFileSync(path.join(ROOT, "studios", "themes.json"), "utf8"))) as { vars: Record<string, string> }).vars;
+const varOf = (slug: string) => varsOf(slug).STUDIO_RULES;
 
 describe("Porch & Party's rules, exactly as the owner ruled", () => {
-  it("phrases, the one request link, Made with AI on every clip, 15–30 clips, bar 70, four towns, no prices", () => {
-    const r = studioRules(varOf("sample1"), null);
+  it("phrases, the one request link, the AI label where AI is used, 5–8 clips (owner, 15 Dec 2026), bar 70, four towns, no prices", () => {
+    const r = studioRules(varOf("sample1"), null, reg("sample1").upgrades?.fewerClips === true);
     // Owner, 7 Nov 2026 (P&P captions v3): "Check your date" is the site's button.
     expect(r.cta_phrases).toEqual(["Check your date", "Tell us your date", "Request a quote"]);
     expect(r.cta_link).toBe("https://porchandparty901.com/request");
-    expect(r.ai_note).toBe("all");
-    expect(r.clip_target).toEqual({ min: 15, max: 30 });
+    expect(r.ai_note).toBe("ai_images");
+    expect(r.clip_target).toEqual({ min: 5, max: 8 });
     expect(r.bar).toBe(70);
     expect(r.place_words).toEqual(["Memphis", "Germantown", "Collierville", "Bartlett"]);
     expect(r.prices).toBe(false);
@@ -77,15 +78,15 @@ describe("cleaning: anything odd keeps what was there", () => {
 
 describe("the cut spec carries the rules, the playbook and each file's camera", () => {
   it("studio_rules, clip target from the studio (not the calendar), bar, exif_camera per asset", async () => {
-    const h = await harness({ STUDIO_RULES: varOf("sample1") }, { brief: false }); // no brief: the playbook alone (null)
+    const h = await harness({ STUDIO_RULES: varOf("sample1"), UPGRADES: varsOf("sample1").UPGRADES }, { brief: false }); // no brief: the playbook alone (null)
     await h.dumpWith("dmp_r1", [
       { id: "ast_v1", name: "IMG_0001.MOV", mime: "video/quicktime" },
       { id: "ast_p1", name: "after-final.jpg", mime: "image/jpeg", exif: 1 },
       { id: "ast_p2", name: "reimagined.png", mime: "image/png", exif: 0 },
     ]);
     const spec = (await cutJob.buildSpec(h.env, "job_r1", "dmp_r1")) as CutSpec;
-    expect(spec.studio_rules).toEqual(studioRules(varOf("sample1"), null));
-    expect(spec.target_clips).toEqual({ min: 15, max: 30 });
+    expect(spec.studio_rules).toEqual(studioRules(varOf("sample1"), null, true));
+    expect(spec.target_clips).toEqual({ min: 5, max: 8 });
     expect(spec.quality_bar).toBe(0.7);
     expect(spec.niche_playbook).toBeNull();
     const by = Object.fromEntries(spec.assets.map((a) => [a.id, a]));

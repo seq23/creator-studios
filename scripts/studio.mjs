@@ -76,7 +76,24 @@ export function loadRegistry(root = ROOT) {
     .filter((f) => f.endsWith(".json") && f !== "themes.json")
     .sort()
     .map((f) => withUrls(JSON.parse(readFileSync(path.join(dir, f), "utf8"))));
-  return { studios, themes };
+  return { studios: withClipsStudio(studios), themes };
+}
+
+/**
+ * Clipping from the main studio (Creator Studio rebuild phase 5, 15 Dec 2026): a studio's registry
+ * may name the clips studio it links to by slug (`"clipsStudio": "clips"`); its address is taken from
+ * that studio's hostname, never written by hand, and the clips studio must exist with Clipping on.
+ * The link only shows where the studio's upgrade clipsLink is on (worker/lib/auth.ts). Pure.
+ */
+export function withClipsStudio(studios) {
+  return studios.map((s) => {
+    if (s.clipsStudio === undefined) return s;
+    const target = studios.find((t) => t.slug === s.clipsStudio);
+    if (!target) throw new Error(`studios/${s.slug}.json: clipsStudio "${s.clipsStudio}" is not a studio in the registry`);
+    if (target.slug === s.slug) throw new Error(`studios/${s.slug}.json: clipsStudio names the studio itself`);
+    if (target.clipping?.on !== true) throw new Error(`studios/${s.slug}.json: clipsStudio "${target.slug}" does not have Clipping on`);
+    return { ...s, clipsStudioUrl: target.url };
+  });
 }
 
 /**
@@ -104,6 +121,7 @@ export function sayStops(stops, env = process.env) {
  */
 export function withUrls(s) {
   if ("url" in s) throw new Error(`studios/${s.slug}.json: "url" is derived from "hostname"; remove it`);
+  if ("clipsStudioUrl" in s) throw new Error(`studios/${s.slug}.json: "clipsStudioUrl" is derived from "clipsStudio"; remove it`);
   const previousUrls = (s.previousHostnames ?? []).map((h) => `https://${h}`);
   return { ...s, url: `https://${s.hostname}`, workersDevUrl: `https://${s.worker}.${WORKERS_DEV}`, previousUrls };
 }
@@ -168,7 +186,7 @@ export function envBlock(s, themes) {
       // Clipping tab, its master switch default and hands-off mode (shared/clipping.ts parseClipping); "" = off.
       CLIPPING: s.clipping ? JSON.stringify(Object.fromEntries(Object.entries(s.clipping).filter(([k]) => !k.startsWith("_")))) : "",
       // Camera sound and voice defaults (shared/sound.ts soundSettings); "" = the plain defaults.
-      STUDIO_SOUND: s.sound ? JSON.stringify({ cameraSound: s.sound.cameraSound, voice: s.sound.voice }) : "",
+      STUDIO_SOUND: s.sound ? JSON.stringify({ cameraSound: s.sound.cameraSound, voice: s.sound.voice, ...(s.sound.underVoice ? { underVoice: s.sound.underVoice } : {}) }) : "",
       // Clip rules: call to action, Made with AI, clips per dump, review bar (shared/studioRules.ts); "" = the plain defaults.
       STUDIO_RULES: s.studioRules ? JSON.stringify(Object.fromEntries(Object.entries(s.studioRules).filter(([k]) => !k.startsWith("_")))) : "",
       // The studio redoes held clips on its own only for clips made from this moment on (worker/lib/autoRedo.ts); "" = all.
@@ -182,6 +200,8 @@ export function envBlock(s, themes) {
       ...(s.whatsNew ? { WHATS_NEW: JSON.stringify(s.whatsNew) } : {}),
       // The rebuild's new behaviors, each behind its own switch (shared/upgrades.ts parseUpgrades); "" = all off.
       UPGRADES: s.upgrades ? JSON.stringify(Object.fromEntries(Object.entries(s.upgrades).filter(([k]) => !k.startsWith("_")))) : "",
+      // The clips studio this studio links to (registry clipsStudio, resolved by withClipsStudio); "" = none.
+      CLIPS_STUDIO_URL: s.clipsStudioUrl ?? "",
       ...(s.r2.s3 ? { FILES_S3_BUCKET: s.r2.bucket } : {}),
       ENV_NAME: "production",
       AUTH_MODE: "code",
@@ -227,6 +247,7 @@ export function wranglerConfig({ studios, themes }) {
       STUDIO_AI_BUDGET: "0",
       SPONSOR_KIND: "experience",
       UPGRADES: "",
+      CLIPS_STUDIO_URL: "",
       ENV_NAME: "dev",
       AUTH_MODE: "code",
     },

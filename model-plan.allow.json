@@ -6,6 +6,9 @@
     { "glob": "jobs/ai.py", "group": "B", "reason": "studio jobs' free fallback order (OpenRouter free then the studio's Workers AI share): customer product runtime pending her ruling" },
     { "glob": "jobs/see.py", "group": "B", "reason": "photo seeing for each studio (vision models and a CLIP embedder); the plan has no vision kind: customer product runtime pending her ruling" },
     { "glob": "engine/imagine.mjs", "group": "B", "reason": "image generation (FLUX on Workers AI); the plan has no image kind, so moving it changes the pictures creators get" },
-    { "glob": "tests/unit/engine-plan.test.ts", "group": "D", "reason": "unit test fixtures naming the image model the engine plans with, not a caller" }
+    { "glob": "tests/unit/engine-plan.test.ts", "group": "D", "reason": "unit test fixtures naming the image model the engine plans with, not a caller" },
+    { "glob": "shared/models.json", "group": "B", "reason": "the pinned free model table each studio's jobs and Worker read under the pinnedModels upgrade (rebuild phase 6): customer product runtime pending her ruling" },
+    { "glob": "tests/unit/phase6-models.test.ts", "group": "D", "reason": "unit test fixtures naming the pinned models and endpoints the phase 6 tests check, not a caller" },
+    { "glob": "jobs/tests/test_pinned_models.py", "group": "D", "reason": "unit test fixtures naming the pinned models and endpoint the phase 6 job tests check against fakes, not a caller" }
   ]
 }

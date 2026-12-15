@@ -72,21 +72,10 @@ export async function readLongEdit(env: Env): Promise<LongEditChoice> {
 }
 
 /**
- * Voice-overs added on their own ("auto") or offered in Review ("offer"). Without the upgrade: "auto",
- * as before. With it, where she never chose: "offer", unless the studio's owner already ruled that
- * voice overs replace the camera sound (registry sound cameraSound "off"); that choice stays "auto".
+ * Voice-overs added on their own ("auto") or offered in Review ("offer"), in every studio (owner,
+ * 15 Dec 2026: voice overs only when she picks them). Where she never chose: "offer", whatever the
+ * studio's upgrades or registry camera sound. "auto" only when she picked it in Settings.
  */
 export async function readVoiceMode(env: Env): Promise<VoiceMode> {
-  if (!upgradesFor(env).voiceWhenChosen) return "auto";
-  return cleanVoiceMode(await getSetting<unknown>(env.DB, VOICE_MODE_KEY, null), voiceModeDefault(env.STUDIO_SOUND));
-}
-
-/** The starting voice-over mode for a studio from its registry sound (see readVoiceMode). Pure. */
-export function voiceModeDefault(registrySound: string | undefined | null): VoiceMode {
-  try {
-    const j = registrySound ? (JSON.parse(registrySound) as { cameraSound?: unknown }) : {};
-    return j.cameraSound === "off" ? "auto" : VOICE_MODE_DEFAULT;
-  } catch {
-    return VOICE_MODE_DEFAULT;
-  }
+  return cleanVoiceMode(await getSetting<unknown>(env.DB, VOICE_MODE_KEY, null), VOICE_MODE_DEFAULT);
 }

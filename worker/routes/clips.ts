@@ -34,6 +34,8 @@ import type { ClipRow } from "@shared/types";
 import { cellCount, cleanGridLayout, defaultGridLayout, editingFromStored, isGridLook, isLookId, LOOK_IDS, lookById, ZOOMS, type GridLayout, type LookId, type StoredEditing } from "../domain/looks";
 import { tracksOf } from "../lib/steerStore";
 import { clipForScript, draftScript, voiceReady, redoVoiceOver, removeVoiceOver } from "../lib/autoVoice";
+import { remixVoiceOver } from "../jobs/cut";
+import { readSound } from "./settings";
 import { maxWords } from "../domain/autoVoice";
 import { dispatchJob } from "../services/github";
 import { parseBeats } from "../jobs/cut";
@@ -41,7 +43,7 @@ import { checkEdit, editorName, isHandoffApp, HANDOFF } from "../domain/editors"
 import { editingNote, pollEditorJobs, startHandback } from "../lib/editorJobs";
 import { probeR2 } from "../lib/mp4";
 import { clipFileAction, FILES } from "../domain/tidy";
-import { libraryTrack } from "@shared/sound";
+import { libraryTrack, UNDER_VOICE, type UnderVoice } from "@shared/sound";
 import { clipCode, clipLabel, parseClipSearch } from "@shared/clipNumber";
 import { cleanFixes, fixWords, type FixKey } from "@shared/fixes";
 import { listVersions, restoreVersion, versionFiles } from "../lib/clipVersions";
@@ -131,6 +133,8 @@ export interface ReviewClip extends ClipRow {
   editing_note: string | null;
   /** Her voice over on this clip: being added, in it (the video plays with it), or it did not work. */
   voice_over: "mixing" | "ready" | "failed" | null;
+  /** What she chose to play under her voice over: the camera's sound "off" (music instead) or "keep"; null = Settings → Sound. */
+  voice_camera: UnderVoice | null;
   /** The song under it (her upload's id), and a Change music in progress ("none" or a song id). */
   music_id: string | null;
   pending_music: string | null;
@@ -219,6 +223,8 @@ export interface ReviewList {
   limit: number;
   offset: number;
   q: string;
+  /** Settings → Sound: what plays under a voice over she adds unless she picks otherwise (default "off", music instead). */
+  under_voice: UnderVoice;
 }
 
 /** Clips per page in Review (each is a video player: a year of approved clips was 466 phone screens). */
@@ -275,6 +281,7 @@ interface ClipDb {
   hidden_reason: string | null;
   voice_script: string | null;
   voice_auto: number | null;
+  voice_camera: string | null;
   full_video: number;
   youtube: string | null;
   file_deleted_at: string | null;
@@ -352,6 +359,7 @@ function toView(r: ClipDb): ReviewClip {
     hidden_reason: r.hidden_reason,
     voice_script: r.voice_script,
     voice_auto: !!r.voice_auto,
+    voice_camera: r.voice_camera === "off" || r.voice_camera === "keep" ? r.voice_camera : null,
     full_video: r.full_video ? fullVideoView(r) : null,
     file_cleared: !r.full_video && !!r.file_deleted_at,
     clears_on: clearsOn(r),
@@ -419,6 +427,7 @@ const CLIP_SELECT = `SELECT c.id, c.asset_id, c.dump_id, c.start_s, c.end_s, c.r
   (SELECT n.id FROM narrations n WHERE n.clip_id = c.id AND n.mix_status IS NOT NULL ORDER BY n.created_at DESC LIMIT 1) AS voice_nid,
   COALESCE((SELECT n.script FROM narrations n WHERE n.clip_id = c.id AND n.mix_status IS NOT NULL ORDER BY n.created_at DESC LIMIT 1), c.voice_script) AS voice_script,
   (SELECT n.auto FROM narrations n WHERE n.clip_id = c.id AND n.mix_status IS NOT NULL ORDER BY n.created_at DESC LIMIT 1) AS voice_auto,
+  (SELECT n.camera_under FROM narrations n WHERE n.clip_id = c.id AND n.mix_status IS NOT NULL ORDER BY n.created_at DESC LIMIT 1) AS voice_camera,
   c.full_video, c.youtube, c.file_deleted_at, c.keep_until, c.delete_warned_at,
   c.number, c.version, c.clip_type, c.score_reasons, c.words_pending, c.uses_ai_images, c.again_fixes,
   (SELECT json_group_array(json_object('id', s.id, 'look', s.look, 'token', s.media_token, 'cover', s.cover_r2_key, 'mv', s.media_version, 'score', s.score)) FROM clips s WHERE s.style_of = c.id AND s.status != 'deleted') AS styles,
@@ -512,6 +521,7 @@ clips.get("/", async (c) => {
     limit,
     offset,
     q,
+    under_voice: (await readSound(c.env)).under_voice,
   };
   return c.json(out);
 });
@@ -1350,6 +1360,26 @@ clips.post("/:id/voice-over/remove", async (c) => {
   return c.json({ ok: true, clip: row ? toView(row) : null });
 });
 
+/**
+ * Camera sound under her voice over (Review): "keep" turns the camera's sound back on, quietly, under
+ * the voice; "off" plays music under it instead. Only the mix is redone: the same voice, the same words.
+ */
+clips.post("/:id/voice-over/camera", async (c) => {
+  const id = c.req.param("id");
+  const body = await readJson<{ camera?: string }>(c);
+  if (!(UNDER_VOICE as readonly string[]).includes(String(body?.camera))) return fail(c, 422, "Pick Off or Keep for the camera sound under the voice over.", "record-your-voice");
+  const camera = body!.camera as UnderVoice;
+  const n = await c.env.DB.prepare("SELECT id, status, mix_status FROM narrations WHERE clip_id = ? AND mix_status IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(id).first<{ id: string; status: string; mix_status: string }>();
+  if (!n) return fail(c, 404, "This clip has no voice over.", "record-your-voice");
+  if (n.mix_status === "mixing") return fail(c, 409, "The voice over is still being added. Try again once it shows on the clip.", "record-your-voice");
+  if (await lockedByBuffer(c.env, id)) return fail(c, 409, "This clip is already loaded into Buffer. Remove it from the Calendar first.", "move-or-remove-a-post");
+  await c.env.DB.prepare("UPDATE narrations SET camera_under = ? WHERE clip_id = ? AND mix_status IS NOT NULL").bind(camera, id).run();
+  const started = n.status === "ready" ? await remixVoiceOver(c.env, id) : 0;
+  await recordEvent(c.env.DB, "voice.camera", id, { camera }, c.get("user").email);
+  const row = await c.env.DB.prepare(`${CLIP_SELECT} WHERE c.id = ?`).bind(id).first<ClipDb>();
+  return c.json({ ok: true, remixing: started > 0, clip: row ? toView(row) : null });
+});
+
 /** Add voice over (Review): a script to start from, fitted to the clip, and whether her voice is saved yet. */
 clips.post("/:id/voice-over/draft", async (c) => {
   // The clip's shots and the dump's notes for the voice reach the script (Follow-on V).
@@ -1361,8 +1391,11 @@ clips.post("/:id/voice-over/draft", async (c) => {
 /** Add, or Redo with her own words: the script she wrote is voiced and mixed into just this clip. */
 clips.post("/:id/voice-over", async (c) => {
   const id = c.req.param("id");
-  const body = await readJson<{ script?: string }>(c);
+  const body = await readJson<{ script?: string; camera?: string }>(c);
   const script = String(body?.script ?? "").replace(/\s+/g, " ").trim();
+  // What plays under it, picked in the Add voice over box (omitted: her last pick on this clip, else Settings → Sound).
+  const camera = body?.camera === undefined ? undefined : (UNDER_VOICE as readonly string[]).includes(String(body.camera)) ? (body.camera as UnderVoice) : null;
+  if (camera === null) return fail(c, 422, "Pick Off or Keep for the camera sound under the voice over.", "record-your-voice");
   const clip = await c.env.DB.prepare("SELECT start_s, end_s, status FROM clips WHERE id = ?").bind(id).first<{ start_s: number; end_s: number; status: ClipStatus }>();
   if (!clip || clip.status === "deleted") return fail(c, 404, "That clip is gone.");
   if (script.length < 10) return fail(c, 422, "Write a sentence or two for the voice over.", "record-your-voice");
@@ -1371,7 +1404,7 @@ clips.post("/:id/voice-over", async (c) => {
   if (words > maxWords(seconds)) return fail(c, 422, `That's ${words} words; this ${Math.round(seconds)}-second clip has room for about ${maxWords(seconds)}. Shorten it a little.`, "record-your-voice");
   if (!(await voiceReady(c.env))) return fail(c, 409, "Record your voice first, on Voice overs, or pick a stock voice in Settings → Sound.", "record-your-voice");
   if (await lockedByBuffer(c.env, id)) return fail(c, 409, "This clip is already loaded into Buffer. Remove it from the Calendar first.", "move-or-remove-a-post");
-  const r = await redoVoiceOver(c.env, id, script);
+  const r = await redoVoiceOver(c.env, id, script, camera);
   if (!r.batch) return fail(c, 502, "The voice over could not start. Try again in a minute.", "reconnect-github");
   await recordEvent(c.env.DB, "voice.redo", id, { words }, c.get("user").email);
   const row = await c.env.DB.prepare(`${CLIP_SELECT} WHERE c.id = ?`).bind(id).first<ClipDb>();

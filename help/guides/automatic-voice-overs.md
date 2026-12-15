@@ -7,7 +7,7 @@ keywords: automatic voice over, voice over, narration, quiet clips, no talking, 
 fix: make-a-voice-over
 ---
 
-Clips where you don't talk (the table, the flowers, the reveal) can get a short voice over in your own voice, made for you after each dump. Clips where you talk never get one.
+Clips where you don't talk (the table, the flowers, the reveal) can get a short voice over in your own voice, when you pick one. Clips where you talk never get one.
 
 ## Switch it on (or off)
 
@@ -17,7 +17,7 @@ Clips where you don't talk (the table, the flowers, the reveal) can get a short 
 
 On **Voice overs**, **Automatic voice overs** is on unless you switched it off. It needs your recorded voice first.
 
-Some studios offer voice overs instead of adding them: in **Settings**, pick **Offer them in Review** and quiet clips keep their own sound until you add a voice over in **New posts to look at**, or **Add them for me** to have them made after each dump.
+Nothing is added until you pick it. Quiet clips are offered a voice over in **New posts to look at** and keep their own sound until you add one. To have them made after each dump instead, pick **Add them for me** under **How voice overs are added** in **Settings**.
 
 ## Choose for one dump
 
@@ -43,6 +43,8 @@ A clip with a voice over says **With a voice over · added automatically · Made
 <!-- target: [data-clip-id="demo_clip_3"] [aria-label="Voice over"] -->
 
 **Redo voice over** opens **Edit the script**: change the words and it is made again in your voice. **Remove voice over** puts the clip back as it was.
+
+When you add a voice over, the camera's sound under it is off and music plays instead. To hear the camera under the voice, pick **Keep it, quietly** in the box before you tap the button, or tap **Turn it back on** on the clip later. **Add voice over to all clips in this dump** has the same choice next to it. **Settings → Sound → Camera sound under a voice over** sets which one starts picked. Clips with no voice over keep their camera sound.
 
 ## It is labelled when it posts
 

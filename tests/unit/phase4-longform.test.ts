@@ -17,7 +17,8 @@ import { fullClipId, fullVideoJob, fullVideoKey } from "@worker/jobs/fullvideo";
 import { editKey, longEditJob, parseRef, partKey, useVersion, type DetailsWithEdit } from "@worker/jobs/longedit";
 import { jobStorageScope } from "@worker/lib/jobStorage";
 import { extraVideoKeys, fullVideoRetention } from "@worker/lib/fullVideo";
-import { readVoiceMode, voiceModeDefault } from "@worker/lib/upgrades";
+import { readVoiceMode } from "@worker/lib/upgrades";
+import { VOICE_MODE_DEFAULT } from "@shared/voiceMode";
 import { voicePlans } from "@worker/lib/autoVoice";
 import { readStudioRules } from "@worker/lib/studioRules";
 import { setSetting } from "@worker/lib/db";
@@ -100,11 +101,11 @@ describe("long edit plan (pure)", () => {
 });
 
 describe("voice-overs when chosen and fewer clips (pure)", () => {
-  it("offer in Review unless the owner already ruled voice overs replace the camera sound", () => {
-    expect(voiceModeDefault(undefined)).toBe("offer");
-    expect(voiceModeDefault('{"cameraSound":"auto"}')).toBe("offer");
-    expect(voiceModeDefault('{"cameraSound":"off"}')).toBe("auto");
-    expect(voiceModeDefault("not json")).toBe("offer");
+  it("offer in Review is the default; auto only when she picks it (owner, 15 Dec 2026, every studio)", () => {
+    expect(VOICE_MODE_DEFAULT).toBe("offer");
+    expect(cleanVoiceMode(undefined)).toBe("offer");
+    expect(cleanVoiceMode(null)).toBe("offer");
+    expect(cleanVoiceMode("always")).toBe("offer");
     expect(cleanVoiceMode("auto")).toBe("auto");
     expect(cleanVoiceMode("loud", "auto")).toBe("auto");
   });
@@ -123,12 +124,14 @@ describe("voice-overs when chosen and fewer clips (pure)", () => {
     expect(parseUpgrades('{"longEdit":"yes"}').longEdit).toBe(false);
   });
 
-  it("Porch & Party gets the switches; its owner's own rulings stay as set", () => {
+  it("Porch & Party gets the switches; the new defaults for clips and the AI label (owner, 15 Dec 2026); its bar stays", () => {
     const s = JSON.parse(readFileSync("studios/sample1.json", "utf8"));
     expect(s.upgrades).toMatchObject({ longEdit: true, voiceWhenChosen: true, fewerClips: true });
-    expect(s.studioRules).toMatchObject({ ai_note: "all", clip_target: { min: 15, max: 30 }, bar: 70 });
+    expect(s.studioRules).toMatchObject({ bar: 70 });
+    expect(s.studioRules.ai_note).toBeUndefined();
+    expect(s.studioRules.clip_target).toBeUndefined();
     expect(s.sound).toMatchObject({ cameraSound: "off" });
-    expect(s.whatsNew.id).toBe("2026-12-rebuild-phase-4");
+    expect(s.whatsNew.id).toBe("2026-12-rebuild-phase-6");
   });
 });
 
@@ -161,12 +164,14 @@ async function studio(extra: Partial<Env> = {}) {
 }
 
 describe("Settings: the new choices only where the studio has them", () => {
-  it("without the switches the choices refuse and voice-overs work as before", async () => {
+  it("without the switches long editing refuses, and voice-overs are offered, not added, in every studio", async () => {
     const s = await studio();
     expect((await s.call("PATCH", "/api/settings", { long_edit: { mode: "whole" } })).status).toBe(422);
-    expect((await s.call("PATCH", "/api/settings", { voice_mode: "offer" })).status).toBe(422);
+    expect(await readVoiceMode(s.env)).toBe("offer");
+    expect((await s.call("GET", "/api/settings")).json.voice_mode).toBe("offer");
+    expect((await s.call("PATCH", "/api/settings", { voice_mode: "auto" })).status).toBe(200);
     expect(await readVoiceMode(s.env)).toBe("auto");
-    expect((await s.call("GET", "/api/settings")).json.voice_mode).toBe("auto");
+    expect((await s.call("PATCH", "/api/settings", { voice_mode: "loud" })).status).toBe(422);
   });
 
   it("with them she can pick and her pick is kept; a bad pick is refused in plain words", async () => {
@@ -184,8 +189,10 @@ describe("Settings: the new choices only where the studio has them", () => {
     expect(after.json.voice_mode).toBe("auto");
   });
 
-  it("an owner who ruled camera sound off keeps voice-overs added for her", async () => {
+  it("camera sound off in the registry no longer adds voice-overs on its own; her own pick still does", async () => {
     const s = await studio({ UPGRADES: ALL, STUDIO_SOUND: '{"cameraSound":"off"}' } as Partial<Env>);
+    expect(await readVoiceMode(s.env)).toBe("offer");
+    await setSetting(s.env.DB, "voice_mode", "auto");
     expect(await readVoiceMode(s.env)).toBe("auto");
   });
 
@@ -196,10 +203,14 @@ describe("Settings: the new choices only where the studio has them", () => {
     expect((await voicePlans(s.env, "dmp_voice1")).dump).toBe("pick");
     await setSetting(s.env.DB, "voice_mode", "auto");
     expect((await voicePlans(s.env, "dmp_voice1")).dump).not.toBe("pick");
+    // every studio now, upgrade or not
     const off = await studio();
     await setSetting(off.env.DB, "features", { voice: true, deeper_research: false, weekly_recap: true, help_ask: false });
     await off.dumpWith("dmp_voice2", [{ id: "ast_v2", name: "a.mp4", mime: "video/mp4" }]);
-    expect((await voicePlans(off.env, "dmp_voice2")).dump).not.toBe("pick");
+    expect((await voicePlans(off.env, "dmp_voice2")).dump).toBe("pick");
+    // the Voice switch off still means none at all
+    await setSetting(off.env.DB, "features", { voice: false, deeper_research: false, weekly_recap: true, help_ask: false });
+    expect((await voicePlans(off.env, "dmp_voice2")).dump).toBe("none");
   });
 
   it("fewer clips is the studio default; the rules screen shows it; her saved rules still win", async () => {
