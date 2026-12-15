@@ -29,6 +29,7 @@ import { Sponsored } from "./pages/Sponsored";
 import { RejectedBin } from "./components/RejectedBin";
 import { Lanes } from "./pages/Lanes";
 import { Work } from "./pages/Work";
+import { BrandExamples } from "./pages/BrandExamples";
 
 export function App() {
   const { me, ready, unreachable, refreshMe } = useApp();
@@ -65,6 +66,7 @@ export function App() {
           <Route path="/lanes" element={<Lanes />} />
           <Route path="/work" element={<Work />} />
           <Route path="/work/:id" element={<Work />} />
+          <Route path="/brand-examples" element={<BrandExamples />} />
           <Route path="/help" element={<Help />} />
           <Route path="/help/:slug" element={<HelpGuide />} />
           <Route path="*" element={<Navigate to="/" replace />} />

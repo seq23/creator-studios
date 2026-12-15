@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { PostItem } from "@shared/posts";
 import { plainDay, plainWhen } from "@shared/posts";
+import { REDO_PARTS, REDO_PART_LABEL, type RedoPart } from "@shared/redoNow";
 import { ApiFailure, get, patch, post } from "../lib/api";
 import { Modal, Skeleton, useLoad, useToast } from "./ui";
 
@@ -18,7 +19,7 @@ function nextDays(today: string, n: number): string[] {
   return Array.from({ length: n }, (_, i) => new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10));
 }
 
-export function PostSheet({ id, tz, today, others, onClose, onChanged }: { id: string; tz: string; today: string; /** other reels it can swap places with */ others: PostItem[]; onClose: () => void; onChanged: () => void }) {
+export function PostSheet({ id, tz, today, others, onClose, onChanged, redo }: { id: string; tz: string; today: string; /** other reels it can swap places with */ others: PostItem[]; onClose: () => void; onChanged: () => void; /** Redo now (switch calendarQueue) */ redo?: boolean }) {
   const toast = useToast();
   const item = useLoad(() => get<PostItem>(`/api/posts/item/${id}`), [id]);
   const p = item.data;
@@ -30,6 +31,7 @@ export function PostSheet({ id, tz, today, others, onClose, onChanged }: { id: s
   const [swapWith, setSwapWith] = useState("");
   const [busy, setBusy] = useState(false);
   const [taste, setTaste] = useState<boolean | null>(null);
+  const [redoParts, setRedoParts] = useState<RedoPart[]>([]);
 
   async function tell(more: boolean) {
     setBusy(true);
@@ -251,6 +253,35 @@ export function PostSheet({ id, tz, today, others, onClose, onChanged }: { id: s
               </button>
             </div>
             <div className="hint">The two posts trade days and times.</div>
+          </div>
+        ) : null}
+
+        {redo && p.source === "clip" && p.can.move ? (
+          <div className="field redo-now" data-redo-now>
+            <fieldset disabled={busy || p.redoing}>
+              <legend>Redo now, same day and time</legend>
+              {REDO_PARTS.map((part) => (
+                <label key={part} className="check">
+                  <input type="checkbox" checked={redoParts.includes(part)} onChange={(e) => setRedoParts((cur) => (e.target.checked ? [...cur, part] : cur.filter((x) => x !== part)))} />
+                  {REDO_PART_LABEL[part]}
+                </label>
+              ))}
+            </fieldset>
+            <button
+              type="button"
+              className="btn dark"
+              disabled={busy || p.redoing || !redoParts.length}
+              onClick={() =>
+                run(async () => {
+                  const r = await post<{ started: RedoPart[]; skipped: { part: RedoPart; reason: string }[] }>(`/api/posts/${p.id}/redo-now`, { parts: redoParts });
+                  setRedoParts([]);
+                  for (const s of r.skipped) toast.bad(new Error(`${REDO_PART_LABEL[s.part]}: ${s.reason}`));
+                }, "Making it again. It keeps its day and time and goes out once it’s ready.", true)
+              }
+            >
+              Redo now
+            </button>
+            <div className="hint">{p.redoing ? "This one is being made again. It goes out on its day once it’s ready." : "Only what you tick is made again. It waits out of Buffer until it’s ready."}</div>
           </div>
         ) : null}
 

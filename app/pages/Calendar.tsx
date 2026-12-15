@@ -161,6 +161,49 @@ export function Calendar() {
     }
   }
 
+  // The Calendar as a queue (switch calendarQueue): in the list, drag a post onto another day to move
+  // it, or onto Take off. The sheet's Move and Take off do the same without dragging.
+  const queue = !!settings.data?.upgrades?.calendarQueue;
+  const [dragging, setDragging] = useState<string | null>(null);
+  const listItem = (id: string) => [...(list.data?.posts ?? []), ...(list.data?.blocked ?? []).flatMap((g) => g.posts)].find((x) => x.id === id) ?? null;
+  async function listMove(id: string, day: string) {
+    const p = listItem(id);
+    if (!p || !p.can.move || ymdIn(new Date(p.scheduled_at), tz) === day) return;
+    try {
+      await (p.source === "clip" ? patch(`/api/posts/${p.id}`, { date: day }) : patch(`/api/photos/posts/${p.id}/move`, { date: day }));
+      toast.ok(`Moved to ${dayLabel(day)}.`);
+      reload();
+    } catch (e) {
+      toast.bad(e);
+    }
+  }
+  async function listTakeOff(id: string) {
+    const p = listItem(id);
+    if (!p || !p.can.remove) return;
+    try {
+      await post(p.source === "clip" ? `/api/posts/${p.id}/unschedule` : `/api/photos/posts/${p.id}/skip`);
+      toast.ok(p.source === "clip" ? "Taken off. It is back with your approved posts." : "Skipped. That post will not go out. It waits in the Rejected bin.");
+      reload();
+    } catch (e) {
+      toast.bad(e);
+    }
+  }
+  const dropTarget = (onDropped: (id: string) => void) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!dragging) return;
+      e.preventDefault();
+      e.currentTarget.classList.add("over");
+    },
+    onDragLeave: (e: DragEvent) => e.currentTarget.classList.remove("over"),
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      e.currentTarget.classList.remove("over");
+      const id = e.dataTransfer.getData("text/x-post");
+      setDragging(null);
+      if (id) onDropped(id);
+    },
+  });
+
   function onDrop(e: DragEvent, day: string) {
     e.preventDefault();
     e.currentTarget.classList.remove("over");
@@ -330,8 +373,13 @@ export function Calendar() {
             {!list.data ? <Skeleton blocks={3} /> : null}
             {selecting ? <QuickSelect posts={[...coming, ...blockedGroups.flatMap((g) => g.posts)].filter((p) => p.can.remove)} picked={picked} onPick={pick} /> : null}
             {list.data && coming.length === 0 && !noClips ? <p className="soft">Nothing is planned to go out. Tap Fill the calendar, or add photos and videos.</p> : null}
+            {queue && dragging ? (
+              <div className="drop-off" data-drop-off {...dropTarget((id) => void listTakeOff(id))}>
+                Drop here to take it off
+              </div>
+            ) : null}
             {shownDays.map((g) => (
-              <section key={g.day} className="posts-day" data-day={g.day} aria-label={plainDay(`${g.day}T12:00:00Z`, "UTC")}>
+              <section key={g.day} className="posts-day" data-day={g.day} aria-label={plainDay(`${g.day}T12:00:00Z`, "UTC")} {...(queue ? dropTarget((id) => void listMove(id, g.day)) : {})}>
                 <h3 className="posts-day-name">
                   {g.day === today ? `Today, ${plainDay(`${g.day}T12:00:00Z`, "UTC")}` : plainDay(`${g.day}T12:00:00Z`, "UTC")}
                   {selecting ? (
@@ -341,7 +389,7 @@ export function Calendar() {
                   ) : null}
                 </h3>
                 {g.posts.map((p) => (
-                  <PostListRow key={p.id} p={p} tz={tz} onOpen={() => setOpen(p.id)} picked={selecting ? picked.has(p.id) : undefined} onPick={(on) => pick([p.id], on)} />
+                  <PostListRow key={p.id} p={p} tz={tz} onOpen={() => setOpen(p.id)} picked={selecting ? picked.has(p.id) : undefined} onPick={(on) => pick([p.id], on)} onDrag={queue && !selecting && p.can.move ? setDragging : undefined} />
                 ))}
               </section>
             ))}
@@ -509,7 +557,7 @@ export function Calendar() {
       ) : null}
 
       {selecting && picked.size ? <BulkBar picked={[...picked]} onDone={() => { setPicked(new Set()); reload(); }} onCancel={() => { setSelecting(false); setPicked(new Set()); }} /> : null}
-      {open ? <PostSheet id={open} tz={tz} today={today} others={swappable} onClose={() => setOpen(null)} onChanged={reload} /> : null}
+      {open ? <PostSheet id={open} tz={tz} today={today} others={swappable} onClose={() => setOpen(null)} onChanged={reload} redo={queue} /> : null}
       {adding ? <AddClip clip={adding.clip} day={adding.day} today={today} tz={tz} onClose={() => setAdding(null)} onDone={() => { setAdding(null); reload(); }} /> : null}
       <HelpButton guide="move-or-remove-a-post" />
     </div>
@@ -517,14 +565,30 @@ export function Calendar() {
 }
 
 /** One post in the list: its picture, what it is in plain words, when and where, its words, and Open. */
-function PostListRow({ p, tz, withDay, onOpen, picked, onPick }: { p: PostItem; tz: string; withDay?: boolean; onOpen: () => void; picked?: boolean; onPick?: (on: boolean) => void }) {
+function PostListRow({ p, tz, withDay, onOpen, picked, onPick, onDrag }: { p: PostItem; tz: string; withDay?: boolean; onOpen: () => void; picked?: boolean; onPick?: (on: boolean) => void; onDrag?: (id: string | null) => void }) {
   return (
-    <div className={`post-row ${p.state}${picked ? " picked" : ""}`} data-post={p.id} data-kind={p.kind}>
+    <div
+      className={`post-row ${p.state}${picked ? " picked" : ""}`}
+      data-post={p.id}
+      data-kind={p.kind}
+      draggable={!!onDrag}
+      onDragStart={
+        onDrag
+          ? (e) => {
+              e.dataTransfer.setData("text/x-post", p.id);
+              e.dataTransfer.effectAllowed = "move";
+              onDrag(p.id);
+            }
+          : undefined
+      }
+      onDragEnd={onDrag ? () => onDrag(null) : undefined}
+    >
       {picked !== undefined && p.can.remove ? <input type="checkbox" className="post-pick" checked={picked} onChange={(e) => onPick?.(e.target.checked)} aria-label={`Select the ${p.kind_label} for ${p.platform_label}: ${p.headline}`} /> : null}
       {p.thumb_url ? <img className="post-thumb" src={p.thumb_url} alt="" loading="lazy" /> : <span className="post-thumb post-thumb-none" aria-hidden="true">{p.video_url || p.source === "clip" ? "▶" : "▣"}</span>}
       <div className="grow post-row-text">
         <div className="post-row-top">
           <span className="post-chip">{p.kind_label}</span>
+          {p.redoing ? <span className="post-chip redo-chip" data-redoing>Being made again</span> : null}
           <span className="hint">
             {withDay ? `${plainDay(p.scheduled_at, tz)}, ` : ""}
             {plainTime(p.scheduled_at, tz)} · {p.platform_label}

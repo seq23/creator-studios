@@ -9,6 +9,7 @@
 // A clip still waiting after a day of tries turns the "Clip words" health light red (nothing silent).
 // Guards: tests/unit/studio-fix-ab.test.ts.
 import { activeLaneRules } from "./lanes";
+import { steeringLines } from "./steering";
 import { lanesOfClip, wordsGuideFor, wordsGuideLine, type AllLaneRules } from "@shared/lanes";
 import { writerGate } from "./nicheBrief";
 import { briefPrompt } from "@shared/nicheBrief";
@@ -118,6 +119,8 @@ interface PendingClip {
   platforms?: string | null;
   full_video?: number | null;
   campaign_id?: string | null;
+  /** Redo now (switch calendarQueue): the words to leave as they are, JSON (shared/redoNow.ts keptWords). */
+  redo_keep?: string | null;
 }
 
 export interface DraftWords {
@@ -255,7 +258,7 @@ export function laneLine(c: Pick<PendingClip, "platforms" | "full_video" | "camp
 export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: number } = {}): Promise<{ written: number; waiting: number; stuck: number; daily_limit_until: string | null; misses: Partial<Record<WordsMiss, number>> }> {
   const since = new Date(now.getTime() - WORDS_RETRY_MS).toISOString();
   const { results } = await env.DB.prepare(
-    `SELECT id, dump_id, number, start_s, end_s, clip_type, on_screen, uses_ai_images, words_tries, score, score_reasons, score_no_words, platforms, full_video, campaign_id FROM clips
+    `SELECT id, dump_id, number, start_s, end_s, clip_type, on_screen, uses_ai_images, words_tries, score, score_reasons, score_no_words, platforms, full_video, campaign_id, redo_keep FROM clips
      WHERE words_pending = 1 AND status IN ${WORDS_STATUSES} AND (words_tried_at IS NULL OR words_tried_at < ?) ORDER BY created_at LIMIT ?`,
   )
     .bind(since, WORDS_PER_RUN)
@@ -282,6 +285,8 @@ export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: n
     const voiced = await autoVoiceOn(env);
     // Lanes (switch "lanes"): the hook style, caption length and hashtag count the clip's lanes ask for.
     const laneRules = await activeLaneRules(env);
+    // Brand examples and her thumbs on this upload (switches brandExamples, liveFeedback; lib/steering.ts).
+    const steerCache = new Map<string, string>();
     // The winners' way (owner, 7 Nov 2026, from the top room, picnic and party setup accounts):
     // never describe the picture; say who it is for, the moment, the ease, a true reason to book now.
     const system =
@@ -311,13 +316,19 @@ export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: n
       const used = others.map((o) => o.hook_text);
       const crowd = crowdedHookParts(used, rules.place_words);
       const pattern = hookPatternFor(used.length, patterns, crowd.openings);
+      // Redo now: what stays as it is. A kept hook is in the video already, so it is never judged again.
+      const keep = new Set(parseJson<string[]>(c.redo_keep, []));
+      const kept = keep.size ? await env.DB.prepare("SELECT hook_text, caption, hashtags, voice_script, text_beats FROM clips WHERE id = ?").bind(c.id).first<{ hook_text: string; caption: string; hashtags: string; voice_script: string | null; text_beats: string | null }>() : null;
+      const keepHook = !!kept && keep.has("hook");
       const user =
         `Kind of clip: ${clipTypeLabel(c.clip_type) ?? "a short clip"}. Length: ${Math.round(c.end_s - c.start_s)} seconds.${c.on_screen ? ` On screen, in order: ${c.on_screen}` : ""}` +
         (used.length ? `\nHooks already used (write a different one): ${used.slice(0, USED_HOOKS_SHOWN).join(" | ")}` : "") +
         (crowd.openings.length ? `\nNever open the hook with: ${crowd.openings.join(", ")}.` : "") +
         (crowd.words.length ? `\nCrowded words, never in the hook: ${crowd.words.join(", ")}.` : "") +
         (pattern ? `\nHook pattern for this clip: ${pattern}` : "") +
-        laneLine(c, laneRules);
+        laneLine(c, laneRules) +
+        (keepHook ? `\nThe hook stays as it is (it is in the video): ${kept!.hook_text}. Write the rest to go with it.` : "") +
+        (await steeringLines(env, c.dump_id, steerCache));
       let words: FinishedWords | null = null;
       let miss: WordsMiss | null = null;
       let why: string | null = null;
@@ -331,8 +342,8 @@ export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: n
         }
         const d = draftWords(parseDraft(asked.text), rules, { number: c.number, uses_ai_images: !!c.uses_ai_images, on_screen: c.on_screen, seconds: c.end_s - c.start_s, voiced }, (t) => textProblems(t, cr));
         // Practice mode's labelled stand-in names the clip type, so it is exempt from the variety check.
-        why = d.why ?? (fakeServices(env) ? null : hookVarietyProblem(d.words.hook_text, used, rules.place_words));
-        const copied = !why && !fakeServices(env) ? copiesPattern(d.words!.hook_text, patterns) : null;
+        why = d.why ?? (fakeServices(env) || keepHook ? null : hookVarietyProblem(d.words.hook_text, used, rules.place_words));
+        const copied = !why && !fakeServices(env) && !keepHook ? copiesPattern(d.words!.hook_text, patterns) : null;
         if (copied) why = `It copies the pattern “${copied}” word for word: use it as a shape only, in your own words.`;
         if (!why) words = d.words;
       }
@@ -342,9 +353,20 @@ export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: n
         await env.DB.prepare("UPDATE clips SET words_tries = words_tries + 1, words_tried_at = ? WHERE id = ?").bind(now.toISOString(), c.id).run();
         continue;
       }
+      if (kept) {
+        const beats = parseJson<string[]>(kept.text_beats, []);
+        words = {
+          ...words,
+          hook_text: keep.has("hook") ? kept.hook_text : words.hook_text,
+          text_beats: keep.has("beats") ? beats : words.text_beats,
+          voice_script: keep.has("voice") ? kept.voice_script : words.voice_script,
+          caption: keep.has("caption") ? kept.caption : words.caption,
+          hashtags: keep.has("hashtags") ? kept.hashtags : words.hashtags,
+        };
+      }
       const scored = scoreWithWords(c.score, c.score_reasons, words.hook_text, c.score_no_words);
       await env.DB.prepare(
-        "UPDATE clips SET hook_text = ?, caption = ?, hashtags = ?, voice_script = ?, text_beats = ?, score = ?, score_reasons = ?, score_no_words = NULL, words_pending = 0, words_tries = words_tries + 1, words_tried_at = ? WHERE id = ? AND words_pending = 1",
+        "UPDATE clips SET hook_text = ?, caption = ?, hashtags = ?, voice_script = ?, text_beats = ?, score = ?, score_reasons = ?, score_no_words = NULL, words_pending = 0, redo_keep = NULL, words_tries = words_tries + 1, words_tried_at = ? WHERE id = ? AND words_pending = 1",
       )
         .bind(words.hook_text, words.caption, words.hashtags, words.voice_script, words.text_beats.length ? JSON.stringify(words.text_beats) : null, scored.score, scored.score_reasons, now.toISOString(), c.id)
         .run();

@@ -184,3 +184,24 @@
 .work-left-out {
   white-space: pre-line;
 }
+
+/* Brand examples (phase 3) */
+.example-list { list-style: none; margin: 0 0 var(--space-md); padding: 0; display: grid; gap: var(--space-sm); }
+.example-row { display: grid; gap: var(--space-xs); padding: var(--space-sm); }
+.example-row .field { display: grid; gap: var(--space-3xs); }
+.example-row input,
+.example-row textarea { width: 100%; }
+.example-row .btn { justify-self: start; }
+
+/* Feedback while creating (phase 3) */
+.thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs); }
+.thumbs button[aria-pressed="true"] { background: var(--gold-soft); }
+.thumbs input { flex: 1 1 12rem; min-height: var(--touch); }
+
+/* Calendar as a queue (phase 3): drag in the list, the Take off zone, Redo now */
+.post-row[draggable="true"] { cursor: grab; }
+.posts-day.over,
+.drop-off.over { outline: 2px dashed var(--primary); outline-offset: 2px; border-radius: var(--radius); }
+.drop-off { position: sticky; top: 0; z-index: var(--z-sticky); padding: var(--space-sm); margin-bottom: var(--space-sm); border-radius: var(--radius); background: var(--surface-sunk); color: var(--danger); text-align: center; }
+.redo-chip { color: var(--warning-ink); }
+.redo-now fieldset { border: 0; padding: 0; margin: 0 0 var(--space-xs); display: grid; gap: var(--space-3xs); }

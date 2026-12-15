@@ -73,6 +73,8 @@ export interface PostItem {
   source_id?: string | null;
   /** Its lane (switch "lanes", shared/lanes.ts); null for posts no lane covers (Facebook, Pinterest). */
   lane?: import("./lanes").LaneKey | null;
+  /** Redo now is making parts of it again (switch "calendarQueue"); it keeps its day and time. */
+  redoing?: boolean;
 }
 
 /** Posts that cannot go out yet, by reason, each group with one button. */

@@ -25,6 +25,8 @@ When your studio has **Lanes**, the chips above the list show one kind of post a
 
 Pick a new day under **Move to another day** and tap **Move**. It keeps the same time. On a computer you can also tap **Week** and drag it.
 
+When your studio has it, you can also drag a post in the **List** view onto another day, or onto **Drop here to take it off**. To make a clip again without losing its day and time, tick what to redo under **Redo now** (the cut, the caption, the hashtags or the voice) and tap **Redo now**. It shows **Being made again** and goes out in the same slot once it's ready.
+
 ## Or swap two posts
 
 ![Step 3](/help/screenshots/move-or-remove-a-post-3.png)

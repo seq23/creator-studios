@@ -691,7 +691,8 @@ def llm_moments(asset: dict[str, Any], duration: float, transcript: Transcript, 
     allowed = ["recycle"] if door == "recycle" else ([r for r in RECIPE_ORDER if r in (st.get("allowed_recipes") or RECIPE_ORDER)] or RECIPE_ORDER)
     system = (
         "You pick short vertical-video moments for one creator. Follow her Brand Profile exactly; never pick anything on her "
-        "off-limits list. Answer with JSON only: {\"moments\":[{\"start\":s,\"end\":s,\"recipe\":r,\"hook\":str,\"hook_alt\":str,"
+        "off-limits list. Prefer moments like the videos brand_profile.brand_examples says she likes, and follow "
+        "brand_profile.recent_feedback (her thumbs on recent clips) when they are given. Answer with JSON only: {\"moments\":[{\"start\":s,\"end\":s,\"recipe\":r,\"hook\":str,\"hook_alt\":str,"
         "\"caption\":str,\"hashtags\":[str],\"hook_strength\":0..1}]}. hook and hook_alt are on-screen text, max 8 words each. "
         "caption max 150 characters in her voice" + (" with one call to action from calls_to_action." if P.ctas(spec.get("brand_profile")) else ", with NO call to action (she has not chosen one).") + " 3-5 hashtags. "
         + HOOK_RULES
@@ -1007,7 +1008,8 @@ def llm_copy(asset: dict[str, Any], spec: dict[str, Any], n: int) -> list[dict[s
         "talking: write only from the notes and the Brand Profile; never invent prices, names, places or details that are not "
         "in them, and never write about a topic the notes do not name. Answer with JSON only: "
         "{\"items\":[{\"hook\":str,\"hook_alt\":str,\"caption\":str,\"hashtags\":[str]}]} with exactly how_many items, "
-        "each different. Match brand_profile.video_feel when it is given (her hooks, caption style, energy). hook and hook_alt are on-screen text, max 8 words each. caption max 150 characters in their voice "
+        "each different. Match brand_profile.video_feel when it is given (her hooks, caption style, energy). Lean toward what brand_profile.brand_examples "
+        "says she likes and follow brand_profile.recent_feedback (her thumbs on recent clips) when they are given; never copy their words. hook and hook_alt are on-screen text, max 8 words each. caption max 150 characters in their voice "
         + ("with one call to action from calls_to_action. " if P.ctas(prof) else "with NO call to action (she has not chosen one). ") + "3-5 hashtags. " + HOOK_RULES
     )
     user = json.dumps(
@@ -1016,7 +1018,7 @@ def llm_copy(asset: dict[str, Any], spec: dict[str, Any], n: int) -> list[dict[s
             "dump_notes": spec.get("notes", ""),
             "file_note": asset.get("file_note") or "",
             "change_request": spec.get("change_request") or "",
-            "brand_profile": {k: prof.get(k, "") for k in ("who", "voice", "themes", "do_dont", "off_limits", "video_feel")},
+            "brand_profile": {k: prof.get(k, "") for k in ("who", "voice", "themes", "do_dont", "brand_examples", "recent_feedback", "off_limits", "video_feel")},
             **voice_context(spec),
             "already_used_hooks": spec.get("_used_hooks") or [],
         }

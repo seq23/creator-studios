@@ -6,6 +6,7 @@ import { fakeServices } from "../env";
 import { getConnectionSecret, getOpenRouterFallback } from "../lib/connections";
 import { vendorStatusError } from "../lib/vendorStatus";
 import { log } from "../lib/log";
+import { workerModels } from "../lib/models";
 
 export const FREE_MODEL = "openrouter/free";
 
@@ -62,12 +63,19 @@ export function hasJsonObject(text: string): boolean {
   }
 }
 
+/** The model for one attempt: the pinned list in turn (first, second, first…), else the free router. Pure. */
+export function modelFor(models: readonly string[] | null | undefined, attempt: number): string {
+  if (!models || !models.length) return FREE_MODEL;
+  return models[attempt % models.length]!;
+}
+
 type Completion = { ok: boolean; text: string; error: string | null; limit?: "daily" | "busy" };
 type CompleteInput = { system: string; user: string; json?: boolean; maxTokens?: number; accept?: (text: string) => boolean };
 
 class RealLlm implements LlmClient {
   /** `fallback`: a host-first studio's own pasted key, asked when the first key gives no usable answer. */
-  constructor(private key: string, private referer: string, private fallback: string | null = null) {}
+  /** `models`: pinned models (upgrade pinnedModels), asked in turn, one per attempt; null keeps the free router. */
+  constructor(private key: string, private referer: string, private fallback: string | null = null, private models: readonly string[] | null = null) {}
   /**
    * The first key, then (host-first studios only) the backup key when the first was refused (401/402),
    * hit its daily limit or a busy model (429), or gave no usable answer from any model tried.
@@ -84,7 +92,7 @@ class RealLlm implements LlmClient {
     let maxTokens = input.maxTokens ?? 1200;
     let last: { ok: boolean; text: string; error: string | null; limit?: "daily" | "busy" } = { ok: false, text: "", error: "AI service did not answer." };
     for (let attempt = 0; attempt < LLM_ATTEMPTS; attempt++) {
-      const r = await this.once(key, input, maxTokens);
+      const r = await this.once(key, input, maxTokens, modelFor(this.models, attempt));
       if (!r.ok) return r; // busy, key refused, network: the caller shows the plain sentence
       if (accept(r.text)) return { ok: true, text: r.text, error: null };
       last = { ok: true, text: r.text, error: "The AI's answer came back incomplete." };
@@ -92,13 +100,13 @@ class RealLlm implements LlmClient {
     }
     return last;
   }
-  private async once(key: string, input: { system: string; user: string; json?: boolean }, maxTokens: number): Promise<{ ok: boolean; text: string; error: string | null; finish: string | null; limit?: "daily" | "busy" }> {
+  private async once(key: string, input: { system: string; user: string; json?: boolean }, maxTokens: number, model: string = FREE_MODEL): Promise<{ ok: boolean; text: string; error: string | null; finish: string | null; limit?: "daily" | "busy" }> {
     try {
       const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "HTTP-Referer": this.referer, "X-Title": "Creator Studios" },
         body: JSON.stringify({
-          model: FREE_MODEL,
+          model,
           max_tokens: maxTokens,
           messages: [
             { role: "system", content: input.system },
@@ -132,5 +140,5 @@ export async function getLlm(env: Env, keyOverride?: string): Promise<LlmClient>
   const key = keyOverride ?? (await getConnectionSecret(env, "openrouter"));
   if (fakeServices(env) || !key) return new FakeLlm(key);
   // A key passed in (a check of one key) is asked alone; otherwise a host-first studio's own key backs up the host's.
-  return new RealLlm(key, env.PUBLIC_BASE_URL, keyOverride ? null : await getOpenRouterFallback(env));
+  return new RealLlm(key, env.PUBLIC_BASE_URL, keyOverride ? null : await getOpenRouterFallback(env), workerModels(env));
 }

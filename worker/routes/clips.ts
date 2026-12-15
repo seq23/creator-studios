@@ -34,6 +34,8 @@ import type { ClipRow } from "@shared/types";
 import { cellCount, cleanGridLayout, defaultGridLayout, editingFromStored, isGridLook, isLookId, LOOK_IDS, lookById, ZOOMS, type GridLayout, type LookId, type StoredEditing } from "../domain/looks";
 import { tracksOf } from "../lib/steerStore";
 import { clipForScript, draftScript, voiceReady, redoVoiceOver, removeVoiceOver } from "../lib/autoVoice";
+import { remixVoiceOver } from "../jobs/cut";
+import { readSound } from "./settings";
 import { maxWords } from "../domain/autoVoice";
 import { dispatchJob } from "../services/github";
 import { parseBeats } from "../jobs/cut";
@@ -41,7 +43,7 @@ import { checkEdit, editorName, isHandoffApp, HANDOFF } from "../domain/editors"
 import { editingNote, pollEditorJobs, startHandback } from "../lib/editorJobs";
 import { probeR2 } from "../lib/mp4";
 import { clipFileAction, FILES } from "../domain/tidy";
-import { libraryTrack } from "@shared/sound";
+import { libraryTrack, UNDER_VOICE, type UnderVoice } from "@shared/sound";
 import { clipCode, clipLabel, parseClipSearch } from "@shared/clipNumber";
 import { cleanFixes, fixWords, type FixKey } from "@shared/fixes";
 import { listVersions, restoreVersion, versionFiles } from "../lib/clipVersions";
@@ -49,6 +51,8 @@ import { stream } from "./media";
 import { autoVoiceDump } from "../lib/autoVoice";
 import { upgradesFor } from "../lib/upgrades";
 import { FULL_VIDEO_PRIVACY, cleanTags, cleanTitle, composeDescription, studioLink, DESCRIPTION_MAX, type FullVideoDetails, type FullVideoPrivacy } from "../domain/fullVideo";
+import { useVersion, type DetailsWithEdit } from "../jobs/longedit";
+import type { EditState } from "@shared/longEdit";
 
 export const clips = new Hono<{ Bindings: Env; Variables: Vars }>();
 clips.use("*", requireUser);
@@ -129,6 +133,8 @@ export interface ReviewClip extends ClipRow {
   editing_note: string | null;
   /** Her voice over on this clip: being added, in it (the video plays with it), or it did not work. */
   voice_over: "mixing" | "ready" | "failed" | null;
+  /** What she chose to play under her voice over: the camera's sound "off" (music instead) or "keep"; null = Settings → Sound. */
+  voice_camera: UnderVoice | null;
   /** The song under it (her upload's id), and a Change music in progress ("none" or a song id). */
   music_id: string | null;
   pending_music: string | null;
@@ -197,6 +203,11 @@ export interface FullVideoView extends Omit<FullVideoDetails, "thumbnails"> {
    * it yourself), "off" = the older path. upload: where it stands on her channel.
    */
   direct: { mode: "on" | "broken" | "off"; upload: { status: string; video_id: string | null; note: string | null; thumbnail: string | null; publish_at: string | null; privacy: string | null; url: string | null } | null };
+  /**
+   * Long-form editing (upgrade "longEdit", rebuild phase 4): the edited version's state and which
+   * version she posts. null = no edit was made for this video (the whole video is the only one).
+   */
+  versions: { status: EditState["status"]; pick: "edited" | "whole"; removed_s: number; reasons: EditState["reasons"]; hook: boolean; edited_s: number; whole_s: number; note: string | null } | null;
 }
 export interface ReviewGroup {
   /** held_note: "Looks like someone else's video" (worker/domain/sourceCheck.ts), or null. */
@@ -212,6 +223,8 @@ export interface ReviewList {
   limit: number;
   offset: number;
   q: string;
+  /** Settings → Sound: what plays under a voice over she adds unless she picks otherwise (default "off", music instead). */
+  under_voice: UnderVoice;
 }
 
 /** Clips per page in Review (each is a video player: a year of approved clips was 466 phone screens). */
@@ -268,6 +281,7 @@ interface ClipDb {
   hidden_reason: string | null;
   voice_script: string | null;
   voice_auto: number | null;
+  voice_camera: string | null;
   full_video: number;
   youtube: string | null;
   file_deleted_at: string | null;
@@ -345,6 +359,7 @@ function toView(r: ClipDb): ReviewClip {
     hidden_reason: r.hidden_reason,
     voice_script: r.voice_script,
     voice_auto: !!r.voice_auto,
+    voice_camera: r.voice_camera === "off" || r.voice_camera === "keep" ? r.voice_camera : null,
     full_video: r.full_video ? fullVideoView(r) : null,
     file_cleared: !r.full_video && !!r.file_deleted_at,
     clears_on: clearsOn(r),
@@ -389,7 +404,8 @@ function fullVideoView(r: ClipDb): FullVideoView {
   const d = parseJson<FullVideoDetails | null>(r.youtube, null);
   const post = parseJson<{ status: string; url: string | null; scheduled_at: string } | null>(r.yt_post, null);
   const up = parseJson<{ status: string; video_id: string | null; note: string | null; thumbnail: string | null; publish_at: string | null; privacy: string | null } | null>(r.yt_upload, null);
-  const base = d ?? ({ title: r.hook_text, description: r.caption, chapters: [], tags: [], thumbnails: [], thumb_pick: 0, privacy: "public", width: 0, height: 0, duration_s: r.end_s, size_bytes: 0, studio_done_at: null, handoff: false } as FullVideoDetails);
+  const { edit, whole, ...rest } = (d ?? {}) as DetailsWithEdit;
+  const base = d ? (rest as FullVideoDetails) : ({ title: r.hook_text, description: r.caption, chapters: [], tags: [], thumbnails: [], thumb_pick: 0, privacy: "public", width: 0, height: 0, duration_s: r.end_s, size_bytes: 0, studio_done_at: null, handoff: false } as FullVideoDetails);
   return {
     ...base,
     thumbnails: base.thumbnails.map((t, i) => ({ url: r.media_token ? `/media/${r.media_token}?thumb=${i + 1}` : "", t: t.t })),
@@ -397,6 +413,7 @@ function fullVideoView(r: ClipDb): FullVideoView {
     post,
     studio_url: studioLink(post?.url ?? null),
     direct: { mode: r.yt_conn === "ok" ? "on" : r.yt_conn === "error" ? "broken" : "off", upload: up ? { ...up, url: up.video_id ? `https://www.youtube.com/watch?v=${up.video_id}` : null } : null },
+    versions: edit && whole ? { status: edit.status, pick: edit.pick, removed_s: edit.removed_s, reasons: edit.reasons, hook: edit.hook, edited_s: edit.duration_s, whole_s: whole.duration_s, note: edit.note } : null,
   };
 }
 
@@ -410,6 +427,7 @@ const CLIP_SELECT = `SELECT c.id, c.asset_id, c.dump_id, c.start_s, c.end_s, c.r
   (SELECT n.id FROM narrations n WHERE n.clip_id = c.id AND n.mix_status IS NOT NULL ORDER BY n.created_at DESC LIMIT 1) AS voice_nid,
   COALESCE((SELECT n.script FROM narrations n WHERE n.clip_id = c.id AND n.mix_status IS NOT NULL ORDER BY n.created_at DESC LIMIT 1), c.voice_script) AS voice_script,
   (SELECT n.auto FROM narrations n WHERE n.clip_id = c.id AND n.mix_status IS NOT NULL ORDER BY n.created_at DESC LIMIT 1) AS voice_auto,
+  (SELECT n.camera_under FROM narrations n WHERE n.clip_id = c.id AND n.mix_status IS NOT NULL ORDER BY n.created_at DESC LIMIT 1) AS voice_camera,
   c.full_video, c.youtube, c.file_deleted_at, c.keep_until, c.delete_warned_at,
   c.number, c.version, c.clip_type, c.score_reasons, c.words_pending, c.uses_ai_images, c.again_fixes,
   (SELECT json_group_array(json_object('id', s.id, 'look', s.look, 'token', s.media_token, 'cover', s.cover_r2_key, 'mv', s.media_version, 'score', s.score)) FROM clips s WHERE s.style_of = c.id AND s.status != 'deleted') AS styles,
@@ -503,6 +521,7 @@ clips.get("/", async (c) => {
     limit,
     offset,
     q,
+    under_voice: (await readSound(c.env)).under_voice,
   };
   return c.json(out);
 });
@@ -789,15 +808,25 @@ async function fullRow(env: Env, id: string) {
  */
 clips.patch("/:id/youtube", async (c) => {
   const id = c.req.param("id");
-  const body = await readJson<{ title?: string; description?: string; tags?: unknown; thumb_pick?: number; privacy?: string; chapters?: unknown }>(c);
+  const body = await readJson<{ title?: string; description?: string; tags?: unknown; thumb_pick?: number; privacy?: string; chapters?: unknown; version?: string }>(c);
   const row = await fullRow(c.env, id);
   if (!row || row.status === "deleted" || !row.full_video) return fail(c, 404, "That video is gone.");
   if (await lockedByBuffer(c.env, id)) return fail(c, 409, "This video is already loaded into Buffer. Remove it from the Calendar first, then edit.", "move-or-remove-a-post");
   // Already on her channel (Connect YouTube): words and thumbnail live on YouTube now.
   const up = await c.env.DB.prepare("SELECT status FROM youtube_uploads WHERE clip_id = ? AND (video_id IS NOT NULL OR status = 'uploading')").bind(id).first<{ status: string }>();
   if (up) return fail(c, 409, up.status === "uploading" ? "This video is uploading to your channel right now. Change it in YouTube Studio once it's up." : "This video is already on your YouTube channel. Change its words or thumbnail in YouTube Studio; move it on the Calendar to change its time.", "post-a-full-video");
-  const d = parseJson<FullVideoDetails | null>(row.youtube, null);
+  let d = parseJson<DetailsWithEdit | null>(row.youtube, null);
   if (!d) return fail(c, 404, "That video is gone.");
+  // Edited or whole (long-form editing): the file, length, size and chapters follow her pick.
+  let key: string | null = null;
+  if (body?.version !== undefined) {
+    if (body.version !== "edited" && body.version !== "whole") return fail(c, 422, "Pick the edited version or the whole video.", "post-a-full-video");
+    if (!d.whole) return fail(c, 409, "This video has only one version.", "post-a-full-video");
+    const v = useVersion(d, body.version);
+    if (!v) return fail(c, 409, d.edit?.status === "failed" ? "The edited version didn't finish, so the whole video is the one to post." : "The edited version is still being made. Try again in a few minutes.", "post-a-full-video");
+    d = v.details;
+    key = v.key;
+  }
   if (body?.title !== undefined) {
     if (!String(body.title).trim()) return fail(c, 422, "The title can't be empty.", "review-and-approve-clips");
     d.title = cleanTitle(body.title, d.title);
@@ -819,10 +848,15 @@ clips.patch("/:id/youtube", async (c) => {
       .filter((x) => x.title)
       .sort((a, b) => a.t - b.t)
       .slice(0, 30);
+    // Her chapters stay with the version she edited them on.
+    if (d.edit && d.whole) {
+      if (d.edit.pick === "edited") d.edit = { ...d.edit, chapters: d.chapters };
+      else d.whole = { ...d.whole, chapters: d.chapters };
+    }
   }
   const cover = d.thumbnails[d.thumb_pick]?.key ?? null;
-  await c.env.DB.prepare("UPDATE clips SET youtube = ?, hook_text = ?, caption = ?, cover_r2_key = COALESCE(?, cover_r2_key) WHERE id = ?")
-    .bind(JSON.stringify(d), d.title, composeDescription(d.description, d.chapters, d.tags), cover, id)
+  await c.env.DB.prepare("UPDATE clips SET youtube = ?, hook_text = ?, caption = ?, cover_r2_key = COALESCE(?, cover_r2_key), r2_key = COALESCE(?, r2_key), end_s = ? WHERE id = ?")
+    .bind(JSON.stringify(d), d.title, composeDescription(d.description, d.chapters, d.tags), cover, key, d.duration_s, id)
     .run();
   await recordEvent(c.env.DB, "fullvideo.edited", id, { fields: Object.keys(body ?? {}) }, c.get("user").email);
   const r = await c.env.DB.prepare(`${CLIP_SELECT} WHERE c.id = ?`).bind(id).first<ClipDb>();
@@ -941,7 +975,7 @@ clips.get("/:id/cells", async (c) => {
 
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>;
 
-interface RerenderRow {
+export interface RerenderRow {
   id: string;
   dump_id: string;
   status: ClipStatus;
@@ -952,7 +986,7 @@ interface RerenderRow {
   edited_with: string | null;
 }
 
-async function rerenderRow(env: Env, id: string): Promise<RerenderRow | null> {
+export async function rerenderRow(env: Env, id: string): Promise<RerenderRow | null> {
   return env.DB.prepare("SELECT c.id, c.dump_id, c.status, c.look, c.layout, c.pending_look, c.edited_with, a.raw_deleted_at FROM clips c JOIN assets a ON a.id = c.asset_id WHERE c.id = ?")
     .bind(id)
     .first<RerenderRow>();
@@ -1098,7 +1132,7 @@ async function againWithNotes(c: Ctx, id: string, row: RerenderRow | null, notes
 type Started = { ok: true; jobId: string } | { ok: false; status: 404 | 409 | 422 | 502; error: string; guide: string };
 
 /** Start Try another version with notes; the sentence she sees when it can't start. Shared by the clip and partly-keep routes. */
-async function startAgain(env: Env, id: string, row: RerenderRow | null, notes: string, fixes: FixKey[], actor: string): Promise<Started> {
+export async function startAgain(env: Env, id: string, row: RerenderRow | null, notes: string, fixes: FixKey[], actor: string): Promise<Started> {
   const refused = againRefusal(row ? { ...row, in_buffer: await lockedByBuffer(env, id) } : null);
   if (refused) return { ok: false, ...refused, guide: "review-and-approve-clips" };
   // pending_look keeps its current look: Review shows "working on it" and the buttons wait.
@@ -1326,6 +1360,26 @@ clips.post("/:id/voice-over/remove", async (c) => {
   return c.json({ ok: true, clip: row ? toView(row) : null });
 });
 
+/**
+ * Camera sound under her voice over (Review): "keep" turns the camera's sound back on, quietly, under
+ * the voice; "off" plays music under it instead. Only the mix is redone: the same voice, the same words.
+ */
+clips.post("/:id/voice-over/camera", async (c) => {
+  const id = c.req.param("id");
+  const body = await readJson<{ camera?: string }>(c);
+  if (!(UNDER_VOICE as readonly string[]).includes(String(body?.camera))) return fail(c, 422, "Pick Off or Keep for the camera sound under the voice over.", "record-your-voice");
+  const camera = body!.camera as UnderVoice;
+  const n = await c.env.DB.prepare("SELECT id, status, mix_status FROM narrations WHERE clip_id = ? AND mix_status IS NOT NULL ORDER BY created_at DESC LIMIT 1").bind(id).first<{ id: string; status: string; mix_status: string }>();
+  if (!n) return fail(c, 404, "This clip has no voice over.", "record-your-voice");
+  if (n.mix_status === "mixing") return fail(c, 409, "The voice over is still being added. Try again once it shows on the clip.", "record-your-voice");
+  if (await lockedByBuffer(c.env, id)) return fail(c, 409, "This clip is already loaded into Buffer. Remove it from the Calendar first.", "move-or-remove-a-post");
+  await c.env.DB.prepare("UPDATE narrations SET camera_under = ? WHERE clip_id = ? AND mix_status IS NOT NULL").bind(camera, id).run();
+  const started = n.status === "ready" ? await remixVoiceOver(c.env, id) : 0;
+  await recordEvent(c.env.DB, "voice.camera", id, { camera }, c.get("user").email);
+  const row = await c.env.DB.prepare(`${CLIP_SELECT} WHERE c.id = ?`).bind(id).first<ClipDb>();
+  return c.json({ ok: true, remixing: started > 0, clip: row ? toView(row) : null });
+});
+
 /** Add voice over (Review): a script to start from, fitted to the clip, and whether her voice is saved yet. */
 clips.post("/:id/voice-over/draft", async (c) => {
   // The clip's shots and the dump's notes for the voice reach the script (Follow-on V).
@@ -1337,8 +1391,11 @@ clips.post("/:id/voice-over/draft", async (c) => {
 /** Add, or Redo with her own words: the script she wrote is voiced and mixed into just this clip. */
 clips.post("/:id/voice-over", async (c) => {
   const id = c.req.param("id");
-  const body = await readJson<{ script?: string }>(c);
+  const body = await readJson<{ script?: string; camera?: string }>(c);
   const script = String(body?.script ?? "").replace(/\s+/g, " ").trim();
+  // What plays under it, picked in the Add voice over box (omitted: her last pick on this clip, else Settings → Sound).
+  const camera = body?.camera === undefined ? undefined : (UNDER_VOICE as readonly string[]).includes(String(body.camera)) ? (body.camera as UnderVoice) : null;
+  if (camera === null) return fail(c, 422, "Pick Off or Keep for the camera sound under the voice over.", "record-your-voice");
   const clip = await c.env.DB.prepare("SELECT start_s, end_s, status FROM clips WHERE id = ?").bind(id).first<{ start_s: number; end_s: number; status: ClipStatus }>();
   if (!clip || clip.status === "deleted") return fail(c, 404, "That clip is gone.");
   if (script.length < 10) return fail(c, 422, "Write a sentence or two for the voice over.", "record-your-voice");
@@ -1347,7 +1404,7 @@ clips.post("/:id/voice-over", async (c) => {
   if (words > maxWords(seconds)) return fail(c, 422, `That's ${words} words; this ${Math.round(seconds)}-second clip has room for about ${maxWords(seconds)}. Shorten it a little.`, "record-your-voice");
   if (!(await voiceReady(c.env))) return fail(c, 409, "Record your voice first, on Voice overs, or pick a stock voice in Settings → Sound.", "record-your-voice");
   if (await lockedByBuffer(c.env, id)) return fail(c, 409, "This clip is already loaded into Buffer. Remove it from the Calendar first.", "move-or-remove-a-post");
-  const r = await redoVoiceOver(c.env, id, script);
+  const r = await redoVoiceOver(c.env, id, script, camera);
   if (!r.batch) return fail(c, 502, "The voice over could not start. Try again in a minute.", "reconnect-github");
   await recordEvent(c.env.DB, "voice.redo", id, { words }, c.get("user").email);
   const row = await c.env.DB.prepare(`${CLIP_SELECT} WHERE c.id = ?`).bind(id).first<ClipDb>();

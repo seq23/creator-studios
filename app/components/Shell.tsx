@@ -24,7 +24,7 @@ interface NavItem {
   badge?: (s: ShellCounts) => string | number | undefined;
   group: "daily" | "business" | "setup";
   /** Shown only in a studio whose registry has this part (Me.clipping): its make-up, never a Settings switch. */
-  needs?: "clipping" | "lanes" | "workView";
+  needs?: "clipping" | "lanes" | "workView" | "brandExamples" | "clipsLink";
 }
 
 const NAV: NavItem[] = [
@@ -33,6 +33,8 @@ const NAV: NavItem[] = [
   { to: "/calendar", label: "Posts", icon: "calendar", group: "daily" },
   { to: "/review", label: "New posts to look at", icon: "review", badge: (s) => s.reviewCount || undefined, group: "daily" },
   { to: "/clipping", label: "Clipping", icon: "clip", group: "daily", needs: "clipping" },
+  // The rebuild (phase 5): Clipping kept in another studio (the host's clips studio) shows as a link to it.
+  { to: "/clipping", label: "Clipping", icon: "clip", group: "daily", needs: "clipsLink" },
   // The rebuild (phase 2), only in studios that have them: each content type's queue and rules, and
   // every upload's progress with every clip and reason.
   { to: "/lanes", label: "Lanes", icon: "calendar", group: "daily", needs: "lanes" },
@@ -40,6 +42,8 @@ const NAV: NavItem[] = [
   { to: "/photos", label: "Photo sets", icon: "photo", group: "business" },
   { to: "/deals", label: "Deals", icon: "deals", badge: (s) => s.followups || undefined, group: "business" },
   { to: "/brain", label: "Client Brain", icon: "brain", group: "business" },
+  // The rebuild (phase 3): links to videos she likes, read when moments and words are picked.
+  { to: "/brand-examples", label: "Brand examples", icon: "brain", group: "business", needs: "brandExamples" },
   { to: "/research", label: "Research", icon: "research", group: "business" },
   { to: "/stats", label: "Stats", icon: "stats", group: "business" },
   { to: "/voice", label: "Voice overs", icon: "voice", group: "business" },

@@ -5,8 +5,11 @@
 import { Hono } from "hono";
 import type { Env, Vars } from "../env";
 import { requireUser } from "../lib/auth";
-import { parseJson } from "../lib/db";
-import { fail } from "../lib/http";
+import { fail, readJson } from "../lib/http";
+import { parseJson, recordEvent } from "../lib/db";
+import { log } from "../lib/log";
+import { newId, nowIso } from "../lib/ids";
+import { cleanReason, cleanThumb } from "@shared/feedback";
 import { upgradesFor } from "../lib/upgrades";
 import { workFraction, workStages, type WorkInput, type WorkStage } from "@shared/work";
 import { clipCode } from "@shared/clipNumber";
@@ -98,6 +101,8 @@ interface ClipWorkDb {
   style_of: string | null;
   voice: number;
   in_buffer: number;
+  thumb: number | null;
+  thumb_reason: string | null;
 }
 
 export interface WorkClip {
@@ -129,6 +134,9 @@ export interface WorkClip {
   full_video: boolean;
   /** Already lined up to go out: change it from the Calendar first. */
   locked: boolean;
+  /** Her thumb on it (switch liveFeedback): 1 up, -1 down, null none; and the reason she gave. */
+  thumb: 1 | -1 | null;
+  thumb_reason: string;
 }
 
 function clipView(r: ClipWorkDb): WorkClip {
@@ -160,6 +168,8 @@ function clipView(r: ClipWorkDb): WorkClip {
     problem: r.rerender_error,
     full_video: !!r.full_video,
     locked: !!r.in_buffer,
+    thumb: r.thumb === 1 ? 1 : r.thumb === -1 ? -1 : null,
+    thumb_reason: r.thumb_reason ?? "",
   };
 }
 
@@ -172,8 +182,9 @@ work.get("/:id", async (c) => {
        c.hook_text, c.caption, c.hashtags, c.words_pending, c.look, c.music, c.muted, c.media_token, c.media_version, c.cover_r2_key, c.file_deleted_at,
        c.pending_look, c.pending_trim, c.rerender_error, c.full_video, c.style_of,
        (SELECT COUNT(*) FROM narrations n WHERE n.clip_id = c.id AND n.mix_status = 'ready') AS voice,
-       EXISTS (SELECT 1 FROM posts p WHERE p.clip_id = c.id AND p.status = 'in_buffer') AS in_buffer
-     FROM clips c LEFT JOIN assets a ON a.id = c.asset_id
+       EXISTS (SELECT 1 FROM posts p WHERE p.clip_id = c.id AND p.status = 'in_buffer') AS in_buffer,
+       f.thumb, f.reason AS thumb_reason
+     FROM clips c LEFT JOIN assets a ON a.id = c.asset_id LEFT JOIN clip_feedback f ON f.clip_id = c.id
      WHERE c.dump_id = ? AND c.status != 'deleted' AND c.style_of IS NULL
      ORDER BY c.hidden, c.score DESC, c.number`,
   )
@@ -191,5 +202,35 @@ work.get("/:id", async (c) => {
     clips: clips.filter((x) => !x.under_bar && x.status !== "rejected"),
     passed_over: clips.filter((x) => x.under_bar || x.status === "rejected"),
     left_out: dump.tried ?? "",
+    feedback_on: upgradesFor(c.env).liveFeedback,
   });
+});
+
+/**
+ * Feedback while creating (switch liveFeedback): a thumbs up or down on one clip of this upload,
+ * with a reason. The clips of this upload still waiting for words follow it on the next words pass
+ * (it starts now), and later cuts read it (lib/steering.ts). thumb 0 takes her thumb back.
+ */
+work.post("/:id/feedback", async (c) => {
+  if (!upgradesFor(c.env).liveFeedback) return fail(c, 404, "Feedback while clips are made is not on for this studio yet.", "review-and-approve-clips");
+  const dumpId = c.req.param("id");
+  const body = await readJson<{ clip_id?: unknown; thumb?: unknown; reason?: unknown }>(c);
+  const clip = await c.env.DB.prepare("SELECT id FROM clips WHERE id = ? AND dump_id = ? AND status != 'deleted'").bind(String(body?.clip_id ?? ""), dumpId).first<{ id: string }>();
+  if (!clip) return fail(c, 404, "That clip is gone. Refresh the page.", "review-and-approve-clips");
+  const reason = cleanReason(body?.reason);
+  if (body?.thumb === 0) {
+    await c.env.DB.prepare("DELETE FROM clip_feedback WHERE clip_id = ?").bind(clip.id).run();
+    return c.json({ ok: true, thumb: null, waiting: 0 });
+  }
+  const thumb = cleanThumb(body?.thumb);
+  if (!thumb) return fail(c, 400, "Pick thumbs up or thumbs down.", "review-and-approve-clips");
+  await c.env.DB.prepare(
+    "INSERT INTO clip_feedback (id, clip_id, dump_id, thumb, reason, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (clip_id) DO UPDATE SET thumb = excluded.thumb, reason = excluded.reason, created_at = excluded.created_at",
+  )
+    .bind(newId("cfb"), clip.id, dumpId, thumb, reason, nowIso())
+    .run();
+  await recordEvent(c.env.DB, "clip.feedback", clip.id, { thumb, words: reason ? reason.split(" ").length : 0 }, c.get("user").email);
+  const waiting = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM clips WHERE dump_id = ? AND words_pending = 1 AND status IN ('draft', 'approved')").bind(dumpId).first<{ n: number }>())?.n ?? 0;
+  log.info("work.feedback", { thumb, waiting });
+  return c.json({ ok: true, thumb, waiting });
 });

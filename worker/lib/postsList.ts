@@ -53,6 +53,7 @@ export async function clipWeekLimits(env: Env, now = new Date()): Promise<WeekLi
 interface ClipPostDb {
   id: string;
   clip_id: string;
+  redo_now?: string | null;
   platform: Platform;
   scheduled_at: string;
   status: "planned" | "in_buffer" | "posted" | "failed" | "unscheduled";
@@ -75,7 +76,7 @@ interface ClipPostDb {
 }
 
 const CLIP_POST_SQL = `SELECT p.id, p.clip_id, p.platform, p.scheduled_at, p.status, p.url, p.error, c.asset_id,
-    c.hook_text, c.caption, c.hashtags, c.media_token, c.cover_r2_key, c.media_version, c.full_video, c.clip_type, c.uses_ai_images, c.file_deleted_at, c.campaign_id,
+    c.hook_text, c.caption, c.hashtags, c.media_token, c.cover_r2_key, c.media_version, c.full_video, c.clip_type, c.uses_ai_images, c.file_deleted_at, c.campaign_id, c.redo_now,
     (SELECT COUNT(*) FROM narrations n WHERE n.clip_id = c.id AND n.mix_status = 'ready' AND n.ai_generated = 1) AS ai_voice,
     EXISTS (SELECT 1 FROM posts q WHERE q.clip_id = c.id AND q.status = 'in_buffer') AS handed_over
   FROM posts p JOIN clips c ON c.id = p.clip_id`;
@@ -114,6 +115,7 @@ function clipItem(r: ClipPostDb, aiNoteAll: boolean): PostItem {
     ref_id: r.clip_id,
     source_id: r.asset_id ?? null,
     lane: laneOfClipPost(r),
+    redoing: live && !!r.redo_now,
   };
 }
 

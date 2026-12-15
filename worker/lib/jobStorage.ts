@@ -58,12 +58,13 @@ export function jobStorageScope(type: JobRow["type"], jobId: string, refId: stri
       if (refId?.startsWith("auto/")) {
         // a batch (automatic voice overs): the clips, premium voices made in the Worker, and each
         // item's own voice and mixed file (applyBatch accepts only this batch's narration ids)
-        scope.read.push("clips/", "voice/narrations/nar_");
+        // music/: her songs, played under a voice over in place of the camera's sound (shared/sound.ts underVoiceMix).
+        scope.read.push("clips/", "voice/narrations/nar_", "music/");
         scope.write.push("voice/narrations/nar_", "voice/mixed/nar_");
       } else if (refId) {
         scope.write.push(`voice/narrations/${refId}`);
         // mix mode: its own voice over + the clip it is attached to, into its own mixed file
-        scope.read.push(`voice/narrations/${refId}`, "clips/");
+        scope.read.push(`voice/narrations/${refId}`, "clips/", "music/");
         scope.write.push(`voice/mixed/${refId}`);
       }
       break;
@@ -75,6 +76,16 @@ export function jobStorageScope(type: JobRow["type"], jobId: string, refId: stri
         scope.write.push(`full/${refId}/`);
       }
       break;
+    case "longedit": {
+      // Long-form editing (worker/jobs/longedit.ts): ref "<dumpId>/p<n>" or "<dumpId>/join". It reads
+      // and writes only that dump's full-video folder (the whole copy in, its edit and parts out).
+      const m = /^([A-Za-z0-9_]{1,64})\/(?:p\d{1,3}|join)$/.exec(refId ?? "");
+      if (m) {
+        scope.read.push(`full/${m[1]}/`);
+        scope.write.push(`full/${m[1]}/`);
+      }
+      break;
+    }
     case "ytupload": {
       // Her full video to her own YouTube channel (worker/lib/youtubeDirect.ts): ref "<dumpId>/<clipId>";
       // it reads only that dump's full-video folder (the video and its thumbnails) and writes nothing.

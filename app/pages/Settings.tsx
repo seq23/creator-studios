@@ -201,6 +201,34 @@ export function Settings() {
             <h2>Features</h2>
             <Card>
               <Switch label="Automatic voice overs" hint={AUTO_VOICE_HINT} checked={draft.features.voice} onChange={(v) => owner && save({ features: { ...draft.features, voice: v } })} />
+              <div className="set-row" data-voice-mode>
+                <div className="set-text">
+                  <div className="set-label">How voice overs are added</div>
+                  <div className="hint">With Offer, a quiet clip shows a voice over choice in Review and nothing is added until you pick one. With Add them for me, quiet clips get one on their own.</div>
+                </div>
+                <select className="input" aria-label="How voice overs are added" value={draft.voice_mode ?? "offer"} disabled={!owner} onChange={(e) => save({ voice_mode: e.target.value as "auto" | "offer" })}>
+                  <option value="offer">Offer them in Review</option>
+                  <option value="auto">Add them for me</option>
+                </select>
+              </div>
+              {draft.upgrades?.longEdit ? (
+                <div className="set-row" data-long-edit>
+                  <div className="set-text">
+                    <div className="set-label">Long YouTube videos</div>
+                    <div className="hint">Edited trims long pauses, retakes and filler lines and matches the chapters to the cuts. The whole video is always kept, so you can pick it in Review.</div>
+                  </div>
+                  <div className="row">
+                    <select className="input" aria-label="Long YouTube videos" value={draft.long_edit?.mode ?? "edited"} disabled={!owner} onChange={(e) => save({ long_edit: { ...(draft.long_edit ?? { mode: "edited", hook: true }), mode: e.target.value as "edited" | "whole" } })}>
+                      <option value="edited">Edited for me</option>
+                      <option value="whole">Post them whole</option>
+                    </select>
+                    <select className="input" aria-label="Teaser up front" value={draft.long_edit?.hook === false ? "no" : "yes"} disabled={!owner || draft.long_edit?.mode === "whole"} onChange={(e) => save({ long_edit: { ...(draft.long_edit ?? { mode: "edited", hook: true }), hook: e.target.value === "yes" } })}>
+                      <option value="yes">With a short teaser up front</option>
+                      <option value="no">No teaser</option>
+                    </select>
+                  </div>
+                </div>
+              ) : null}
               {voiceState.data?.auto === "on" && voiceState.data.hasSample === false ? (
                 <p className="hint" data-auto-voice="studio_voice">
                   {NO_RECORDING_HINT} <Link to="/voice#voice-steps">Record your voice</Link>

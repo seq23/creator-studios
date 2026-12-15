@@ -31,6 +31,8 @@ import type { JobRow } from "@shared/types";
 import { JOB_HANDLERS, type ApplyRun } from "../jobs/registry";
 import { youtubeAccessToken } from "../lib/youtubeDirect";
 import { freeAi, type ChatMessage } from "../lib/freeAi";
+import { aiModelsSpec, pinnedModels } from "../lib/models";
+import { allowedCloudflareModel } from "@shared/models";
 
 export const jobs = new Hono<{ Bindings: Env; Variables: Vars }>();
 
@@ -94,8 +96,13 @@ jobs.get("/:id/spec", async (c) => {
   log.info("job.spec", { type: job.type });
   // Host-first studios: her own OpenRouter key rides along as the backup; jobs/common.py run() reads it
   // for every job, so its ladder moves to her key before Workers AI. Other studios' specs are unchanged.
-  const fallback = spec && typeof spec === "object" && !Array.isArray(spec) ? await getOpenRouterFallback(c.env) : null;
-  return c.json(fallback ? { ...(spec as Record<string, unknown>), llm_key_fallback: fallback } : spec);
+  const plain = !!spec && typeof spec === "object" && !Array.isArray(spec);
+  const fallback = plain ? await getOpenRouterFallback(c.env) : null;
+  // Pinned models (upgrade pinnedModels): the job's model table and, when set, the studio's Gemini key.
+  // jobs/common.py run() reads both for every job. Studios without the upgrade get the spec unchanged.
+  const models = plain ? aiModelsSpec(c.env) : {};
+  if (!fallback && !Object.keys(models).length) return c.json(spec);
+  return c.json({ ...(spec as Record<string, unknown>), ...(fallback ? { llm_key_fallback: fallback } : {}), ...models });
 });
 
 /** The exact path + query as sent, still percent-encoded: what the job signed. */
@@ -236,9 +243,11 @@ jobs.post("/:id/ai", async (c) => {
   const text = await c.req.text();
   const job = await loadStorageJob(c, text);
   if (job instanceof Response) return job;
-  const body = parseJson<{ messages?: ChatMessage[]; max_tokens?: number; kind?: string }>(text, {});
+  const body = parseJson<{ messages?: ChatMessage[]; max_tokens?: number; kind?: string; model?: string }>(text, {});
   if (!Array.isArray(body.messages) || !body.messages.length) return fail(c, 400, "No messages.");
-  const r = await freeAi(c.env, body.messages, Number(body.max_tokens ?? 900));
+  // A pinned model is honored only for a studio with the upgrade on, and only from the allowlist.
+  const model = pinnedModels(c.env) ? allowedCloudflareModel(body.model) : null;
+  const r = await freeAi(c.env, body.messages, Number(body.max_tokens ?? 900), new Date(), model ?? undefined);
   log.info("job.free_ai", { kind: String(body.kind ?? ""), ok: r.ok, why: r.ok ? "" : r.why, left: Math.round(r.left) });
   if (!r.ok) return c.json({ ok: false, why: r.why, left: Math.round(r.left) }, r.why === "failed" ? 502 : 429);
   return c.json({ ok: true, content: r.content, neurons: Math.round(r.neurons), left: Math.round(r.left) });

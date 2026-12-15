@@ -1,0 +1,31 @@
+{
+  "_why": "Pinned $0 models per job (Creator Studio rebuild phase 6, upgrade pinnedModels). One named model per job instead of openrouter/free, so a studio's voice stays the same from one upload to the next and a failure is visible. Read by the Worker (shared/models.ts) and the jobs (jobs/ai.py). IDs checked 15 Dec 2026: Gemini model code from Google AI Studio's model page; OpenRouter free IDs from two public free-model lists; Workers AI rates from Cloudflare's pricing table ($0.011 per 1,000 neurons), rounded UP so the budget can only over-count.",
+  "gemini": {
+    "_why": "Google's free tier: a free AI Studio key, set as the studio's GEMINI_API_KEY secret. Without it Gemini is skipped. Google may use free-tier data and reviewers may read it; not free in the EEA, UK or Switzerland.",
+    "model": "gemini-3.8-flash",
+    "jobs": ["words", "frames"]
+  },
+  "openrouter": {
+    "words": ["nvidia/nemotron-3-ultra-550b-a55b:free", "z-ai/glm-5.3:free"],
+    "frames": ["google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3.5-super-vl:free"]
+  },
+  "cloudflare": {
+    "words": "@cf/openai/gpt-oss-120b",
+    "frames": "@cf/google/gemma-4-26b-a4b-it"
+  },
+  "neurons": {
+    "@cf/mistralai/mistral-small-3.1-24b-instruct": [0.032, 0.051],
+    "@cf/openai/gpt-oss-120b": [0.032, 0.069],
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast": [0.027, 0.205],
+    "@cf/google/gemma-4-26b-a4b-it": [0.01, 0.028]
+  },
+  "kinds": {
+    "text": "words",
+    "clip_discover": "words",
+    "clip_moments": "words",
+    "vision": "frames",
+    "critic": "frames",
+    "clip_critic": "frames",
+    "pastvideos": "frames"
+  }
+}

@@ -7,6 +7,13 @@ import { log } from "../lib/log";
 import { recordEvent, setHealth } from "../lib/db";
 import { nowIso } from "../lib/ids";
 import { stockVoice } from "../lib/autoVoice";
+import { readSound } from "../routes/settings";
+import { underVoiceMix, type UnderVoice } from "@shared/sound";
+
+/** How one clip's voice over is mixed: the camera's sound off under the voice (music instead) unless she keeps it. */
+export async function underFor(env: Env, clip: { id: string; muted: number | null; music: string | null }, under?: UnderVoice): Promise<{ under: "keep" | "music"; music: string | null }> {
+  return underVoiceMix(under ?? (await readSound(env)).under_voice, { id: clip.id, muted: clip.muted === 1, music: clip.music });
+}
 
 export const VOICE_MODEL_KEY = "voice/model/conds.pt";
 export const mixedKey = (narrationId: string) => `voice/mixed/${narrationId}.mp4`;
@@ -20,6 +27,9 @@ interface BatchRow {
   r2_key: string | null;
   clip_id: string;
   clip_key: string;
+  muted: number | null;
+  music: string | null;
+  camera_under: UnderVoice | null;
 }
 
 export interface BatchItem {
@@ -30,11 +40,14 @@ export interface BatchItem {
   narration_key: string;
   clip_key: string;
   output_key: string;
+  /** "music": the clip's own sound dropped, music_key under the voice; "keep": the clip's own sound under it. */
+  under: "keep" | "music";
+  music_key: string | null;
 }
 
 async function rows(env: Env, batch: string): Promise<BatchRow[]> {
   const { results } = await env.DB.prepare(
-    `SELECT n.id, n.script, n.status, n.engine, n.r2_key, n.clip_id, c.r2_key AS clip_key FROM narrations n JOIN clips c ON c.id = n.clip_id
+    `SELECT n.id, n.script, n.status, n.engine, n.r2_key, n.clip_id, c.r2_key AS clip_key, c.muted, c.music, n.camera_under FROM narrations n JOIN clips c ON c.id = n.clip_id
      WHERE n.batch = ? AND n.mix_status = 'mixing' AND c.status != 'deleted' ORDER BY n.created_at`,
   )
     .bind(batch)
@@ -51,14 +64,22 @@ export async function buildBatchSpec(env: Env, jobId: string, batch: string) {
   const stock = await stockVoice(env);
   if (speaks && !stock && (!v?.sample_r2_key || !v.consent_at)) throw new Error("no consented voice sample");
   await env.DB.prepare("UPDATE narrations SET status = 'generating' WHERE batch = ? AND status = 'queued'").bind(batch).run();
-  const items: BatchItem[] = list.map((r) => ({
-    narration_id: r.id,
-    script: r.script,
-    speak: r.status !== "ready",
-    narration_key: r.status === "ready" && r.r2_key ? r.r2_key : builtInKey(r.id),
-    clip_key: r.clip_key,
-    output_key: mixedKey(r.id),
-  }));
+  const under = (await readSound(env)).under_voice;
+  const items: BatchItem[] = [];
+  for (const r of list) {
+    // her pick when she added this voice over, else Settings → Sound
+    const mix = await underFor(env, { id: r.clip_id, muted: r.muted, music: r.music }, r.camera_under ?? under);
+    items.push({
+      narration_id: r.id,
+      script: r.script,
+      speak: r.status !== "ready",
+      narration_key: r.status === "ready" && r.r2_key ? r.r2_key : builtInKey(r.id),
+      clip_key: r.clip_key,
+      output_key: mixedKey(r.id),
+      under: mix.under,
+      music_key: mix.music,
+    });
+  }
   return {
     job_id: jobId,
     type: "voice",
