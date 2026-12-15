@@ -27,6 +27,12 @@ endpoint no longer answers).
 
 Every call is counted per provider (CALLS_BY) and the job logs and returns the counts.
 
+Pinned models (Creator Studio rebuild phase 6, upgrade pinnedModels; shared/models.json): for a studio
+with the upgrade, every call asks one named model for its kind of work ("words": moments, hooks,
+captions; "frames": pictures), so the voice stays the same and a failure is visible. Gemini Flash goes
+first, only when the studio has its own free key (spec `gemini_key`), then the pinned OpenRouter models
+(not openrouter/free), then the pinned Workers AI model. Without the upgrade nothing here changes.
+
 Key order (owner's word 24 Oct 2026, Mercedes): a host-first studio's spec carries her own pasted key as
 `llm_key_fallback` (jobs/common.py set_openrouter_fallback). The host's key goes first; when it is
 refused (401/402), out of its daily quota, or gets no answer from every model tried, the job moves to her
@@ -46,7 +52,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import json_object_in, key_refused, log, openrouter_content, openrouter_key, switch_openrouter_key  # noqa: E402
+from common import AI_MODELS, gemini_content, json_object_in, key_refused, log, openrouter_content, openrouter_key, switch_openrouter_key  # noqa: E402
 
 # A dump of ~9 videos and ~12 clips needs about 11 (3 batched shot-sheet calls, 1 copy call, 3 batched
 # critic calls, up to 4 for re-cuts); a 19-video dump with re-cuts about 25. 40 lets one big upload
@@ -65,8 +71,14 @@ LOCAL_MAX_NEW_TOKENS = 1100
 # Its own cache folder (the workflows keep it between runs with actions/cache, key vlm-<model>).
 VLM_CACHE = os.environ.get("VLM_CACHE", str(Path.home() / ".cache" / "vlm"))
 
-CALLS_BY: dict[str, int] = {"openrouter": 0, "openrouter_failed": 0, "cloudflare": 0, "cloudflare_failed": 0, "local_vlm": 0, "local_vlm_failed": 0}
-STATE = {"quota_out": False, "cloudflare_out": False}
+CALLS_BY: dict[str, int] = {"gemini": 0, "gemini_failed": 0, "openrouter": 0, "openrouter_failed": 0, "cloudflare": 0, "cloudflare_failed": 0, "local_vlm": 0, "local_vlm_failed": 0}
+STATE = {"quota_out": False, "cloudflare_out": False, "gemini_out": False}
+
+# The pinned list of free AI per job, shared with the Worker (shared/models.json).
+MODELS: dict[str, Any] = json.loads((Path(__file__).resolve().parent.parent / "shared" / "models.json").read_text())
+# A Gemini answer that says the key or the place cannot be served (bad key, not allowed where the job
+# runs, the free limit for now): no more Gemini calls this job; the pinned ladder carries on.
+GEMINI_STOP = (400, 401, 403, 404, 429)
 
 
 def reset() -> None:
@@ -74,6 +86,50 @@ def reset() -> None:
         CALLS_BY[k] = 0
     STATE["quota_out"] = False
     STATE["cloudflare_out"] = False
+    STATE["gemini_out"] = False
+
+
+def pinned() -> bool:
+    return AI_MODELS.get("pinned") is True
+
+
+def job_of(kind: str) -> str:
+    """The kind of work a call's kind belongs to: "frames" for pictures, else "words"."""
+    return "frames" if MODELS["kinds"].get(kind) == "frames" else "words"
+
+
+def models_for(kind: str, models: list[str]) -> list[str]:
+    """The OpenRouter models a call asks: the pinned list for its job with the upgrade on, else the caller's."""
+    return list(MODELS["openrouter"][job_of(kind)]) if pinned() else list(models)
+
+
+def cloudflare_model(kind: str) -> str | None:
+    """The pinned Workers AI model for a call, or None (the Worker's default model)."""
+    return MODELS["cloudflare"][job_of(kind)] if pinned() else None
+
+
+def ask_gemini(payload_for: Callable[[str], dict[str, Any]], kind: str, usable: Any = json_object_in, timeout: float = 150, call: Any = None) -> tuple[str | None, str]:
+    """Gemini Flash first, only for a pinned studio with its own key and a job Gemini serves.
+    Returns (text, "gemini:<model>") or (None, "")."""
+    key = AI_MODELS.get("gemini_key")
+    if not pinned() or not key or STATE["gemini_out"] or job_of(kind) not in MODELS["gemini"]["jobs"]:
+        return None, ""
+    model = MODELS["gemini"]["model"]
+    CALLS_BY["gemini"] += 1
+    try:
+        content = (call or gemini_content)(key, payload_for(model), timeout=timeout)
+        if usable and not usable(content or ""):
+            raise ValueError("unusable")
+        log("ai.call", provider="gemini", kind=kind, ok=True)
+        return content, f"gemini:{model}"
+    except Exception as e:  # noqa: BLE001
+        CALLS_BY["gemini_failed"] += 1
+        code = _error_code(e)
+        log("ai.call", provider="gemini", kind=kind, ok=False, code=code)
+        if code in GEMINI_STOP:
+            STATE["gemini_out"] = True
+            log("ai.quota_out", provider="gemini", kind=kind, why=f"http_{code}")
+        return None, ""
 
 
 def openrouter_left() -> int:
@@ -91,10 +147,15 @@ def _error_code(e: Exception) -> Any:
     return code if isinstance(code, int) else type(e).__name__
 
 
-def ask_openrouter(key: str | None, payload_for: Callable[[str], dict[str, Any]], models: list[str], kind: str, usable: Any = json_object_in, timeout: float = 150, ask: Any = None, cloud: Any = None, reserve: int = 0) -> tuple[str | None, str]:
+def ask_openrouter(key: str | None, payload_for: Callable[[str], dict[str, Any]], models: list[str], kind: str, usable: Any = json_object_in, timeout: float = 150, ask: Any = None, cloud: Any = None, reserve: int = 0, gemini: Any = None) -> tuple[str | None, str]:
     """One answer: OpenRouter's free models first, then Cloudflare Workers AI within the studio's free
-    share. Returns (text, model) or (None, ""). `reserve`: calls this caller leaves for later steps."""
-    content, model = _ask_openrouter_only(key, payload_for, models, kind, usable, timeout, ask, reserve)
+    share. Returns (text, model) or (None, ""). `reserve`: calls this caller leaves for later steps.
+    A pinned studio (upgrade pinnedModels) asks Gemini Flash first when it has a key, and the pinned
+    OpenRouter and Workers AI models for the call's kind of work instead of `models`."""
+    content, model = ask_gemini(payload_for, kind, usable, timeout, gemini)
+    if content is not None:
+        return content, model
+    content, model = _ask_openrouter_only(key, payload_for, models_for(kind, models), kind, usable, timeout, ask, reserve)
     if content is not None:
         return content, model
     return ask_cloudflare(payload_for(CLOUDFLARE_TAG), kind, usable, cloud)
@@ -111,11 +172,15 @@ def ask_cloudflare(payload: dict[str, Any], kind: str, usable: Any = json_object
     from common import free_ai  # noqa: PLC0415  (the running job's handle)
 
     call = cloud or free_ai
+    pin = cloudflare_model(kind)
     CALLS_BY["cloudflare"] += 1
-    content, why = call(payload.get("messages") or [], int(payload.get("max_tokens") or 900), kind)
+    if pin:
+        content, why = call(payload.get("messages") or [], int(payload.get("max_tokens") or 900), kind, pin)
+    else:
+        content, why = call(payload.get("messages") or [], int(payload.get("max_tokens") or 900), kind)
     if content and (not usable or usable(content)):
         log("ai.call", provider="cloudflare", kind=kind, ok=True)
-        return content, CLOUDFLARE_TAG
+        return content, (f"cloudflare:{pin.split('/')[-1]}" if pin else CLOUDFLARE_TAG)
     CALLS_BY["cloudflare_failed"] += 1
     log("ai.call", provider="cloudflare", kind=kind, ok=False, why=why or "unusable")
     if why in ("budget_out", "no_share", "no_job", "unreachable"):

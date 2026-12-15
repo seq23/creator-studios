@@ -21,6 +21,7 @@ import { pastVideosJob } from "./pastvideos";
 import { sponsorJob } from "./sponsor";
 import { clipDiscoverJob } from "./clip_discover";
 import { clipCutJob } from "./clip_cut";
+import { longEditJob } from "./longedit";
 
 /**
  * How the callback runs an apply: `defer` hands slow follow-on work (AI calls, vendor calls,
@@ -55,4 +56,5 @@ export const JOB_HANDLERS: Record<JobType, JobHandler> = {
   sponsor: sponsorJob,
   clip_discover: clipDiscoverJob,
   clip_cut: clipCutJob,
+  longedit: longEditJob,
 };

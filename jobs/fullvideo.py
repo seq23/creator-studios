@@ -7,7 +7,12 @@ file: no crop, no vertical size, no import of the cutter). This job only:
      Buffer and the Review player can fetch it; a codec an MP4 cannot hold (ProRes, say) is
      re-encoded at its own size and shape, never scaled or cropped,
   3. writes what she said (faster-whisper) for the title, description and chapters,
-  4. picks three thumbnail frames from different parts of the video.
+  4. picks three thumbnail frames from different parts of the video,
+  5. with the studio's long-form editing on (spec "edit", phase 4 of the rebuild, owner direction
+     15 Dec 2026): plans the trims (jobs/longedit.py plan_keeps: dead air, retakes, filler lines)
+     and an intro hook, and returns the plan. The plan is rendered by its own job(s) (longedit),
+     from this whole copy, which always stays: she can pick the whole video instead. With spec
+     "pick_thumbs", the three thumbnails are the clearest frames with a face, best first.
 Logs: step names and counts only (common.log); no words she said ever reach a log.
 """
 from __future__ import annotations
@@ -20,8 +25,11 @@ from pathlib import Path
 from typing import Any
 
 from common import WORK, Job, download_input, log, run, upload_output
+import longedit as LE
 
 THUMB_AT = (0.2, 0.5, 0.8)
+# pick_thumbs: candidate frames this far through the video (the three best are kept).
+CANDIDATE_AT = (0.08, 0.17, 0.26, 0.35, 0.44, 0.53, 0.62, 0.71, 0.8, 0.89)
 
 
 def sh(cmd: list[str], timeout: float | None = None) -> subprocess.CompletedProcess:
@@ -67,6 +75,44 @@ def thumb_command(src: Path, at: float, dst: Path) -> list[str]:
 
 def thumb_times(duration: float) -> list[float]:
     return [round(max(0.0, min(duration - 4, duration * f)), 2) for f in THUMB_AT]
+
+
+def candidate_times(duration: float) -> list[float]:
+    return [round(max(0.0, min(duration - 4, duration * f)), 2) for f in CANDIDATE_AT]
+
+
+def ensure_opencv() -> bool:
+    if os.environ.get("JOB_HEAVY") == "1":
+        try:
+            sh([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "opencv-python-headless>=4.8,<5"], timeout=300)
+        except Exception:  # noqa: BLE001
+            log("fullvideo.opencv", ok=False)
+    try:
+        import cv2  # noqa: F401
+
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def best_thumb_times(out: Path, work: Path, duration: float) -> list[float] | None:
+    """The three frames worth a thumbnail (in focus, a face, good light), best first; None when
+    OpenCV can't be had (the even 20/50/80% frames are used)."""
+    if not ensure_opencv():
+        return None
+    scored: list[tuple[float, float]] = []
+    for i, at in enumerate(candidate_times(duration)):
+        jpg = work / f"cand{i}.jpg"
+        try:
+            sh(thumb_command(out, at, jpg))
+        except subprocess.CalledProcessError:
+            continue
+        n = LE.frame_numbers(jpg)
+        if n is not None:
+            scored.append((at, LE.thumb_score(*n)))
+    if len(scored) < 3:
+        return None
+    return LE.pick_thumbs(scored, duration)
 
 
 def ensure_whisper() -> bool:
@@ -128,9 +174,19 @@ def main(job: Job, spec: dict[str, Any]) -> dict[str, Any]:
     engine, segments = transcript(out, work, info["has_audio"])
     log("fullvideo.transcript", engine=engine, segments=len(segments))
 
-    job.progress("picking thumbnails", 3, 4)
+    plan = None
+    if spec.get("edit"):
+        job.progress("planning the edit", 3, 5)
+        silences = LE.detect_silences(out, info["duration"]) if info["has_audio"] else []
+        plan = LE.plan_keeps(segments, silences, info["duration"])
+        if plan is not None and not (spec["edit"] or {}).get("hook", True):
+            plan["hook"] = None
+        log("fullvideo.plan", planned=plan is not None, stretches=len(plan["keeps"]) if plan else 0, removed=round(plan["removed_s"]) if plan else 0)
+
+    job.progress("picking thumbnails", 4 if spec.get("edit") else 3, 5 if spec.get("edit") else 4)
+    times = (best_thumb_times(out, work, info["duration"]) if spec.get("pick_thumbs") else None) or thumb_times(info["duration"])
     thumbs = []
-    for i, (key, at) in enumerate(zip(spec["thumb_keys"], thumb_times(info["duration"]))):
+    for i, (key, at) in enumerate(zip(spec["thumb_keys"], times)):
         jpg = work / f"thumb{i + 1}.jpg"
         sh(thumb_command(out, at, jpg))
         upload_output(jpg, str(key), "image/jpeg")
@@ -141,6 +197,7 @@ def main(job: Job, spec: dict[str, Any]) -> dict[str, Any]:
         "transcript": segments,
         "engine": engine,
         "thumbnails": thumbs,
+        **({"edit_plan": plan} if spec.get("edit") else {}),
     }
 
 

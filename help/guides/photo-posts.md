@@ -6,7 +6,7 @@ last_checked: 2026-10-22
 keywords: photo, picture, pictures, before and after, carousel, reel, facebook, pinterest, skip, heads-up, made with ai, auto post
 ---
 
-One photo becomes a few posts: a slow-zoom video, a photo set and three short captions (and a before-and-after video when you add a before and an after photo). They go out on their own. You get an email the day before, and you can skip any one.
+One photo becomes a few posts: a slow-zoom video, a photo set and three short captions (and a before-and-after video when you add a before and an after photo). They go out on their own, without waiting in New posts. You get an email before each one (in your one daily email, when your studio sends one), and you can skip any one.
 
 ## Add your photos
 

@@ -15,8 +15,10 @@ import { setHealth } from "../lib/db";
 import { log } from "../lib/log";
 import { practice } from "../lib/practice";
 import { isBlockedHost } from "../lib/mailbox";
+import { queueForDigest } from "../lib/digestQueue";
+import { parseUpgrades } from "@shared/upgrades";
 
-export type EmailKind = "time_to_dump" | "clips_ready" | "posting_problem" | "connection_needs_you" | "weekly_recap" | "login_code" | "brief_ready" | "heads_up" | "niche_note";
+export type EmailKind = "time_to_dump" | "clips_ready" | "posting_problem" | "connection_needs_you" | "weekly_recap" | "login_code" | "brief_ready" | "heads_up" | "niche_note" | "digest" | "posting_stopped";
 
 export interface OutgoingEmail {
   kind: EmailKind;
@@ -102,6 +104,13 @@ export async function sendEmail(env: Env, original: OutgoingEmail): Promise<Emai
     return { ok: true, providerId: null, error: null };
   }
   // Practice: the studio has no Resend of its own yet. Recorded (provider id practice_…), not sent.
+  // One digest (per-studio switch emailDigest): the notice waits for the day's email (worker/lib/digest.ts).
+  // Checked before any await, so a studio without the switch sends exactly as before.
+  const queued = parseUpgrades(env.UPGRADES).emailDigest ? await queueForDigest(env, mail) : null;
+  if (queued) {
+    log.info("email.queued", { kind: mail.kind, recipients: mail.to.length });
+    return { ok: true, providerId: `digest_${queued}`, error: null };
+  }
   const practiceMail = mail.kind !== "login_code" && !fakeServices(env) && practice(env, "resend");
   const result = fakeServices(env)
     ? { ok: true, providerId: `fake_${newId("em")}`, error: null }

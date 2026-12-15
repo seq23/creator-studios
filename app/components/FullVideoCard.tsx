@@ -33,6 +33,51 @@ export interface FullVideo {
   studio_url: string;
   /** Connect YouTube (full videos): on = straight to her channel; broken = needs Reconnect YouTube; off = the older path. */
   direct: { mode: "on" | "broken" | "off"; upload: { status: string; video_id: string | null; note: string | null; thumbnail: string | null; publish_at: string | null; privacy: string | null; url: string | null } | null };
+  /** Long-form editing: the edited version and the whole video (null = only the whole video). */
+  versions?: Versions | null;
+}
+
+export interface Versions {
+  status: "rendering" | "joining" | "ready" | "failed";
+  pick: "edited" | "whole";
+  removed_s: number;
+  reasons: { silence: number; retake: number; filler: number };
+  hook: boolean;
+  edited_s: number;
+  whole_s: number;
+  note: string | null;
+}
+
+/** "2 long pauses shortened, 1 retake cut": what the edit did, in plain words. */
+export function editWords(x: Versions): string {
+  const parts: string[] = [];
+  if (x.reasons.silence) parts.push(`${x.reasons.silence} long ${x.reasons.silence === 1 ? "pause" : "pauses"} shortened`);
+  if (x.reasons.retake) parts.push(`${x.reasons.retake} ${x.reasons.retake === 1 ? "retake" : "retakes"} cut`);
+  if (x.reasons.filler) parts.push(`${x.reasons.filler} filler ${x.reasons.filler === 1 ? "line" : "lines"} cut`);
+  if (x.hook) parts.push("a short teaser up front");
+  return parts.join(", ");
+}
+
+/** Edited or whole: she picks which one posts. The edited one is made after the video is ready. */
+function VersionPick({ x, disabled, onPick }: { x: Versions; disabled: boolean; onPick: (v: "edited" | "whole") => void }) {
+  const making = x.status === "rendering" || x.status === "joining";
+  return (
+    <fieldset className="fv-privacy" disabled={disabled} data-versions>
+      <legend className="label">Which version posts</legend>
+      <div className="fv-privacy-row" role="radiogroup" aria-label="Which version posts">
+        <button type="button" role="radio" aria-checked={x.pick === "edited"} className={`steer-chip${x.pick === "edited" ? " on" : ""}`} disabled={x.status !== "ready"} onClick={() => onPick("edited")}>
+          Edited · {fmtSeconds(x.edited_s)}
+        </button>
+        <button type="button" role="radio" aria-checked={x.pick === "whole"} className={`steer-chip${x.pick === "whole" ? " on" : ""}`} onClick={() => onPick("whole")}>
+          Whole · {fmtSeconds(x.whole_s)}
+        </button>
+      </div>
+      <span className="hint">
+        {making ? "Making the edited version now. Your whole video is ready in the meantime." : x.status === "failed" ? x.note ?? "The edited version didn't finish, so your whole video is the one in Review." : `Edited: ${fmtSeconds(x.removed_s)} trimmed${editWords(x) ? ` (${editWords(x)})` : ""}. The chapters match the version you pick.`}
+        {x.status === "ready" && x.note ? ` ${x.note}` : ""}
+      </span>
+    </fieldset>
+  );
 }
 
 interface Clip {
@@ -78,6 +123,8 @@ export function FullVideoBody({ clip, tab, busy, onChanged }: { clip: Clip; tab:
       {v.file_deleted ? <p className="hint">The video file was removed to save space (7 days after it posted). Its thumbnail, words and numbers are kept.</p> : null}
 
       <div className="fv-title">{v.title}</div>
+
+      {v.versions ? <VersionPick x={v.versions} disabled={busy || locked || tab === "rejected" || !!v.direct.upload?.video_id} onPick={(version) => save({ version }, version === "edited" ? "The edited version posts." : "The whole video posts.")} /> : null}
 
       <fieldset className="fv-thumbs" disabled={busy || locked || tab === "rejected"}>
         <legend className="label">Thumbnail</legend>

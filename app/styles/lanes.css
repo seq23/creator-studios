@@ -1,0 +1,207 @@
+/* Lanes, the Work view and the Calendar's lane chips (Creator Studio rebuild, phase 2). */
+.lane-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs);
+  margin: var(--space-xs) 0;
+}
+.lane-chips button {
+  min-height: var(--touch);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--gold-soft);
+  border-radius: var(--pill);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.lane-chips button.on {
+  background: var(--primary);
+  color: var(--primary-text);
+}
+.lane-grid,
+.work-clips {
+  display: grid;
+  gap: var(--space-sm);
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+}
+.lane-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+.lane-card-head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.lane-auto {
+  font-size: var(--text-sm);
+  color: var(--text-soft);
+}
+.lane-auto.on {
+  color: var(--success);
+}
+.lane-stats {
+  list-style: none;
+  margin: var(--space-xs) 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+.lane-stats .warn {
+  color: var(--warning-ink);
+}
+.lane-rules-line {
+  font-size: var(--text-sm);
+  color: var(--text-soft);
+}
+.lane-links,
+.work-actions {
+  flex-wrap: wrap;
+  gap: var(--space-3xs);
+}
+.lane-form,
+.work .modal label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+.lane-form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  font-size: var(--text-sm);
+}
+.work-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.work-dump-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  text-decoration: none;
+  color: inherit;
+}
+.work-stages {
+  list-style: none;
+  margin: var(--space-xs) 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3xs);
+}
+.work-stage {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  gap: 0 var(--space-xs);
+  align-items: center;
+  font-size: var(--text-sm);
+}
+.work-stage .hint {
+  grid-column: 2;
+}
+.work-meter {
+  display: block;
+  height: 0.5rem;
+  border-radius: var(--pill);
+  background: var(--gold-soft);
+  overflow: hidden;
+}
+.work-meter span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  transition: width var(--dur-short) var(--ease-out);
+}
+.work-stage.failed .work-meter span {
+  background: var(--danger);
+}
+.work-stage.done .work-meter span {
+  background: var(--success);
+}
+.work-decided {
+  font-size: var(--text-sm);
+  color: var(--text-soft);
+}
+.work-bulk {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--gold-soft);
+}
+.work-h {
+  font-size: var(--text-lg);
+  margin: var(--space-md) 0 var(--space-xs);
+}
+.work-clip.under {
+  opacity: 0.85;
+}
+.work-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.work-video {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  max-height: 24rem;
+  object-fit: contain;
+  background: var(--surface-sunk);
+  border-radius: var(--radius);
+  margin: var(--space-xs) 0;
+}
+.work-video.empty {
+  display: grid;
+  place-items: center;
+  color: var(--text-soft);
+}
+.work-reason {
+  font-weight: 600;
+  color: var(--warning-ink);
+}
+.work-source,
+.work-caption {
+  font-size: var(--text-sm);
+}
+.work-hook {
+  font-weight: 600;
+}
+.work-left-out {
+  white-space: pre-line;
+}
+
+/* Brand examples (phase 3) */
+.example-list { list-style: none; margin: 0 0 var(--space-md); padding: 0; display: grid; gap: var(--space-sm); }
+.example-row { display: grid; gap: var(--space-xs); padding: var(--space-sm); }
+.example-row .field { display: grid; gap: var(--space-3xs); }
+.example-row input,
+.example-row textarea { width: 100%; }
+.example-row .btn { justify-self: start; }
+
+/* Feedback while creating (phase 3) */
+.thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs); }
+.thumbs button[aria-pressed="true"] { background: var(--gold-soft); }
+.thumbs input { flex: 1 1 12rem; min-height: var(--touch); }
+
+/* Calendar as a queue (phase 3): drag in the list, the Take off zone, Redo now */
+.post-row[draggable="true"] { cursor: grab; }
+.posts-day.over,
+.drop-off.over { outline: 2px dashed var(--primary); outline-offset: 2px; border-radius: var(--radius); }
+.drop-off { position: sticky; top: 0; z-index: var(--z-sticky); padding: var(--space-sm); margin-bottom: var(--space-sm); border-radius: var(--radius); background: var(--surface-sunk); color: var(--danger); text-align: center; }
+.redo-chip { color: var(--warning-ink); }
+.redo-now fieldset { border: 0; padding: 0; margin: 0 0 var(--space-xs); display: grid; gap: var(--space-3xs); }

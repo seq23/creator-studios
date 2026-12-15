@@ -18,6 +18,7 @@ import { Icon } from "../components/Icon";
 import { NotFollowedList, SteerPanel, UnderstoodNote, type SteerLook, type SteerTrack } from "../components/Steer";
 import type { QuickFix, SaidBack, SteerControls, Understood } from "@shared/steer";
 import { isPhoto, PACK_MAX_PHOTOS } from "@shared/photoPosts";
+import { useApp } from "../state";
 import "../styles/dump.css";
 
 type Door = "new" | "recycle" | "youtube";
@@ -60,6 +61,8 @@ interface Local {
 }
 
 export function Dump() {
+  // Work view (switch "workView"): watch each step and every clip with its reasons.
+  const workView = !!useApp().me?.workView;
   const { id: routeId } = useParams();
   const nav = useNavigate();
   const toast = useToast();
@@ -370,10 +373,12 @@ export function Dump() {
                 ) : dump.status === "queued" || dump.status === "cutting" ? (
                   <>
                     <strong>Making your posts…</strong> {dump.progress ? `${dump.progress.step} (${dump.progress.done}/${dump.progress.total})` : "usually 10 to 30 minutes"}. We’ll email you when they’re ready. You can leave this page.
+                    {workView ? <> <Link to={`/work/${dump.id}`} data-work-link>Watch each step</Link></> : null}
                   </>
                 ) : dump.status === "ready" ? (
                   <>
                     <strong>{plural(dump.clips_made, "post")} ready.</strong> <Link to="/review">Look at them now</Link> · <Link to={`/dump/${dump.id}/files`} data-files-link>See what you added</Link>
+                    {workView ? <> · <Link to={`/work/${dump.id}`} data-work-link>Why each clip</Link></> : null}
                     {dump.tried ? <span className="tried" data-tried> {dump.tried}</span> : null}
                     {dump.door !== "youtube" ? <LooksLikeLine dumpId={dump.id} looksLike={dump.looks_like} canChange onChanged={() => current.reload()} /> : null}
                   </>

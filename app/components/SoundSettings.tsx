@@ -3,7 +3,7 @@
 // the choices. Plain words, big targets; every choice is always shown.
 import { Link } from "react-router-dom";
 import type { SettingsShape } from "@shared/types";
-import { CAMERA_HINT, CAMERA_LABEL, CAMERA_SOUNDS, STOCK_VOICES, voiceInUse, voiceInUseLine, type SoundSettings } from "@shared/sound";
+import { CAMERA_HINT, CAMERA_LABEL, CAMERA_SOUNDS, STOCK_VOICES, UNDER_VOICE, UNDER_VOICE_HINT, UNDER_VOICE_LABEL, voiceInUse, voiceInUseLine, type SoundSettings } from "@shared/sound";
 import { Card } from "./ui";
 import "../styles/steer.css";
 
@@ -26,6 +26,20 @@ export function SoundCard({ sound, owner, onSave, hasSample = false }: { sound: 
         </div>
         <p className="hint" data-camera-setting>
           {CAMERA_HINT[sound.camera]}
+        </p>
+      </Card>
+      <Card>
+        <div className="set-label">Camera sound under a voice over</div>
+        <div className="hint">Only for clips you add a voice over to. You can still change it on each clip in Review.</div>
+        <div className="steer-chips" role="radiogroup" aria-label="Camera sound under a voice over">
+          {UNDER_VOICE.map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={(sound.under_voice ?? "off") === m} className={`steer-chip${(sound.under_voice ?? "off") === m ? " on" : ""}`} disabled={!owner} onClick={() => set({ under_voice: m })}>
+              {UNDER_VOICE_LABEL[m]}
+            </button>
+          ))}
+        </div>
+        <p className="hint" data-under-voice-setting>
+          {UNDER_VOICE_HINT[sound.under_voice ?? "off"]}
         </p>
       </Card>
       <Card>

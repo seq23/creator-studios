@@ -35,6 +35,8 @@
     "RESEND_API_KEY": "studio-file:RESEND_API_KEY",
     "STUDIO_EMAIL_FROM": "studio-file:STUDIO_EMAIL_FROM",
     "HF_TOKEN": "studio-file?:HF_TOKEN",
+    "GEMINI_API_KEY": "studio-file?:GEMINI_API_KEY",
+    "_gemini": "Gemini Flash first for AI writing and frame checks (Creator Studio rebuild phase 6, upgrade pinnedModels): a free Google AI Studio key from the 0600 file <secrets dir>/sample1/GEMINI_API_KEY. Without it Gemini is skipped and the pinned OpenRouter and Workers AI models answer. Google may use free-tier data and reviewers may read it.",
     "HIGGSFIELD_KEY_ID": "studio-file?:HIGGSFIELD_KEY_ID",
     "HIGGSFIELD_KEY_SECRET": "studio-file?:HIGGSFIELD_KEY_SECRET",
     "_higgsfield": "Owner's ruling 13 Nov 2026: Porch & Party uses the owner's own Higgsfield account, from the 0600 files <secrets dir>/sample1/HIGGSFIELD_KEY_ID and HIGGSFIELD_KEY_SECRET once she makes a key; until then the card reads Not connected and moving photos use the free method. Every other studio connects its own on Connections.",
@@ -55,7 +57,7 @@
     "postHour": 11
   },
   "sound": {
-    "_why": "Owner, 22 Oct 2026: this studio's phone videos carry only background talk, so the camera sound is off by default (music plays instead; a voice over is added), and voice overs use a stock voice (Kokoro preset, Apache-2.0) until the owner picks another or records her own (Settings > Sound). shared/sound.ts.",
+    "_why": "Owner, 22 Oct 2026: this studio's phone videos carry only background talk, so the camera sound is off by default (music plays instead; since 15 Dec 2026 a voice over is offered in Review and added only when she picks one, owner's \"Yes to both\"), and voice overs use a stock voice (Kokoro preset, Apache-2.0) until the owner picks another or records her own (Settings > Sound). shared/sound.ts.",
     "cameraSound": "off",
     "voice": {
       "source": "stock",
@@ -83,15 +85,19 @@
     "ownerFace": "show"
   },
   "whatsNew": {
-    "id": "2026-10-photo-posts",
+    "id": "2026-12-rebuild-phase-6",
     "title": "New in your studio",
     "lines": [
-      "Add a photo and the studio makes a few posts from it.",
-      "Posts go to Facebook, Instagram and TikTok on their own.",
-      "You get an email the day before. Tap Skip to stop one.",
-      "House numbers are blurred before anything posts."
+      "Each AI step now uses one named free model, so your hooks and captions keep the same voice from one upload to the next.",
+      "Your Brand examples now guide the captions too, not only which moments get picked.",
+      "Frame checks look at each frame on its own, which reads your videos more accurately.",
+      "Nothing you chose in Settings changed."
     ]
   },
+  "_upgrades": "The rebuild's new behaviors, each its own switch (shared/upgrades.ts). On here first; other studios stay as they are until turned on.",
+  "_clipsStudio": "Clipping from the main studio (rebuild phase 5, 15 Dec 2026): the Clipping item links to the host's clips studio, where its on switch lives. Needs upgrade clipsLink; the address comes from studios/clips.json's hostname (scripts/studio.mjs withClipsStudio).",
+  "clipsStudio": "clips",
+  "upgrades": { "pausePosting": true, "bulkCalendar": true, "postCheck": true, "smartFill": true, "emailDigest": true, "lanes": true, "workView": true, "keepPartly": true, "calendarQueue": true, "liveFeedback": true, "brandExamples": true, "longEdit": true, "voiceWhenChosen": true, "fewerClips": true, "clipsLink": true, "pinnedModels": true },
   "sponsorKind": "event",
   "_sponsorKind": "Get it sponsored (23 Oct 2026): a business, so the Brand deals card reads \"Get an event sponsored\" (shared/sponsored.ts).",
   "aiBudget": 2500,
@@ -99,18 +105,13 @@
   "_hostStorageGb": "This studio's share of the host's storage, in GB (owner, 21 Nov 2026: \"it needs to rotate out often and keep my storage way below free max\"): at most 1.5 each, all studios under 4 (tests/unit/host-storage.test.ts). Originals clear 7 days after their clips or 14 days after upload; past the share an upload points to Use your own storage (worker/domain/tidy.ts HOST_STORAGE).",
   "_aiBudget": "Neurons a day of the Cloudflare account's free 10,000 (owner, 23 Oct 2026: \"use the cloudflare free allowance too\"). The four shares sum to 8,500, leaving headroom; past 10,000 the account is billed, so worker/lib/freeAi.ts refuses any call this share cannot cover. Lowered from 3,500 to 2,500 on 2 Nov 2026 so Ashly Studio gets 1,000 within the 8,500 total.",
   "studioRules": {
-    "_why": "Owner's rulings 23 Oct 2026 (studio fix): the call to action rotates these phrases and points at the one universal request form, on the end card and in the caption; every clip says Made with AI; 15 to 30 distinct clips per dump; the review bar is 70; local words; no prices. Settings > Your clips changes them (shared/studioRules.ts). CTA phrases changed 7 Nov 2026 (P&P captions v3, owner: mimic the winners; \"Check your date\" is the site's button).",
+    "_why": "Owner's rulings 23 Oct 2026 (studio fix): the call to action rotates these phrases and points at the one universal request form, on the end card and in the caption; the review bar is 70; local words; no prices. Settings > Your clips changes them (shared/studioRules.ts). 15 Dec 2026, owner's \"Yes to both\": the October \"15 to 30 clips\" and \"Made with AI on every clip\" moved to the new defaults (5 to 8 clips with upgrade fewerClips; the AI label only on clips that use an AI picture or voice), so neither is set here. CTA phrases changed 7 Nov 2026 (P&P captions v3, owner: mimic the winners; \"Check your date\" is the site's button).",
     "cta_phrases": [
       "Check your date",
       "Tell us your date",
       "Request a quote"
     ],
     "cta_link": "https://porchandparty901.com/request",
-    "ai_note": "all",
-    "clip_target": {
-      "min": 15,
-      "max": 30
-    },
     "bar": 70,
     "place_words": [
       "Memphis",

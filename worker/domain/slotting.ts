@@ -17,6 +17,10 @@ export interface SchedulableClip {
   full?: boolean;
   /** Its kind (the clip type: moving photo, team working…), for the weekly mix. */
   kind?: string | null;
+  /** Smart fill: the season its words tie it to (shared/seasons.ts); it posts only inside that window. */
+  season?: import("@shared/seasons").SeasonKey | null;
+  /** Smart fill: its on-screen hook, for the posted-before near-duplicate check. */
+  hook?: string;
 }
 
 export interface PlannedPost {

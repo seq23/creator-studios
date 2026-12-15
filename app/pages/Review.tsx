@@ -19,6 +19,7 @@ import { FullVideoBody, type FullVideo } from "../components/FullVideoCard";
 import { LooksLikeLine } from "../components/LooksLikeLine";
 import type { LooksLike } from "@shared/looksLike";
 import { FIXES, FIX_KEYS, type FixKey } from "@shared/fixes";
+import { UNDER_VOICE, UNDER_VOICE_LABEL, type UnderVoice } from "@shared/sound";
 import "../styles/review.css";
 
 type Tab = "new" | "approved" | "rejected";
@@ -56,6 +57,8 @@ export interface ReviewClip extends ClipRow {
   /** The words of that voice over (Redo opens them to edit), and whether it was made automatically. */
   voice_script: string | null;
   voice_auto: boolean;
+  /** What she chose to play under that voice over: the camera's sound "off" (music instead) or "keep"; null = Settings → Sound. */
+  voice_camera?: UnderVoice | null;
   /** A full video for YouTube (the third door): never cut; its own card body. */
   full_video: FullVideo | null;
   /** Day 358: the video file was cleared 30 days after posting (cover, numbers and post link stay). */
@@ -92,6 +95,8 @@ interface ReviewList {
   total: number;
   limit: number;
   offset: number;
+  /** Settings → Sound: what plays under a voice over she adds, unless she picks otherwise. */
+  under_voice?: UnderVoice;
 }
 
 /** Page two onwards joins the groups already shown (a dump can straddle two pages). */
@@ -133,6 +138,8 @@ export function Review() {
   const [handoff, setHandoff] = useState<ReviewClip | null>(null);
   const [musicFor, setMusicFor] = useState<ReviewClip | null>(null);
   const [voiceFor, setVoiceFor] = useState<ReviewClip | null>(null);
+  // Camera sound under the voice overs "Add voice over to all clips" adds, per dump (default: Settings → Sound).
+  const [bulkCamera, setBulkCamera] = useState<Record<string, UnderVoice>>({});
   const [anotherFor, setAnotherFor] = useState<ReviewClip | null>(null);
   const [comparing, setComparing] = useState<ReviewClip | null>(null);
   const [startOver, setStartOver] = useState<{ dumpId: string; clips: number } | null>(null);
@@ -276,7 +283,7 @@ export function Review() {
 
   return (
     <div className="page review-page">
-      <PageHead title="New posts to look at" lede="Say yes to the ones you’d post and no to the rest. Nothing posts until you say yes.">
+      <PageHead title="New posts to look at" lede="Say yes to the clips you’d post and no to the rest. A clip posts only after your yes. Photo posts are the one exception: they go out on their own, and you can skip any one in Photos.">
         {tab === "new" && newIds.length > 0 ? (
           <>
             <button className="btn quiet" disabled={busy} onClick={() => setRejecting(newIds)}>
@@ -372,8 +379,19 @@ export function Review() {
           {g.dump.held_note ? <HeldNotice dumpId={g.dump.id} note={g.dump.held_note} onDone={list.reload} /> : null}
           {tab === "new" && g.dump.door !== "youtube" ? (
             <div className="row wrap review-dump-actions" data-dump-actions>
+              <span className="steer-chips" role="radiogroup" aria-label="Camera sound under these voice overs" data-bulk-camera>
+                <span className="hint">Camera sound under them:</span>
+                {UNDER_VOICE.map((m) => {
+                  const on = (bulkCamera[g.dump.id] ?? list.data?.under_voice ?? "off") === m;
+                  return (
+                    <button key={m} type="button" role="radio" aria-checked={on} className={`steer-chip${on ? " on" : ""}`} disabled={busy} onClick={() => setBulkCamera((b) => ({ ...b, [g.dump.id]: m }))}>
+                      {UNDER_VOICE_LABEL[m]}
+                    </button>
+                  );
+                })}
+              </span>
               <button className="btn quiet small" disabled={busy} onClick={() => run(async () => {
-                const r = await post<{ clips: number }>(`/api/dumps/${g.dump.id}/voice-all`);
+                const r = await post<{ clips: number }>(`/api/dumps/${g.dump.id}/voice-all`, { camera: bulkCamera[g.dump.id] ?? list.data?.under_voice ?? "off" });
                 if (!r.clips) throw new Error("Every clip in this dump already has a voice over, or has someone talking.");
               }, "Adding voice overs to this dump's clips, a few minutes. Each one plays here when it's in.")}>
                 Add voice over to all clips in this dump
@@ -402,6 +420,13 @@ export function Review() {
                 onAnother={() => setAnotherFor(c)}
                 onVoiceRedo={() => setVoiceFor(c)}
                 onVoiceAdd={() => setVoiceFor(c)}
+                underVoice={list.data?.under_voice ?? "off"}
+                onVoiceCamera={(camera) =>
+                  run(async () => {
+                    const r = await post<{ clip: ReviewClip | null }>(`/api/clips/${c.id}/voice-over/camera`, { camera });
+                    if (r.clip) replaceClip(r.clip);
+                  }, camera === "keep" ? "Putting the camera sound back under the voice over, a minute or two." : "Taking the camera sound out from under the voice over, music instead, a minute or two.")
+                }
                 onKeep={() => keep([c.id])}
                 onVoiceRemove={() =>
                   run(async () => {
@@ -526,6 +551,7 @@ export function Review() {
       {voiceFor ? (
         <VoiceOverModal
           clip={voiceFor}
+          underVoice={list.data?.under_voice ?? "off"}
           onClose={() => setVoiceFor(null)}
           onQueued={(updated) => {
             if (updated) replaceClip(updated);
@@ -591,6 +617,9 @@ function ClipCard(props: {
   onVoiceRedo: () => void;
   onVoiceAdd: () => void;
   onVoiceRemove: () => void;
+  /** Camera sound under her voice over, back on ("keep") or off (music instead); Settings → Sound sets where it starts. */
+  onVoiceCamera?: (camera: UnderVoice) => void;
+  underVoice?: UnderVoice;
   onDelete: () => void;
   onPlatform: (p: Platform) => void;
   onFullChanged: (u: unknown) => void;
@@ -698,6 +727,17 @@ function ClipCard(props: {
                 <button className="btn quiet small" disabled={busy || c.voice_over === "mixing"} onClick={props.onVoiceRedo}>
                   Redo voice over
                 </button>
+                {c.voice_over === "ready" && !c.muted && props.onVoiceCamera ? (
+                  (c.voice_camera ?? props.underVoice ?? "off") === "off" ? (
+                    <button className="btn quiet small" data-voice-camera="off" disabled={busy} onClick={() => props.onVoiceCamera!("keep")}>
+                      Camera sound is off under it · Turn it back on
+                    </button>
+                  ) : (
+                    <button className="btn quiet small" data-voice-camera="keep" disabled={busy} onClick={() => props.onVoiceCamera!("off")}>
+                      Camera sound is on under it · Turn it off
+                    </button>
+                  )
+                ) : null}
               </>
             ) : (
               <button className="btn quiet small" disabled={busy || !!c.pending_look || !!c.editing_note} onClick={props.onVoiceAdd}>
@@ -1168,9 +1208,11 @@ function StartOverModal({ dumpId, clips, onClose, onStarted }: { dumpId: string;
 }
 
 /** Redo a voice over: her words in a box (the script we wrote, or the one she wrote last), voiced and mixed again. */
-function VoiceOverModal({ clip, onClose, onQueued }: { clip: ReviewClip; onClose: () => void; onQueued: (updated: ReviewClip | null) => void }) {
+function VoiceOverModal({ clip, onClose, onQueued, underVoice = "off" }: { clip: ReviewClip; onClose: () => void; onQueued: (updated: ReviewClip | null) => void; underVoice?: UnderVoice }) {
   const toast = useToast();
   const adding = !clip.voice_over;
+  // What plays under the voice: her last pick on this clip, else Settings → Sound (default: camera off, music instead).
+  const [camera, setCamera] = useState<UnderVoice>(clip.voice_camera ?? underVoice);
   const [script, setScript] = useState(clip.voice_script ?? "");
   const [busy, setBusy] = useState(false);
   // Add voice over: a script to start from (the free AI, fitted to the clip), and whether her voice is saved.
@@ -1184,7 +1226,7 @@ function VoiceOverModal({ clip, onClose, onQueued }: { clip: ReviewClip; onClose
   async function save() {
     setBusy(true);
     try {
-      const r = await post<{ clip: ReviewClip | null }>(`/api/clips/${clip.id}/voice-over`, { script });
+      const r = await post<{ clip: ReviewClip | null }>(`/api/clips/${clip.id}/voice-over`, clip.muted ? { script } : { script, camera });
       onQueued(r.clip);
     } catch (e) {
       toast.bad(e);
@@ -1209,6 +1251,18 @@ function VoiceOverModal({ clip, onClose, onQueued }: { clip: ReviewClip; onClose
           {words} of about {most} words
         </span>
       </div>
+      {!clip.muted ? (
+        <div className="field">
+          <span className="set-label">Camera sound under it</span>
+          <div className="steer-chips" role="radiogroup" aria-label="Camera sound under the voice over" data-voice-camera-pick>
+            {UNDER_VOICE.map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={camera === m} className={`steer-chip${camera === m ? " on" : ""}`} onClick={() => setCamera(m)}>
+                {UNDER_VOICE_LABEL[m]}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="btn-row">
         <button className="btn" data-primary disabled={busy || words === 0} onClick={save}>
           {busy ? "Starting…" : adding ? "Voice it and mix it in" : "Re-voice and re-mix"}

@@ -31,6 +31,7 @@ export function Settings() {
   const [draft, setDraft] = useState<SettingsShape | null>(null);
   const [emails, setEmails] = useState("");
   const [helper, setHelper] = useState("");
+  const [tags, setTags] = useState("");
   const owner = me?.role === "owner";
   // Open mode has no login, so the helper is who "Email my helper" writes to, not a second login.
   const openMode = me?.authMode === "open";
@@ -40,6 +41,7 @@ export function Settings() {
       setDraft(s.data);
       setEmails(s.data.notify_emails.join(", "));
       setHelper(s.data.helper_email ?? "");
+      setTags((s.data.approved_hashtags ?? []).join(" "));
     }
   }, [s.data]);
 
@@ -85,6 +87,31 @@ export function Settings() {
         <div className="settings-col">
           <section className="section">
             <h2>Posting</h2>
+            {draft.upgrades?.pausePosting ? (
+              <Card>
+                {/* The studio-wide stop (phase 1): off = nothing new goes out anywhere; Buffer gives back what it holds. */}
+                <Switch
+                  label="Posting on"
+                  hint={draft.posting_on === false ? "Paused. Nothing new goes out to TikTok, Instagram or YouTube. Posts loaded into Buffer came back to your calendar and wait there. Turn it on and they go out again." : "On = posts go out on their own at their times. Turn it off to stop all posting at once; nothing is lost."}
+                  checked={draft.posting_on !== false}
+                  onChange={(v) => owner && save({ posting_on: v })}
+                />
+              </Card>
+            ) : null}
+            {draft.upgrades?.postCheck ? (
+              <Card>
+                <div className="field">
+                  <label htmlFor="tags">Hashtags you allow</label>
+                  <div className="set-input-row">
+                    <input id="tags" className="input" value={tags} placeholder="#partyrentals #memphisevents" onChange={(e) => setTags(e.target.value)} disabled={!owner} />
+                    <button className="btn quiet" disabled={!owner} onClick={() => save({ approved_hashtags: tags.split(/[\s,]+/).filter(Boolean) })}>
+                      Save
+                    </button>
+                  </div>
+                  <div className="hint">Every post is checked right before it goes out: stock filler words are never posted, and only these hashtags go with it. Empty = the studio leaves out tags that say nothing (#creator, #fyp, your city alone).</div>
+                </div>
+              </Card>
+            ) : null}
             <Card>
               {PLATFORMS.map((p) => (
                 <div key={p} className="set-row">
@@ -136,6 +163,27 @@ export function Settings() {
                   <span>weeks</span>
                 </div>
               </div>
+              {draft.upgrades?.emailDigest ? (
+                <div className="set-row" data-digest>
+                  <div className="set-text">
+                    <div className="set-label">One email a day, only when there is news</div>
+                    <div className="hint">What went out, what is coming and anything that needs you, in one email. Sign-in codes and “posting stopped” still come at once, at most one an hour.</div>
+                  </div>
+                  <div className="row">
+                    <select className="input" aria-label="How often" value={draft.digest_days ?? "daily"} disabled={!owner} onChange={(e) => save({ digest_days: e.target.value as "daily" | "monday" })}>
+                      <option value="daily">Each day</option>
+                      <option value="monday">Mondays only</option>
+                    </select>
+                    <select className="input" aria-label="What time" value={draft.digest_hour ?? 8} disabled={!owner} onChange={(e) => save({ digest_hour: Number(e.target.value) })}>
+                      {Array.from({ length: 17 }, (_, i) => i + 5).map((h) => (
+                        <option key={h} value={h}>
+                          {h === 12 ? "12 noon" : h < 12 ? `${h} am` : `${h - 12} pm`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ) : null}
               <div className="field">
                 <label htmlFor="emails">Emails go to</label>
                 <div className="set-input-row">
@@ -153,13 +201,41 @@ export function Settings() {
             <h2>Features</h2>
             <Card>
               <Switch label="Automatic voice overs" hint={AUTO_VOICE_HINT} checked={draft.features.voice} onChange={(v) => owner && save({ features: { ...draft.features, voice: v } })} />
+              <div className="set-row" data-voice-mode>
+                <div className="set-text">
+                  <div className="set-label">How voice overs are added</div>
+                  <div className="hint">With Offer, a quiet clip shows a voice over choice in Review and nothing is added until you pick one. With Add them for me, quiet clips get one on their own.</div>
+                </div>
+                <select className="input" aria-label="How voice overs are added" value={draft.voice_mode ?? "offer"} disabled={!owner} onChange={(e) => save({ voice_mode: e.target.value as "auto" | "offer" })}>
+                  <option value="offer">Offer them in Review</option>
+                  <option value="auto">Add them for me</option>
+                </select>
+              </div>
+              {draft.upgrades?.longEdit ? (
+                <div className="set-row" data-long-edit>
+                  <div className="set-text">
+                    <div className="set-label">Long YouTube videos</div>
+                    <div className="hint">Edited trims long pauses, retakes and filler lines and matches the chapters to the cuts. The whole video is always kept, so you can pick it in Review.</div>
+                  </div>
+                  <div className="row">
+                    <select className="input" aria-label="Long YouTube videos" value={draft.long_edit?.mode ?? "edited"} disabled={!owner} onChange={(e) => save({ long_edit: { ...(draft.long_edit ?? { mode: "edited", hook: true }), mode: e.target.value as "edited" | "whole" } })}>
+                      <option value="edited">Edited for me</option>
+                      <option value="whole">Post them whole</option>
+                    </select>
+                    <select className="input" aria-label="Teaser up front" value={draft.long_edit?.hook === false ? "no" : "yes"} disabled={!owner || draft.long_edit?.mode === "whole"} onChange={(e) => save({ long_edit: { ...(draft.long_edit ?? { mode: "edited", hook: true }), hook: e.target.value === "yes" } })}>
+                      <option value="yes">With a short teaser up front</option>
+                      <option value="no">No teaser</option>
+                    </select>
+                  </div>
+                </div>
+              ) : null}
               {voiceState.data?.auto === "on" && voiceState.data.hasSample === false ? (
                 <p className="hint" data-auto-voice="studio_voice">
                   {NO_RECORDING_HINT} <Link to="/voice#voice-steps">Record your voice</Link>
                 </p>
               ) : null}
               <Switch label="Deeper web research" hint="Off = the brief uses the free web search only. On = Perplexity search through OpenRouter too, about $0.25 per brief, only when OpenRouter is connected." checked={draft.features.deeper_research} onChange={(v) => owner && save({ features: { ...draft.features, deeper_research: v } })} />
-              <Switch label="Weekly recap email" hint="Off = no Monday email. On = every Monday: last week’s top clip, runway, what’s scheduled." checked={draft.features.weekly_recap} onChange={(v) => owner && save({ features: { ...draft.features, weekly_recap: v } })} />
+              <Switch label="Weekly recap email" hint={draft.upgrades?.emailDigest ? "On = Monday’s daily email also carries last week’s top clip, runway and what’s scheduled. Off = left out." : "Off = no Monday email. On = every Monday: last week’s top clip, runway, what’s scheduled."} checked={draft.features.weekly_recap} onChange={(v) => owner && save({ features: { ...draft.features, weekly_recap: v } })} />
             </Card>
             <Card>
               <div className="set-row">

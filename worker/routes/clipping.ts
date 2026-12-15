@@ -22,6 +22,8 @@ import {
   type CampaignInput,
 } from "../lib/clipping";
 import { getBuffer } from "../services/buffer";
+import { upgradesFor } from "../lib/upgrades";
+import { addCampaignByLink, deletePayout, ledger, markSubmission, recordPayout, submissions, type PayoutInput } from "../lib/clipBusiness";
 import type { Stopped } from "@shared/clipping";
 
 /** A named stop: its code for the app and tests, its plain-words reason for her. */
@@ -51,6 +53,47 @@ clipping.post("/campaigns", async (c) => {
   const r = await addCampaign(c.env, body);
   if (!r.ok) return fail(c, 422, r.reason);
   return c.json({ id: r.id });
+});
+
+// Clipping as a business (rebuild phase 5, upgrade clipBusiness): a campaign by its link from any
+// marketplace, her own mark that a posted clip was submitted, and the earnings ledger. 404 without
+// the upgrade, so a studio that does not have it sees nothing new.
+const BUSINESS_OFF = "This studio does not have campaign links, submissions or the earnings ledger yet.";
+const business = async (c: Context<{ Bindings: Env; Variables: Vars }>, next: () => Promise<void>) => {
+  if (!upgradesFor(c.env).clipBusiness) return fail(c, 404, BUSINESS_OFF);
+  await next();
+};
+
+clipping.post("/campaigns/link", business, async (c) => {
+  const body = await readJson<CampaignInput>(c);
+  if (!body) return fail(c, 400, "Send the campaign's link.");
+  const r = await addCampaignByLink(c.env, body);
+  if (!r.ok) return fail(c, 422, r.reason);
+  return c.json({ id: r.id, marketplace: r.marketplace });
+});
+
+clipping.get("/submissions", business, async (c) => c.json(await submissions(c.env)));
+
+clipping.post("/submissions/:postId", business, async (c) => {
+  const body = await readJson<{ status?: unknown }>(c);
+  const r = await markSubmission(c.env, c.req.param("postId") ?? "", body?.status);
+  if (!r.ok) return fail(c, r.code, r.reason);
+  return c.json({ status: r.status });
+});
+
+clipping.get("/ledger", business, async (c) => c.json(await ledger(c.env)));
+
+clipping.post("/payouts", business, async (c) => {
+  const body = await readJson<PayoutInput>(c);
+  if (!body) return fail(c, 400, "Send the payout.");
+  const r = await recordPayout(c.env, body);
+  if (!r.ok) return fail(c, 422, r.reason);
+  return c.json({ id: r.id });
+});
+
+clipping.delete("/payouts/:id", business, async (c) => {
+  if (!(await deletePayout(c.env, c.req.param("id") ?? ""))) return fail(c, 404, "That payout is gone.");
+  return c.json({ ok: true });
 });
 
 /** The rules are shown before any clipping: opening them records that they were read. */

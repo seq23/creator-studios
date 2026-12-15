@@ -13,6 +13,10 @@ keywords: more like this, less like this, move, reschedule, remove, delete post,
 
 Open **Posts**. Every post that is coming is listed, soonest first. Tap **Open ›** on the one you want to change.
 
+To change several at once, tap **Select** (when your studio has it), tick the posts or pick a whole day, platform, kind or everything from one video, then choose **Take off**, **Skip a week**, **Move…**, **Change words…**, **Change hashtags…** or **Make again…**. What you take off stays off: neither the studio nor **Fill the calendar** puts it back.
+
+When your studio has **Lanes**, the chips above the list show one kind of post at a time, such as only Instagram Reels.
+
 ## Move it to another day
 
 ![Step 2](/help/screenshots/move-or-remove-a-post-2.png)
@@ -20,6 +24,8 @@ Open **Posts**. Every post that is coming is listed, soonest first. Tap **Open �
 <!-- target: #move-day -->
 
 Pick a new day under **Move to another day** and tap **Move**. It keeps the same time. On a computer you can also tap **Week** and drag it.
+
+When your studio has it, you can also drag a post in the **List** view onto another day, or onto **Drop here to take it off**. To make a clip again without losing its day and time, tick what to redo under **Redo now** (the cut, the caption, the hashtags or the voice) and tap **Redo now**. It shows **Being made again** and goes out in the same slot once it's ready.
 
 ## Or swap two posts
 
