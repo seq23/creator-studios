@@ -75,6 +75,14 @@ import { cleanScript, ctaTurnFor } from "@shared/clipWords";
 import { clipCode } from "@shared/clipNumber";
 import { keepVersion } from "../lib/clipVersions";
 import { PROFILE_IN_USE } from "../lib/profileInUse";
+import { steeringProfile } from "../lib/steering";
+
+/** The brand profile a cut reads, with her Brand examples and recent thumbs where the switches are on. */
+async function withSteering(env: Env, sections: Record<string, string> | null, dumpId: string): Promise<Record<string, string> | null> {
+  const extra = await steeringProfile(env, dumpId).catch(() => ({}) as Record<string, string>);
+  if (!Object.keys(extra).length) return sections;
+  return { ...(sections ?? {}), ...extra };
+}
 
 /** A cut job's ref: a dump ("dmp_…"), or one clip of it to re-render ("dmp_…/clp_…"). */
 export function parseCutRef(refId: string | null): { dumpId: string; clipId: string | null; import: boolean; again: boolean } | null {
@@ -387,7 +395,9 @@ async function buildDumpSpec(env: Env, jobId: string, dumpId: string): Promise<C
     notes: dump.notes,
     assets,
     skipped_assets: skipped,
-    brand_profile: sections,
+    // Her Brand examples and recent thumbs ride with the profile (switches brandExamples, liveFeedback):
+    // the moment picker reads the whole profile and the caption writer names both keys (jobs/cut.py).
+    brand_profile: await withSteering(env, sections, dump.id),
     brief: brief ? parseJson<unknown>(brief.body, null) : null,
     weekly_caps: s.weekly_caps,
     weekly_need: need,
@@ -1375,7 +1385,7 @@ export const AGAIN_FAILED = "The new version didn't finish, so your clip is unch
  * in Review, its platforms and its status stay); the old files go once the new ones are in.
  */
 async function applyAgain(env: Env, jobId: string, dumpId: string, clipId: string, result: unknown): Promise<void> {
-  const clip = await env.DB.prepare("SELECT id, status, r2_key, cover_r2_key, asset_id, rerender_job_id, auto_redo_job_id, caption, hashtags, keep_words_on_again, EXISTS (SELECT 1 FROM posts p WHERE p.clip_id = clips.id) AS in_posts FROM clips WHERE id = ? AND dump_id = ?").bind(clipId, dumpId).first<{ id: string; status: string; r2_key: string; cover_r2_key: string | null; asset_id: string; rerender_job_id: string | null; auto_redo_job_id: string | null; caption: string; hashtags: string; keep_words_on_again: number; in_posts: number }>();
+  const clip = await env.DB.prepare("SELECT id, status, r2_key, cover_r2_key, asset_id, rerender_job_id, auto_redo_job_id, caption, hashtags, keep_words_on_again, redo_keep, EXISTS (SELECT 1 FROM posts p WHERE p.clip_id = clips.id) AS in_posts FROM clips WHERE id = ? AND dump_id = ?").bind(clipId, dumpId).first<{ id: string; status: string; r2_key: string; cover_r2_key: string | null; asset_id: string; rerender_job_id: string | null; auto_redo_job_id: string | null; caption: string; hashtags: string; keep_words_on_again: number; redo_keep: string | null; in_posts: number }>();
   const got = (result as { again?: unknown } | null)?.again;
   const { results: dumpAssets } = await env.DB.prepare("SELECT id FROM assets WHERE dump_id = ?").bind(dumpId).all<{ id: string }>();
   const rules = await readStudioRules(env);
@@ -1395,6 +1405,12 @@ async function applyAgain(env: Env, jobId: string, dumpId: string, clipId: strin
   // Partly keep → Recut, keep the caption: the new cut, with the caption and hashtags she had.
   const keepWords = !!clip.keep_words_on_again;
   if (keepWords) Object.assign(fresh, { caption: clip.caption, hashtags: clip.hashtags, words_pending: false });
+  else if (clip.redo_keep) {
+    // Redo now with a new cut (switch calendarQueue): the caption or hashtags she did not ask for stay.
+    const keep = parseJson<string[]>(clip.redo_keep, []);
+    if (keep.includes("caption")) fresh.caption = clip.caption;
+    if (keep.includes("hashtags")) fresh.hashtags = clip.hashtags;
+  }
   await env.DB.prepare(
     `UPDATE clips SET asset_id = ?, start_s = ?, end_s = ?, recipe = ?, hook_text = ?, hook_alt = ?, caption = ?, hashtags = ?, score = ?, r2_key = ?, cover_r2_key = ?, look = ?, parts = ?, layout = ?,
        music = ?, speech = ?, muted = ?, shape = ?, service = ?, on_screen = ?, part_assets = ?, hidden_reason = ?, hidden = ?, pending_look = NULL, pending_layout = NULL, pending_music = NULL, rerender_job_id = NULL, rerender_error = NULL, media_version = media_version + 1, edited_with = NULL,

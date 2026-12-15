@@ -941,7 +941,7 @@ clips.get("/:id/cells", async (c) => {
 
 type Ctx = Context<{ Bindings: Env; Variables: Vars }>;
 
-interface RerenderRow {
+export interface RerenderRow {
   id: string;
   dump_id: string;
   status: ClipStatus;
@@ -952,7 +952,7 @@ interface RerenderRow {
   edited_with: string | null;
 }
 
-async function rerenderRow(env: Env, id: string): Promise<RerenderRow | null> {
+export async function rerenderRow(env: Env, id: string): Promise<RerenderRow | null> {
   return env.DB.prepare("SELECT c.id, c.dump_id, c.status, c.look, c.layout, c.pending_look, c.edited_with, a.raw_deleted_at FROM clips c JOIN assets a ON a.id = c.asset_id WHERE c.id = ?")
     .bind(id)
     .first<RerenderRow>();
@@ -1098,7 +1098,7 @@ async function againWithNotes(c: Ctx, id: string, row: RerenderRow | null, notes
 type Started = { ok: true; jobId: string } | { ok: false; status: 404 | 409 | 422 | 502; error: string; guide: string };
 
 /** Start Try another version with notes; the sentence she sees when it can't start. Shared by the clip and partly-keep routes. */
-async function startAgain(env: Env, id: string, row: RerenderRow | null, notes: string, fixes: FixKey[], actor: string): Promise<Started> {
+export async function startAgain(env: Env, id: string, row: RerenderRow | null, notes: string, fixes: FixKey[], actor: string): Promise<Started> {
   const refused = againRefusal(row ? { ...row, in_buffer: await lockedByBuffer(env, id) } : null);
   if (refused) return { ok: false, ...refused, guide: "review-and-approve-clips" };
   // pending_look keeps its current look: Review shows "working on it" and the buttons wait.

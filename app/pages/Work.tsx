@@ -11,6 +11,7 @@ import { get, post } from "../lib/api";
 import { plural } from "../lib/format";
 import { Empty, HelpButton, Modal, Notice, PageHead, Skeleton, useLoad, useToast } from "../components/ui";
 import type { WorkStage } from "@shared/work";
+import { MAX_REASON_CHARS } from "@shared/feedback";
 import "../styles/lanes.css";
 
 interface WorkDump {
@@ -48,6 +49,8 @@ interface WorkClip {
   problem: string | null;
   full_video: boolean;
   locked: boolean;
+  thumb?: 1 | -1 | null;
+  thumb_reason?: string;
 }
 
 interface WorkDetail {
@@ -56,6 +59,7 @@ interface WorkDetail {
   clips: WorkClip[];
   passed_over: WorkClip[];
   left_out: string;
+  feedback_on?: boolean;
 }
 
 const busyStage = (stages: WorkStage[]) => stages.some((s) => s.state === "working");
@@ -155,6 +159,21 @@ function WorkOne({ id }: { id: string }) {
       ids.length === 1 ? post(`/api/clips/${ids[0]}/partly`, { mode, ...extra }) : post("/api/clips/bulk", { action: mode, ids, ...extra }),
     );
 
+  // Thumbs while it makes (switch "liveFeedback"): a thumb and a short reason steer the clips still
+  // being written for this upload and the next cuts. Optional: nothing waits on it.
+  const thumbs = async (clipId: string, thumb: 1 | -1 | 0, reason: string) => {
+    setBusy(true);
+    try {
+      const r = await post<{ ok: true; thumb: number; waiting: number }>(`/api/work/${id}/feedback`, { clip_id: clipId, thumb, reason });
+      toast.ok(thumb === 0 ? "Thumb taken off" : r.waiting ? `Noted. ${plural(r.waiting, "clip")} still being made will follow it.` : "Noted. Your next uploads will follow it.");
+      one.reload();
+    } catch (e) {
+      toast.bad(e, "That didn’t save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (one.error) return <div className="page work"><Notice tone="warn">That upload is gone or didn’t load. <Link to="/work">Back to Work</Link></Notice></div>;
   if (!one.data) return <div className="page work"><Skeleton blocks={3} /></div>;
   const d = one.data;
@@ -172,6 +191,7 @@ function WorkOne({ id }: { id: string }) {
       onKeep={() => keep([c.id])}
       onDelete={() => remove([c.id])}
       onPartly={(m) => (m === "trim" ? setTrimming(c) : partly([c.id], m))}
+      onThumb={d.feedback_on ? (thumb, reason) => thumbs(c.id, thumb, reason) : undefined}
     />
   );
   return (
@@ -227,7 +247,7 @@ function WorkOne({ id }: { id: string }) {
 
 const ts = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-function ClipCard({ clip: c, picked, onPick, busy, onKeep, onDelete, onPartly }: { clip: WorkClip; picked: boolean; onPick: (on: boolean) => void; busy: boolean; onKeep: () => void; onDelete: () => void; onPartly: (m: PartlyMode) => void }) {
+function ClipCard({ clip: c, picked, onPick, busy, onKeep, onDelete, onPartly, onThumb }: { clip: WorkClip; picked: boolean; onPick: (on: boolean) => void; busy: boolean; onKeep: () => void; onDelete: () => void; onPartly: (m: PartlyMode) => void; onThumb?: (thumb: 1 | -1 | 0, reason: string) => void }) {
   const done = c.status === "approved" || c.status === "scheduled" || c.status === "posted";
   const can = !c.working && !c.locked && !c.full_video;
   return (
@@ -275,8 +295,33 @@ function ClipCard({ clip: c, picked, onPick, busy, onKeep, onDelete, onPartly }:
         ) : null}
         <button className="btn small danger quiet" disabled={busy} onClick={onDelete}>Delete</button>
       </div>
+      {onThumb ? <Thumbs clip={c} busy={busy} onThumb={onThumb} /> : null}
       {c.locked ? <p className="hint">Lined up to go out: take it off the Calendar to change it.</p> : null}
     </article>
+  );
+}
+
+function Thumbs({ clip: c, busy, onThumb }: { clip: WorkClip; busy: boolean; onThumb: (thumb: 1 | -1 | 0, reason: string) => void }) {
+  const [reason, setReason] = useState(c.thumb_reason ?? "");
+  useEffect(() => setReason(c.thumb_reason ?? ""), [c.thumb_reason]);
+  const press = (t: 1 | -1) => onThumb(c.thumb === t ? 0 : t, reason);
+  return (
+    <div className="thumbs" data-thumbs={c.id}>
+      <span className="hint">More like this?</span>
+      <button className="btn small quiet" aria-pressed={c.thumb === 1} disabled={busy} onClick={() => press(1)} data-thumb="up">Thumbs up</button>
+      <button className="btn small quiet" aria-pressed={c.thumb === -1} disabled={busy} onClick={() => press(-1)} data-thumb="down">Thumbs down</button>
+      <input
+        type="text"
+        maxLength={MAX_REASON_CHARS}
+        placeholder="Why, in a few words (optional)"
+        aria-label={`Why, for clip ${c.code}`}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        onBlur={() => {
+          if (c.thumb && reason.trim() !== (c.thumb_reason ?? "")) onThumb(c.thumb, reason);
+        }}
+      />
+    </div>
   );
 }
 

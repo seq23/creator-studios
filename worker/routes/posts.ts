@@ -18,6 +18,8 @@ import { weekBounds, zonedToUtc, type PlannedPost, type SchedulableClip } from "
 import { ACTIVE_STATUSES, capRefusal, fillWeek, localDate, moveToDate, openSlots, pickSlotTable, type ExistingPost, type SmartFill } from "../domain/sync";
 import { inSeason, seasonOf } from "@shared/seasons";
 import { upgradesFor } from "../lib/upgrades";
+import { redoNow } from "../lib/redoNow";
+import { cleanRedoParts } from "@shared/redoNow";
 import { replaceWords, retag, type RetagMode } from "@shared/retag";
 import { isFinalCaption } from "@shared/postText";
 import { editCaption, movePost, skipPost } from "../lib/photoPosts";
@@ -591,6 +593,31 @@ posts.post("/bulk", async (c) => {
   if (action === "take_off" || action === "skip" || action === "move" || action === "redo") await followYouTube(env, [...touchedClips]);
   return c.json({ ok: true, action, done, skipped });
 });
+
+/**
+ * Redo now (switch calendarQueue, lib/redoNow.ts): make the cut, the caption, the hashtags or the
+ * voice over of one queued post again. The post keeps its day and time; it waits out of Buffer until
+ * the clip is ready, then goes out as planned.
+ */
+posts.post("/:id/redo-now", async (c) => {
+  if (!upgradesFor(c.env).calendarQueue) return fail(c, 404, "Redo now is not on for this studio yet.", "move-or-remove-a-post");
+  const id = c.req.param("id");
+  if (id.startsWith("spo_")) return fail(c, 422, "Photo posts are not made again here. Edit its words instead.", "edit-a-caption");
+  const body = await readJson<{ parts?: unknown }>(c);
+  const parts = cleanRedoParts(body?.parts);
+  if (!parts.length) return fail(c, 400, "Pick what to make again: the cut, the caption, the hashtags or the voice over.", "move-or-remove-a-post");
+  const r = await redoNow(c.env, id, parts, c.get("user").email);
+  if (!r.ok) return fail(c, (r.status ?? 409) as 404 | 409, r.error ?? "That could not start.", "move-or-remove-a-post");
+  // New words only: write them now when there is time, so the sheet shows them (the hourly run does it otherwise).
+  if (!r.started.includes("cut") && (r.started.includes("caption") || r.started.includes("hashtags"))) {
+    const { wordsPass } = await import("../lib/wordsPass");
+    await wordsPass(c.env, new Date(), { deadline: Date.now() + REDO_WORDS_BUDGET_MS }).catch(() => log.warn("posts.redo_words_failed"));
+  }
+  return c.json({ ok: true, started: r.started, skipped: r.skipped });
+});
+
+/** How long Redo now waits for new words before answering (the rest are written within the hour). */
+export const REDO_WORDS_BUDGET_MS = 15_000;
 
 /** "Try again" on a failed post: back to planned with a fresh retry budget. */
 posts.post("/:id/retry", async (c) => {

@@ -25,6 +25,8 @@ export interface Me {
   /** This studio has Lanes and the Work view (registry upgrades "lanes"/"workView"; shared/upgrades.ts). Not a Settings switch. */
   lanes?: boolean;
   workView?: boolean;
+  /** This studio has the Brand examples page (registry upgrade "brandExamples"). Not a Settings switch. */
+  brandExamples?: boolean;
 }
 
 export interface Features {

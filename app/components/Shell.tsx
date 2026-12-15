@@ -24,7 +24,7 @@ interface NavItem {
   badge?: (s: ShellCounts) => string | number | undefined;
   group: "daily" | "business" | "setup";
   /** Shown only in a studio whose registry has this part (Me.clipping): its make-up, never a Settings switch. */
-  needs?: "clipping" | "lanes" | "workView";
+  needs?: "clipping" | "lanes" | "workView" | "brandExamples";
 }
 
 const NAV: NavItem[] = [
@@ -40,6 +40,8 @@ const NAV: NavItem[] = [
   { to: "/photos", label: "Photo sets", icon: "photo", group: "business" },
   { to: "/deals", label: "Deals", icon: "deals", badge: (s) => s.followups || undefined, group: "business" },
   { to: "/brain", label: "Client Brain", icon: "brain", group: "business" },
+  // The rebuild (phase 3): links to videos she likes, read when moments and words are picked.
+  { to: "/brand-examples", label: "Brand examples", icon: "brain", group: "business", needs: "brandExamples" },
   { to: "/research", label: "Research", icon: "research", group: "business" },
   { to: "/stats", label: "Stats", icon: "stats", group: "business" },
   { to: "/voice", label: "Voice overs", icon: "voice", group: "business" },

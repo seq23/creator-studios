@@ -21,6 +21,12 @@ export const UPGRADE_KEYS = [
   "workView",
   /** Partly keep a clip: trim it, keep the cut with new words, or recut it keeping the caption. */
   "keepPartly",
+  /** The Calendar as a queue: Redo now on a queued post (keeps its slot) and drag to move or take off. */
+  "calendarQueue",
+  /** Thumbs up or down with a reason on clips while an upload is still being made; it steers the rest. */
+  "liveFeedback",
+  /** A Brand examples page: links to videos she likes and why, read when moments and words are picked. */
+  "brandExamples",
 ] as const;
 export type UpgradeKey = (typeof UPGRADE_KEYS)[number];
 export type Upgrades = Record<UpgradeKey, boolean>;
