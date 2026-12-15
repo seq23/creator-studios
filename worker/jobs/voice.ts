@@ -7,7 +7,7 @@ import type { Env } from "../env";
 import { log } from "../lib/log";
 import { recordEvent, setHealth } from "../lib/db";
 import { nowIso } from "../lib/ids";
-import { applyBatch, batchFailed, buildBatchSpec, fakeBatch } from "./voice_batch";
+import { applyBatch, batchFailed, buildBatchSpec, fakeBatch, underFor } from "./voice_batch";
 
 /** "auto/<batch>": one run voices every clip of a batch (automatic voice overs, redo in Review). */
 const batchOf = (refId: string | null) => (refId?.startsWith("auto/") ? refId.slice(5) : null);
@@ -21,11 +21,13 @@ interface NarrationDb {
   r2_key: string | null;
   clip_id: string | null;
   mix_status: string | null;
+  /** What she chose to play under it when she added it (NULL = Settings → Sound). */
+  camera_under: "off" | "keep" | null;
 }
 
 async function narration(env: Env, id: string | null): Promise<NarrationDb | null> {
   if (!id) return null;
-  return env.DB.prepare("SELECT id, script, status, r2_key, clip_id, mix_status FROM narrations WHERE id = ?").bind(id).first<NarrationDb>();
+  return env.DB.prepare("SELECT id, script, status, r2_key, clip_id, mix_status, camera_under FROM narrations WHERE id = ?").bind(id).first<NarrationDb>();
 }
 
 /** Where the clip with her voice over mixed in is written (the job may write only this). */
@@ -68,10 +70,12 @@ export const voiceJob: JobHandler = {
     if (batch) return buildBatchSpec(env, jobId, batch);
     const n = await narration(env, refId);
     if (n && wantsMix(n)) {
-      const clip = await env.DB.prepare("SELECT r2_key FROM clips WHERE id = ? AND status != 'deleted'").bind(n.clip_id).first<{ r2_key: string }>();
+      const clip = await env.DB.prepare("SELECT id, r2_key, muted, music FROM clips WHERE id = ? AND status != 'deleted'").bind(n.clip_id).first<{ id: string; r2_key: string; muted: number | null; music: string | null }>();
       if (!clip) throw new Error("the clip for this voice over is gone");
       // The script rides along: its words are burned on screen while it is mixed (jobs/vo_words.py, Follow-on V).
-      return { job_id: jobId, ref_id: refId, type: "voice", mode: "mix", narration_id: n.id, clip_key: clip.r2_key, narration_key: n.r2_key, output_key: mixedKey(n.id), script: n.script };
+      // under/music: what she chose when she added it (else Settings → Sound): the camera's sound off under the voice, music instead, or kept quietly.
+      const mixUnder = await underFor(env, clip, n.camera_under ?? undefined);
+      return { job_id: jobId, ref_id: refId, type: "voice", mode: "mix", narration_id: n.id, clip_key: clip.r2_key, narration_key: n.r2_key, output_key: mixedKey(n.id), under: mixUnder.under, music_key: mixUnder.music, script: n.script };
     }
     const v = await env.DB.prepare("SELECT sample_r2_key, consent_at, model_r2_key FROM voice WHERE id = 1").first<{ sample_r2_key: string | null; consent_at: string | null; model_r2_key: string | null }>();
     if (!n || !v?.sample_r2_key || !v.consent_at) throw new Error("no consented voice sample or narration");

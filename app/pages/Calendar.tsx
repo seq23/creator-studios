@@ -7,7 +7,8 @@
 // own) and answers with one of three true things (shared/posts.ts fillLine). The weekly limits are
 // words, not a score. Times are the audience's local time.
 import { useMemo, useState, type DragEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { isLaneKey, LANES, type LaneKey } from "@shared/lanes";
 import { useApp } from "../state";
 import type { ClipRow, PostRow, SettingsShape } from "@shared/types";
 import { get, patch, post } from "../lib/api";
@@ -22,6 +23,7 @@ import { CalendarHistory } from "../components/CalendarHistory";
 import { ToFilm } from "../components/ToFilm";
 import { BulkBar, QuickSelect } from "../components/CalendarSelect";
 import "../styles/calendar.css";
+import "../styles/lanes.css";
 
 type PoolClip = Pick<ClipRow, "id" | "hook_text" | "cover_url" | "recipe" | "door" | "platforms" | "score"> & { clip_label?: string };
 type View = "list" | "week" | "month";
@@ -67,6 +69,17 @@ export function Calendar() {
   const tz = settings.data?.audience_timezone ?? "America/New_York";
   const today = ymdIn(new Date(), tz);
   const [view, setView] = useState<View>("list");
+  // Lanes (switch "lanes"): show one lane's posts (?lane= from the Lanes screen), or all of them.
+  const [params, setParams] = useSearchParams();
+  const laneParam = params.get("lane");
+  const lane: LaneKey | null = isLaneKey(laneParam) ? laneParam : null;
+  const inLane = (p: PostItem) => !lane || !settings.data?.upgrades?.lanes || p.lane === lane;
+  const pickLane = (k: LaneKey | null) => {
+    const next = new URLSearchParams(params);
+    if (k) next.set("lane", k);
+    else next.delete("lane");
+    setParams(next, { replace: true });
+  };
   const [anchor, setAnchor] = useState<string | null>(null); // a day inside the shown week/month
   const at = anchor ?? today;
 
@@ -148,6 +161,49 @@ export function Calendar() {
     }
   }
 
+  // The Calendar as a queue (switch calendarQueue): in the list, drag a post onto another day to move
+  // it, or onto Take off. The sheet's Move and Take off do the same without dragging.
+  const queue = !!settings.data?.upgrades?.calendarQueue;
+  const [dragging, setDragging] = useState<string | null>(null);
+  const listItem = (id: string) => [...(list.data?.posts ?? []), ...(list.data?.blocked ?? []).flatMap((g) => g.posts)].find((x) => x.id === id) ?? null;
+  async function listMove(id: string, day: string) {
+    const p = listItem(id);
+    if (!p || !p.can.move || ymdIn(new Date(p.scheduled_at), tz) === day) return;
+    try {
+      await (p.source === "clip" ? patch(`/api/posts/${p.id}`, { date: day }) : patch(`/api/photos/posts/${p.id}/move`, { date: day }));
+      toast.ok(`Moved to ${dayLabel(day)}.`);
+      reload();
+    } catch (e) {
+      toast.bad(e);
+    }
+  }
+  async function listTakeOff(id: string) {
+    const p = listItem(id);
+    if (!p || !p.can.remove) return;
+    try {
+      await post(p.source === "clip" ? `/api/posts/${p.id}/unschedule` : `/api/photos/posts/${p.id}/skip`);
+      toast.ok(p.source === "clip" ? "Taken off. It is back with your approved posts." : "Skipped. That post will not go out. It waits in the Rejected bin.");
+      reload();
+    } catch (e) {
+      toast.bad(e);
+    }
+  }
+  const dropTarget = (onDropped: (id: string) => void) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!dragging) return;
+      e.preventDefault();
+      e.currentTarget.classList.add("over");
+    },
+    onDragLeave: (e: DragEvent) => e.currentTarget.classList.remove("over"),
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      e.currentTarget.classList.remove("over");
+      const id = e.dataTransfer.getData("text/x-post");
+      setDragging(null);
+      if (id) onDropped(id);
+    },
+  });
+
   function onDrop(e: DragEvent, day: string) {
     e.preventDefault();
     e.currentTarget.classList.remove("over");
@@ -208,7 +264,8 @@ export function Calendar() {
   const step = (dir: number) => setAnchor(view === "week" ? addDays(at, 7 * dir) : (() => { const d = toUtcDate(`${at.slice(0, 8)}01`); d.setUTCMonth(d.getUTCMonth() + dir); return d.toISOString().slice(0, 10); })());
 
   // The list: every post that will go out, grouped by its day.
-  const coming = list.data?.posts ?? [];
+  const coming = (list.data?.posts ?? []).filter(inLane);
+  const blockedGroups = (list.data?.blocked ?? []).map((g) => ({ ...g, posts: g.posts.filter(inLane) })).filter((g) => g.posts.length > 0);
   const listDays: { day: string; posts: PostItem[] }[] = [];
   for (const p of coming) {
     const d = ymdIn(new Date(p.scheduled_at), tz);
@@ -219,7 +276,7 @@ export function Calendar() {
   const shownDays = allDays ? listDays : listDays.slice(0, LIST_DAYS);
   const hiddenPosts = listDays.slice(shownDays.length).reduce((n, g) => n + g.posts.length, 0);
   // What a reel can trade places with: every other reel that has not gone out.
-  const swappable = [...coming, ...(list.data?.blocked ?? []).flatMap((g) => g.posts)].filter((x) => x.source === "clip" && x.can.swap && x.id !== open);
+  const swappable = [...(list.data?.posts ?? []), ...(list.data?.blocked ?? []).flatMap((g) => g.posts)].filter((x) => x.source === "clip" && x.can.swap && x.id !== open);
 
   return (
     <div className="page cal">
@@ -288,6 +345,19 @@ export function Calendar() {
         </div>
       </div>
 
+      {settings.data.upgrades?.lanes && view === "list" ? (
+        <div className="lane-chips" role="group" aria-label="Lane" data-lane-chips>
+          <button type="button" className={lane ? "" : "on"} aria-pressed={!lane} onClick={() => pickLane(null)}>
+            All
+          </button>
+          {LANES.map((l) => (
+            <button key={l.key} type="button" className={lane === l.key ? "on" : ""} aria-pressed={lane === l.key} onClick={() => pickLane(l.key)}>
+              {l.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {/* Get it sponsored → "Add to my Calendar": the days she plans to film a video idea. Never a post. */}
       <ToFilm from={days[0]} to={days[days.length - 1]} />
 
@@ -301,10 +371,15 @@ export function Calendar() {
         {view === "list" ? (
           <div className="posts-list" aria-label="Posts coming" data-posts-list>
             {!list.data ? <Skeleton blocks={3} /> : null}
-            {selecting ? <QuickSelect posts={[...coming, ...(list.data?.blocked ?? []).flatMap((g) => g.posts)].filter((p) => p.can.remove)} picked={picked} onPick={pick} /> : null}
+            {selecting ? <QuickSelect posts={[...coming, ...blockedGroups.flatMap((g) => g.posts)].filter((p) => p.can.remove)} picked={picked} onPick={pick} /> : null}
             {list.data && coming.length === 0 && !noClips ? <p className="soft">Nothing is planned to go out. Tap Fill the calendar, or add photos and videos.</p> : null}
+            {queue && dragging ? (
+              <div className="drop-off" data-drop-off {...dropTarget((id) => void listTakeOff(id))}>
+                Drop here to take it off
+              </div>
+            ) : null}
             {shownDays.map((g) => (
-              <section key={g.day} className="posts-day" data-day={g.day} aria-label={plainDay(`${g.day}T12:00:00Z`, "UTC")}>
+              <section key={g.day} className="posts-day" data-day={g.day} aria-label={plainDay(`${g.day}T12:00:00Z`, "UTC")} {...(queue ? dropTarget((id) => void listMove(id, g.day)) : {})}>
                 <h3 className="posts-day-name">
                   {g.day === today ? `Today, ${plainDay(`${g.day}T12:00:00Z`, "UTC")}` : plainDay(`${g.day}T12:00:00Z`, "UTC")}
                   {selecting ? (
@@ -314,7 +389,7 @@ export function Calendar() {
                   ) : null}
                 </h3>
                 {g.posts.map((p) => (
-                  <PostListRow key={p.id} p={p} tz={tz} onOpen={() => setOpen(p.id)} picked={selecting ? picked.has(p.id) : undefined} onPick={(on) => pick([p.id], on)} />
+                  <PostListRow key={p.id} p={p} tz={tz} onOpen={() => setOpen(p.id)} picked={selecting ? picked.has(p.id) : undefined} onPick={(on) => pick([p.id], on)} onDrag={queue && !selecting && p.can.move ? setDragging : undefined} />
                 ))}
               </section>
             ))}
@@ -324,7 +399,7 @@ export function Calendar() {
               </button>
             ) : null}
 
-            {(list.data?.blocked ?? []).map((g) => {
+            {blockedGroups.map((g) => {
               // A few posts show at once; a long group folds behind its count. A post that did not go out always shows.
               const shown = shownGroups[g.key] ?? (g.key === "failed" || g.posts.length <= 3);
               return (
@@ -482,7 +557,7 @@ export function Calendar() {
       ) : null}
 
       {selecting && picked.size ? <BulkBar picked={[...picked]} onDone={() => { setPicked(new Set()); reload(); }} onCancel={() => { setSelecting(false); setPicked(new Set()); }} /> : null}
-      {open ? <PostSheet id={open} tz={tz} today={today} others={swappable} onClose={() => setOpen(null)} onChanged={reload} /> : null}
+      {open ? <PostSheet id={open} tz={tz} today={today} others={swappable} onClose={() => setOpen(null)} onChanged={reload} redo={queue} /> : null}
       {adding ? <AddClip clip={adding.clip} day={adding.day} today={today} tz={tz} onClose={() => setAdding(null)} onDone={() => { setAdding(null); reload(); }} /> : null}
       <HelpButton guide="move-or-remove-a-post" />
     </div>
@@ -490,14 +565,30 @@ export function Calendar() {
 }
 
 /** One post in the list: its picture, what it is in plain words, when and where, its words, and Open. */
-function PostListRow({ p, tz, withDay, onOpen, picked, onPick }: { p: PostItem; tz: string; withDay?: boolean; onOpen: () => void; picked?: boolean; onPick?: (on: boolean) => void }) {
+function PostListRow({ p, tz, withDay, onOpen, picked, onPick, onDrag }: { p: PostItem; tz: string; withDay?: boolean; onOpen: () => void; picked?: boolean; onPick?: (on: boolean) => void; onDrag?: (id: string | null) => void }) {
   return (
-    <div className={`post-row ${p.state}${picked ? " picked" : ""}`} data-post={p.id} data-kind={p.kind}>
+    <div
+      className={`post-row ${p.state}${picked ? " picked" : ""}`}
+      data-post={p.id}
+      data-kind={p.kind}
+      draggable={!!onDrag}
+      onDragStart={
+        onDrag
+          ? (e) => {
+              e.dataTransfer.setData("text/x-post", p.id);
+              e.dataTransfer.effectAllowed = "move";
+              onDrag(p.id);
+            }
+          : undefined
+      }
+      onDragEnd={onDrag ? () => onDrag(null) : undefined}
+    >
       {picked !== undefined && p.can.remove ? <input type="checkbox" className="post-pick" checked={picked} onChange={(e) => onPick?.(e.target.checked)} aria-label={`Select the ${p.kind_label} for ${p.platform_label}: ${p.headline}`} /> : null}
       {p.thumb_url ? <img className="post-thumb" src={p.thumb_url} alt="" loading="lazy" /> : <span className="post-thumb post-thumb-none" aria-hidden="true">{p.video_url || p.source === "clip" ? "▶" : "▣"}</span>}
       <div className="grow post-row-text">
         <div className="post-row-top">
           <span className="post-chip">{p.kind_label}</span>
+          {p.redoing ? <span className="post-chip redo-chip" data-redoing>Being made again</span> : null}
           <span className="hint">
             {withDay ? `${plainDay(p.scheduled_at, tz)}, ` : ""}
             {plainTime(p.scheduled_at, tz)} · {p.platform_label}

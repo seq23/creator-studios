@@ -551,7 +551,10 @@ dumps.post("/:id/voice-all", async (c) => {
   const id = c.req.param("id");
   if (!(await c.env.DB.prepare("SELECT id FROM dumps WHERE id = ?").bind(id).first())) return fail(c, 404, "That dump no longer exists.");
   if (!(await voiceReady(c.env))) return fail(c, 409, "Pick a voice first: a stock voice in Settings → Sound, or record your own on Voice overs.", "record-your-voice");
-  const r = await voiceAllInDump(c.env, id);
+  // What plays under these voice overs, picked in Review (omitted: Settings → Sound, default music instead).
+  const body = await readJson<{ camera?: string }>(c);
+  const camera = body?.camera === "off" || body?.camera === "keep" ? body.camera : undefined;
+  const r = await voiceAllInDump(c.env, id, camera);
   if (r.clips && !r.started) return fail(c, 502, "The voice overs could not start. Try again in a minute.", "reconnect-github");
   return c.json({ ok: true, clips: r.clips });
 });

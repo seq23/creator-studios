@@ -11,6 +11,7 @@ import { freeAiUsedUp } from "./freeAiState";
 import { newId, nowIso, addDays } from "./ids";
 import { DEFAULT_FEATURES } from "@shared/constants";
 import { parseClipping } from "@shared/clipping";
+import { parseUpgrades } from "@shared/upgrades";
 
 export const SESSION_COOKIE = "ss_session";
 export const MIN_STUDIO_TOKEN_LEN = 32;
@@ -135,7 +136,23 @@ export async function requireOwner(c: C, next: Next) {
 }
 
 /** The signed-in person as the app sees them (GET /api/me, and /api/auth/me in code mode). */
+/**
+ * Clipping from the main studio (rebuild phase 5): with upgrade clipsLink, this studio's own Clipping
+ * off and a clips studio named in its registry (an https address), the Clipping item links there.
+ * Otherwise nothing. Pure.
+ */
+export function clipsLinkFor(env: Pick<Env, "UPGRADES" | "CLIPPING" | "CLIPS_STUDIO_URL">): { clipsLink?: true; clipsStudioUrl?: string } {
+  if (!parseUpgrades(env.UPGRADES).clipsLink || parseClipping(env.CLIPPING).on) return {};
+  try {
+    const u = new URL(env.CLIPS_STUDIO_URL ?? "");
+    if (u.protocol !== "https:") return {};
+    return { clipsLink: true, clipsStudioUrl: u.origin };
+  } catch {
+    return {};
+  }
+}
+
 export async function meFor(env: Env, user: SessionUser): Promise<Me> {
   const features = await getSetting<Features>(env.DB, "features", { ...DEFAULT_FEATURES });
-  return { id: user.id, email: user.email, role: user.role, appName: env.APP_NAME, ownerName: env.OWNER_NAME ?? "", features, authMode: authMode(env), practice: (env.PRACTICE ?? []).filter((s) => !unusedServices(env).has(s as SetupServiceId)), freeAiUsedUp: await freeAiUsedUp(env), clipping: parseClipping(env.CLIPPING).on };
+  return { id: user.id, email: user.email, role: user.role, appName: env.APP_NAME, ownerName: env.OWNER_NAME ?? "", features, authMode: authMode(env), practice: (env.PRACTICE ?? []).filter((s) => !unusedServices(env).has(s as SetupServiceId)), freeAiUsedUp: await freeAiUsedUp(env), clipping: parseClipping(env.CLIPPING).on, lanes: parseUpgrades(env.UPGRADES).lanes, workView: parseUpgrades(env.UPGRADES).workView, brandExamples: parseUpgrades(env.UPGRADES).brandExamples, ...clipsLinkFor(env), clipBusiness: parseUpgrades(env.UPGRADES).clipBusiness };
 }

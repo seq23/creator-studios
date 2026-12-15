@@ -30,10 +30,12 @@ import type { Features } from "@shared/types";
 import { readSound } from "../routes/settings";
 import { cleanScript } from "@shared/clipWords";
 import { readStudioRules } from "./studioRules";
-import { voiceInUse, voiceReadyFor } from "@shared/sound";
+import { voiceInUse, voiceReadyFor, type UnderVoice } from "@shared/sound";
 import { cleanVoiceNotes, shotLines, shotScript, shotsOf } from "@shared/voiceShots";
 import { feelLine } from "@shared/videoFeel";
 import { servicesOf } from "@shared/services";
+import { readVoiceMode } from "./upgrades";
+import type { VoiceChoice } from "@shared/steer";
 import { firstUnused, lineKey, placeFor, plainStarter, sellStarters, serviceForClip, spokenBusiness, thingsShown, voiceScriptProblem, withSale, type SellContext } from "@shared/sellLine";
 
 export const AUTO_BATCH_PREFIX = "auto/";
@@ -224,7 +226,7 @@ export async function clipForScript(env: Env, clipId: string): Promise<TargetCli
 }
 
 /** Make the voice overs for these clips and start ONE voice job run for all of them. */
-async function voiceClips(env: Env, items: { clip: TargetClip; script: string; auto: boolean }[]): Promise<{ batch: string | null; premium: number; builtIn: number }> {
+async function voiceClips(env: Env, items: { clip: TargetClip; script: string; auto: boolean; camera?: UnderVoice | null }[]): Promise<{ batch: string | null; premium: number; builtIn: number }> {
   if (!items.length) return { batch: null, premium: 0, builtIn: 0 };
   const batch = newId("vb");
   // A stock voice is spoken on the job runner; the premium engine clones HER voice, so it is skipped then.
@@ -236,8 +238,9 @@ async function voiceClips(env: Env, items: { clip: TargetClip; script: string; a
   for (const it of items) {
     const id = newId("nar");
     const usePremium = !stock && choice.engine === "elevenlabs" && !!(choice.state.voiceId ?? cloned.voiceId);
-    await env.DB.prepare("INSERT INTO narrations (id, script, clip_id, status, engine, auto, ai_generated, batch, mix_status) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'mixing')")
-      .bind(id, it.script, it.clip.id, usePremium ? "generating" : "queued", usePremium ? "elevenlabs" : "built-in", it.auto ? 1 : 0, batch)
+    // camera_under: what she chose to play under the voice when she added it (NULL = Settings → Sound).
+    await env.DB.prepare("INSERT INTO narrations (id, script, clip_id, status, engine, auto, ai_generated, batch, mix_status, camera_under) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 'mixing', ?)")
+      .bind(id, it.script, it.clip.id, usePremium ? "generating" : "queued", usePremium ? "elevenlabs" : "built-in", it.auto ? 1 : 0, batch, it.camera ?? null)
       .run();
     if (usePremium) {
       const p = await premiumNarrate(env, id, it.script, (choice.state.voiceId ?? cloned.voiceId)!);
@@ -264,13 +267,16 @@ async function voiceClips(env: Env, items: { clip: TargetClip; script: string; a
  * dump's note > the Settings switch (worker/domain/autoVoice.ts voiceFor).
  */
 export async function voicePlans(env: Env, dumpId: string): Promise<{ dump: VoicePlan; assets: Map<string, VoicePlan> }> {
-  const [on, sample, tracks] = [await autoVoiceOn(env), await voiceReady(env), await tracksOf(env)];
+  const [on, sample, tracks, mode] = [await autoVoiceOn(env), await voiceReady(env), await tracksOf(env), await readVoiceMode(env)];
+  // Voice-overs only when chosen (upgrade voiceWhenChosen): with nothing chosen for this upload or
+  // video, they are offered in Review ("pick") instead of added on their own.
+  const fallback: VoiceChoice | undefined = on && mode === "offer" ? "pick" : undefined;
   const dump = await env.DB.prepare("SELECT steer, steer_notes FROM dumps WHERE id = ?").bind(dumpId).first<{ steer: string | null; steer_notes: string | null }>();
   const chips = cleanControls(parseJson(dump?.steer ?? null, {}), tracks).controls;
   const note = readUnderstood(dump?.steer_notes ?? null)?.controls ?? {};
   const { results } = await env.DB.prepare("SELECT id, steer_notes FROM assets WHERE dump_id = ?").bind(dumpId).all<{ id: string; steer_notes: string | null }>();
-  const assets = new Map(results.map((a) => [a.id, voiceFor(mergeControls(chips, note, readUnderstood(a.steer_notes)?.controls ?? {}).controls.voice, on, sample)]));
-  return { dump: voiceFor(mergeControls(chips, note).controls.voice, on, sample), assets };
+  const assets = new Map(results.map((a) => [a.id, voiceFor(mergeControls(chips, note, readUnderstood(a.steer_notes)?.controls ?? {}).controls.voice ?? fallback, on, sample)]));
+  return { dump: voiceFor(mergeControls(chips, note).controls.voice ?? fallback, on, sample), assets };
 }
 
 /**
@@ -306,7 +312,7 @@ export async function autoVoiceDump(env: Env, dumpId: string): Promise<{ state: 
  * has no voice over yet gets one, in ONE voice job run, whatever the dump's plan was. Clips where
  * someone talks never do. Returns how many were started (0 = nothing to voice).
  */
-export async function voiceAllInDump(env: Env, dumpId: string): Promise<{ clips: number; started: boolean }> {
+export async function voiceAllInDump(env: Env, dumpId: string, camera?: UnderVoice): Promise<{ clips: number; started: boolean }> {
   const { results } = await env.DB.prepare(
     `SELECT ${SCRIPT_COLS} FROM clips c JOIN dumps d ON d.id = c.dump_id WHERE c.dump_id = ? AND c.status IN ('draft', 'approved') AND c.full_video = 0 AND c.words_pending = 0 AND NOT EXISTS (SELECT 1 FROM narrations n WHERE n.clip_id = c.id)`,
   )
@@ -316,7 +322,9 @@ export async function voiceAllInDump(env: Env, dumpId: string): Promise<{ clips:
   if (!targets.length) return { clips: 0, started: false };
   // Scripts drafted DRAFT_AT_ONCE at a time, in clip order: one at a time took 88 s for 9 clips on
   // Mercedes's first cut (24 Oct 2026), past the 30 s a cut's follow-on gets after its callback answers.
-  const items = (await draftUnique(env, targets, await linesInUse(env))).map((script, i) => ({ clip: targets[i], script, auto: true }));
+  // She chose these voice overs, so her pick for the camera's sound under them rides along (default off).
+  const under = camera ?? (await readSound(env)).under_voice;
+  const items = (await draftUnique(env, targets, await linesInUse(env))).map((script, i) => ({ clip: targets[i], script, auto: true, camera: under }));
   const r = await voiceClips(env, items);
   await recordEvent(env.DB, "voice.all", dumpId, { clips: targets.length });
   log.info("voice.all", { clips: targets.length, started: !!r.batch });
@@ -333,12 +341,15 @@ export async function removeVoiceOver(env: Env, clipId: string): Promise<number>
 }
 
 /** Redo with her own words (Edit the script in Review): re-voice and re-mix just that clip. */
-export async function redoVoiceOver(env: Env, clipId: string, script: string): Promise<{ batch: string | null }> {
+export async function redoVoiceOver(env: Env, clipId: string, script: string, camera?: UnderVoice): Promise<{ batch: string | null }> {
   const clip = await env.DB.prepare("SELECT id, hook_text, caption, start_s, end_s, speech FROM clips WHERE id = ? AND status != 'deleted'").bind(clipId).first<TargetClip>();
   if (!clip) return { batch: null };
   const wasAuto = !!(await env.DB.prepare("SELECT 1 AS x FROM narrations WHERE clip_id = ? AND auto = 1 LIMIT 1").bind(clipId).first());
+  // Her pick for the camera's sound under it: what she chose now, else what the old voice over had, else Settings.
+  const before = await env.DB.prepare("SELECT camera_under FROM narrations WHERE clip_id = ? ORDER BY created_at DESC LIMIT 1").bind(clipId).first<{ camera_under: UnderVoice | null }>();
+  const under = camera ?? before?.camera_under ?? (await readSound(env)).under_voice;
   await removeVoiceOver(env, clipId);
-  const r = await voiceClips(env, [{ clip, script, auto: wasAuto }]); // her words as written (the route checks the length)
+  const r = await voiceClips(env, [{ clip, script, auto: wasAuto, camera: under }]); // her words as written (the route checks the length)
   return { batch: r.batch };
 }
 

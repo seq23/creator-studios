@@ -43,6 +43,8 @@ import { planCap, type BufferPlan, type BufferPlanRead } from "@shared/bufferPla
 import { bufferPlanFromMeta } from "../lib/bufferPlan";
 import { disclosedText, holdCampaignPosts } from "../lib/clipping";
 import { checkClipBeforePosting, checkRules, postingPaused, upgradesFor } from "../lib/upgrades";
+import { activeLaneRules } from "../lib/lanes";
+import { releaseRedoHolds } from "../lib/redoNow";
 
 export const CHANNEL_HEALTH_NAME: Record<Platform, string> = {
   tiktok: "TikTok (via Buffer)",
@@ -185,10 +187,13 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   const client = await getBuffer(env);
   const now = nowIso();
 
-  // 1. plan ahead + pull unapproved clips off the calendar
+  // 1. plan ahead + pull unapproved clips off the calendar. A clip being made again with Redo now
+  // (switch calendarQueue, lib/redoNow.ts) keeps its posts on their days while its new parts are
+  // made; finished or day-old redos are let go first, so they follow the usual rules again.
+  await releaseRedoHolds(env).catch(() => log.warn("sync.redo_release_failed"));
   const plan = await planAhead(env, { respectHeld: true });
   const { results: unapproved } = await env.DB.prepare(
-    `SELECT p.id, p.buffer_post_id FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status IN ('planned','in_buffer') AND NOT (${POSTABLE_CLIP_SQL})`,
+    `SELECT p.id, p.buffer_post_id FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status IN ('planned','in_buffer') AND NOT (${POSTABLE_CLIP_SQL}) AND c.redo_now IS NULL`,
   ).all<{ id: string; buffer_post_id: string | null }>();
   for (const p of unapproved) {
     if (p.buffer_post_id) await client.deletePost(p.buffer_post_id);
@@ -225,7 +230,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   const { results: plannedRows } = await env.DB.prepare(
     `SELECT p.id, p.platform, p.scheduled_at, p.retries, c.id AS clip_id, c.caption, c.hashtags, c.media_token, c.hook_text,
             (SELECT COUNT(*) FROM narrations n WHERE n.clip_id = c.id AND n.mix_status = 'ready' AND n.ai_generated = 1) AS ai_voice, c.full_video, c.youtube, ${POST_TEXT_COLUMNS}, c.campaign_id, (SELECT k.disclosure FROM clip_campaigns k WHERE k.id = c.campaign_id) AS disclosure
-     FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status = 'planned' AND ${POSTABLE_CLIP_SQL}`,
+     FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status = 'planned' AND ${POSTABLE_CLIP_SQL} AND c.redo_now IS NULL`,
   ).all<{ campaign_id: string | null; disclosure: string | null;  id: string; platform: Platform; scheduled_at: string; retries: number; clip_id: string; caption: string; hashtags: string; media_token: string | null; hook_text: string; ai_voice: number; full_video: number; youtube: string | null; uses_ai_images: number | null; number: number | null; version: number | null; dump_created_at: string | null }>();
   // A full video Buffer can't post (landscape or over 3 minutes: Buffer posts YouTube Shorts only)
   // never goes to Buffer: it is hers to upload (Home: Upload it yourself), and it stays on the
@@ -238,6 +243,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   // Posting off (pausePosting): nothing new goes to Buffer; every slot stays on the calendar.
   if (paused) toBuffer.length = 0;
   const check = upgradesFor(env).postCheck ? await checkRules(env) : undefined;
+  const laneRules = await activeLaneRules(env);
   let heldByCheck = 0;
   const loadPlan = choosePostsToLoad(toBuffer, used, ready, now, BUFFER_WINDOW_DAYS, Object.fromEntries(PLATFORMS.map((p) => [p, planCap(buf.plan, p)])) as Record<Platform, number>);
   const byId = new Map(toBuffer.map((r) => [r.id, r]));
@@ -252,7 +258,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
       token = (await env.DB.prepare("SELECT media_token FROM clips WHERE id = ?").bind(row.clip_id).first<{ media_token: string }>())?.media_token ?? token;
     }
     // The check right before Buffer (per-studio switch postCheck): fix the words, or hold the post.
-    const checked = await checkClipBeforePosting(env, row, check);
+    const checked = await checkClipBeforePosting(env, row, check, laneRules);
     if (checked?.hold) {
       heldByCheck++;
       continue;
@@ -312,7 +318,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
           await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL, retries = ?, error = ? WHERE id = ?").bind(d.retries, st.error, p.id).run();
           continue;
         }
-        const rechecked = await checkClipBeforePosting(env, p, check);
+        const rechecked = await checkClipBeforePosting(env, p, check, laneRules);
         if (rechecked?.hold) {
           heldByCheck++;
           continue;

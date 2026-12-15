@@ -610,6 +610,8 @@ def copy_prompt(plans: list[Plan], profile: dict[str, str] | None, feedback: dic
             "off_limits": prof.get("off_limits", "")[:400],
             # "How my videos feel" (from her past videos, worker/jobs/pastvideos.ts): match it.
             **({"how_her_videos_feel": prof.get("video_feel", "")[:900]} if prof.get("video_feel") else {}),
+            # Her Brand examples (sent only where the studio's brandExamples switch is on): the words lean toward them too.
+            **({"brand_examples_she_likes": str(prof.get("brand_examples", ""))[:900]} if prof.get("brand_examples") else {}),
             "calls_to_action": ctas(profile),
             "clips": [
                 {

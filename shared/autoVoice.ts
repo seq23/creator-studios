@@ -1,6 +1,6 @@
 // Automatic voice overs: the words on the switch (Settings and Voice overs). The rules are in
 // worker/domain/autoVoice.ts.
-export const AUTO_VOICE_HINT = "On = clips with no talking get a voice over in your voice automatically; you can remove it in Review. Off = only the voice overs you add yourself.";
+export const AUTO_VOICE_HINT = "On = clips with no talking get a voice over choice in Review, and nothing is added until you pick one (or until you choose Add them for me). Off = only the voice overs you add yourself.";
 
 /**
  * Under the switch while no recording is saved (Settings and Voice overs). Since Follow-on V

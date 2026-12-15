@@ -6,8 +6,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 const RULES = [
-  ["jobs/voice.py", /words, n_words = words_file\(script, timings, voice_path, clip, work, nid\)\s+subprocess\.run\(mix_command\(clip, voice_path, out, has_audio\(clip\), words\)/, "the batch burns each voice over's words while it mixes"],
-  ["jobs/voice.py", /words, n_words = words_file\(str\(spec\.get\("script"\)[^\n]*\n\s+subprocess\.run\(mix_command\(clip, voice, out, with_sound, words\)/, "the single mix burns the voice over's words"],
+  ["jobs/voice.py", /words, n_words = words_file\(script, timings, voice_path, clip, work, nid\)\s+subprocess\.run\(mix_command\(clip, voice_path, out, has_audio\(clip\), words(?:, music, drop)?\)/, "the batch burns each voice over's words while it mixes"],
+  ["jobs/voice.py", /words, n_words = words_file\(str\(spec\.get\("script"\)[^\n]*\n\s+subprocess\.run\(mix_command\(clip, voice, out, with_sound, words(?:, music, drop)?\)/, "the single mix burns the voice over's words"],
   ["jobs/voice.py", /seconds, timings = speak\(model, script, voice_path\)/, "the engine's own sentence timings time the words"],
   ["jobs/vo_words.py", /until = words_until\(clip_s\)/, "no word is on screen during the end card"],
   ["worker/jobs/voice.ts", /mode: "mix",[^\n]*script: n\.script \}/, "the single mix gets the script it burns"],

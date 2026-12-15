@@ -1,6 +1,8 @@
 // Calendar + scheduling (section 10). The dashboard holds the whole calendar; the hourly
 // Buffer sync (crons/buffer-sync.ts) hands Buffer only the next 7 days. Every rule that
 // decides something lives in domain/slotting.ts and domain/sync.ts; this file gathers rows.
+import { activeLaneRules } from "../lib/lanes";
+import { fitsLane, laneOfClipPost } from "@shared/lanes";
 import { clipLabel, parseClipSearch } from "@shared/clipNumber";
 import { POSTABLE_CLIP_SQL } from "../domain/sourceCheck";
 import { reconcileClip } from "../lib/youtubeDirect";
@@ -16,6 +18,8 @@ import { weekBounds, zonedToUtc, type PlannedPost, type SchedulableClip } from "
 import { ACTIVE_STATUSES, capRefusal, fillWeek, localDate, moveToDate, openSlots, pickSlotTable, type ExistingPost, type SmartFill } from "../domain/sync";
 import { inSeason, seasonOf } from "@shared/seasons";
 import { upgradesFor } from "../lib/upgrades";
+import { redoNow } from "../lib/redoNow";
+import { cleanRedoParts } from "@shared/redoNow";
 import { replaceWords, retag, type RetagMode } from "@shared/retag";
 import { isFinalCaption } from "@shared/postText";
 import { editCaption, movePost, skipPost } from "../lib/photoPosts";
@@ -72,11 +76,11 @@ export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: nu
   const tz = s.audience_timezone;
   const { slots, source } = await slotTable(env);
   const { results: rows } = await env.DB.prepare(
-    `SELECT c.id, c.asset_id, c.score, c.platforms, d.door, c.full_video, c.clip_type, c.hook_text, c.caption, c.pending_look,
+    `SELECT c.id, c.asset_id, c.score, c.platforms, d.door, c.full_video, c.clip_type, c.hook_text, c.caption, c.pending_look, c.start_s, c.end_s,
        EXISTS (SELECT 1 FROM posts p WHERE p.clip_id = c.id AND p.status = 'unscheduled' AND (p.error IS NULL OR p.error NOT LIKE 'OUT_OF_SEASON%')) AS held
      FROM clips c JOIN dumps d ON d.id = c.dump_id
      WHERE ${POSTABLE_CLIP_SQL} AND c.campaign_id IS NULL`,
-  ).all<{ id: string; asset_id: string; score: number; platforms: string; door: "new" | "recycle"; held: number; full_video: number; clip_type: string | null; hook_text: string | null; caption: string | null; pending_look: string | null }>();
+  ).all<{ id: string; asset_id: string; score: number; platforms: string; door: "new" | "recycle"; held: number; full_video: number; clip_type: string | null; hook_text: string | null; caption: string | null; pending_look: string | null; start_s: number; end_s: number }>();
   const { results: fullRows } = await env.DB.prepare("SELECT id FROM clips WHERE full_video = 1").all<{ id: string }>();
   const fullClipIds = new Set(fullRows.map((r) => r.id));
   const up = upgradesFor(env);
@@ -94,6 +98,16 @@ export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: nu
   // The weekly mix leans on what she said (owner, 13 Nov 2026): kinds she tapped "More like this" on go
   // ahead of the rest, "Less like this" kinds behind them (TASTE_LEAN on the 0–1 score).
   const taste = await loadTaste(env);
+  // Lanes (switch "lanes"): a clip goes only to lanes it fits (each lane's longest clip), and the
+  // hourly run leaves out lanes she set not to post on their own; her own Fill the calendar fills them.
+  const laneRules = await activeLaneRules(env);
+  const laneOk = (r: { full_video: number; start_s: number; end_s: number }, p: Platform): boolean => {
+    if (!laneRules) return true;
+    const lane = laneOfClipPost({ platform: p, full_video: r.full_video, campaign_id: null });
+    if (!lane) return true;
+    const rules = laneRules[lane];
+    return fitsLane(r.end_s - r.start_s, rules) && (rules.auto || !opts.respectHeld);
+  };
   const lean = (kind: string | null) => (kind && taste.more.includes(`clip:${kind}`) ? TASTE_LEAN : kind && taste.less.includes(`clip:${kind}`) ? -TASTE_LEAN : 0);
   const clips: SchedulableClip[] = rows
     .filter((r) => (heldOn ? !r.pending_look : !(respectHeld && r.held && !hasActive.has(r.id))))
@@ -104,7 +118,7 @@ export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: nu
       door: r.door,
       full: !!r.full_video,
       kind: r.clip_type,
-      platforms: (r.full_video ? ["youtube"] : parseJson<Platform[]>(r.platforms, [...PLATFORMS])).filter((p): p is Platform => PLATFORMS.includes(p as Platform) && !heldOn?.has(`${r.id}|${p}`)),
+      platforms: (r.full_video ? ["youtube"] : parseJson<Platform[]>(r.platforms, [...PLATFORMS])).filter((p): p is Platform => PLATFORMS.includes(p as Platform) && !heldOn?.has(`${r.id}|${p}`) && laneOk(r, p as Platform)),
       ...(up.smartFill ? { season: seasonOf(`${r.hook_text ?? ""} ${r.caption ?? ""}`), hook: r.hook_text ?? "" } : {}),
     }))
     .filter((c) => c.platforms.length > 0);
@@ -579,6 +593,31 @@ posts.post("/bulk", async (c) => {
   if (action === "take_off" || action === "skip" || action === "move" || action === "redo") await followYouTube(env, [...touchedClips]);
   return c.json({ ok: true, action, done, skipped });
 });
+
+/**
+ * Redo now (switch calendarQueue, lib/redoNow.ts): make the cut, the caption, the hashtags or the
+ * voice over of one queued post again. The post keeps its day and time; it waits out of Buffer until
+ * the clip is ready, then goes out as planned.
+ */
+posts.post("/:id/redo-now", async (c) => {
+  if (!upgradesFor(c.env).calendarQueue) return fail(c, 404, "Redo now is not on for this studio yet.", "move-or-remove-a-post");
+  const id = c.req.param("id");
+  if (id.startsWith("spo_")) return fail(c, 422, "Photo posts are not made again here. Edit its words instead.", "edit-a-caption");
+  const body = await readJson<{ parts?: unknown }>(c);
+  const parts = cleanRedoParts(body?.parts);
+  if (!parts.length) return fail(c, 400, "Pick what to make again: the cut, the caption, the hashtags or the voice over.", "move-or-remove-a-post");
+  const r = await redoNow(c.env, id, parts, c.get("user").email);
+  if (!r.ok) return fail(c, (r.status ?? 409) as 404 | 409, r.error ?? "That could not start.", "move-or-remove-a-post");
+  // New words only: write them now when there is time, so the sheet shows them (the hourly run does it otherwise).
+  if (!r.started.includes("cut") && (r.started.includes("caption") || r.started.includes("hashtags"))) {
+    const { wordsPass } = await import("../lib/wordsPass");
+    await wordsPass(c.env, new Date(), { deadline: Date.now() + REDO_WORDS_BUDGET_MS }).catch(() => log.warn("posts.redo_words_failed"));
+  }
+  return c.json({ ok: true, started: r.started, skipped: r.skipped });
+});
+
+/** How long Redo now waits for new words before answering (the rest are written within the hour). */
+export const REDO_WORDS_BUDGET_MS = 15_000;
 
 /** "Try again" on a failed post: back to planned with a fresh retry budget. */
 posts.post("/:id/retry", async (c) => {

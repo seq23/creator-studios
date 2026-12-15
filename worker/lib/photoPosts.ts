@@ -11,6 +11,8 @@
 //   - A platform with no token waits ("Connect Facebook"), then is planned again once connected.
 import { checkRules, postingPaused, upgradesFor } from "./upgrades";
 import { checkPost } from "@shared/postCheck";
+import { applyLaneLimits, laneInfo, laneOfPhotoPost } from "@shared/lanes";
+import { activeLaneRules } from "./lanes";
 import { writerGate } from "./nicheBrief";
 import { planCap, planWords } from "@shared/bufferPlan";
 import { readBufferPlan } from "./bufferPlan";
@@ -549,6 +551,15 @@ export async function sendPost(env: Env, row: PostRow): Promise<SocialPostStatus
       row = { ...row, caption: checked.hashtags ? `${checked.caption}\n\n${checked.hashtags}` : checked.caption };
       await env.DB.prepare("UPDATE social_posts SET caption = ? WHERE id = ?").bind(row.caption, row.id).run();
     }
+  }
+  // The lane's rules (switch "lanes"): Instagram posts and carousels, Reels or TikTok. Facebook and
+  // Pinterest photo posts have no lane. The hashtag limit changes only the words this post sends.
+  const lane = laneOfPhotoPost({ platform: row.platform, item_kind: row.item_kind });
+  const laneRules = lane ? await activeLaneRules(env) : null;
+  if (lane && laneRules) {
+    const l = applyLaneLimits({ caption: row.caption, hashtags: "" }, laneRules[lane], laneInfo(lane).label);
+    if (l.hold) return hold(l.hold);
+    if (l.changed) row = { ...row, caption: l.caption };
   }
   const gate = photoGate(pack.privacy, rules);
   if (gate) return pack.privacy === "blocked" ? hold(gate) : wait("photo-check");

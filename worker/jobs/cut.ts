@@ -75,6 +75,14 @@ import { cleanScript, ctaTurnFor } from "@shared/clipWords";
 import { clipCode } from "@shared/clipNumber";
 import { keepVersion } from "../lib/clipVersions";
 import { PROFILE_IN_USE } from "../lib/profileInUse";
+import { steeringProfile } from "../lib/steering";
+
+/** The brand profile a cut reads, with her Brand examples and recent thumbs where the switches are on. */
+async function withSteering(env: Env, sections: Record<string, string> | null, dumpId: string): Promise<Record<string, string> | null> {
+  const extra = await steeringProfile(env, dumpId).catch(() => ({}) as Record<string, string>);
+  if (!Object.keys(extra).length) return sections;
+  return { ...(sections ?? {}), ...extra };
+}
 
 /** A cut job's ref: a dump ("dmp_…"), or one clip of it to re-render ("dmp_…/clp_…"). */
 export function parseCutRef(refId: string | null): { dumpId: string; clipId: string | null; import: boolean; again: boolean } | null {
@@ -387,7 +395,9 @@ async function buildDumpSpec(env: Env, jobId: string, dumpId: string): Promise<C
     notes: dump.notes,
     assets,
     skipped_assets: skipped,
-    brand_profile: sections,
+    // Her Brand examples and recent thumbs ride with the profile (switches brandExamples, liveFeedback):
+    // the moment picker reads the whole profile and the caption writer names both keys (jobs/cut.py).
+    brand_profile: await withSteering(env, sections, dump.id),
     brief: brief ? parseJson<unknown>(brief.body, null) : null,
     weekly_caps: s.weekly_caps,
     weekly_need: need,
@@ -507,6 +517,7 @@ interface ClipSourceDb {
   pending_look: string | null;
   pending_layout: string | null;
   pending_music: string | null;
+  pending_trim: string | null;
   music: string | null;
   media_version: number;
   raw_key: string;
@@ -514,12 +525,18 @@ interface ClipSourceDb {
   asset_duration: number | null;
 }
 
-const CLIP_SOURCE_SQL = `SELECT c.id, c.dump_id, c.asset_id, c.start_s, c.end_s, c.recipe, c.hook_text, c.text_beats, c.final_photo_key, c.caption, c.r2_key, c.parts, c.part_assets, c.layout, c.pending_look, c.pending_layout, c.pending_music, c.music, c.muted,
+const CLIP_SOURCE_SQL = `SELECT c.id, c.dump_id, c.asset_id, c.start_s, c.end_s, c.recipe, c.hook_text, c.text_beats, c.final_photo_key, c.caption, c.r2_key, c.parts, c.part_assets, c.layout, c.pending_look, c.pending_layout, c.pending_music, c.pending_trim, c.music, c.muted,
   c.media_version, a.r2_key AS raw_key, a.raw_deleted_at, a.duration_s AS asset_duration FROM clips c JOIN assets a ON a.id = c.asset_id`;
 
 /** The file names a re-render writes: the clip's id and the next version, inside its dump's folder. */
 export function rerenderKeys(dumpId: string, clipId: string, version: number): { mp4: string; jpg: string } {
   return { mp4: `clips/${dumpId}/${clipId}-v${version}.mp4`, jpg: `clips/${dumpId}/${clipId}-v${version}.jpg` };
+}
+
+/** Partly keep → Trim (phase 2): the new [start, end] a trimmed version is being cut to, else null. */
+export function pendingTrim(raw: string | null | undefined): [number, number] | null {
+  const t = parseJson<unknown>(raw ?? null, null);
+  return Array.isArray(t) && t.length === 2 && Number.isFinite(t[0]) && Number.isFinite(t[1]) && (t[1] as number) > (t[0] as number) ? [t[0] as number, t[1] as number] : null;
 }
 
 /** The stretches a clip plays, in order: its saved parts, else start → end. */
@@ -573,7 +590,9 @@ async function buildRerenderSpec(env: Env, jobId: string, dumpId: string, clipId
   const kept = clip.music ? (libraryTrack(clip.music) ? [{ r2_key: clip.music }] : tracks.filter((t) => t.r2_key === clip.music).map((t) => ({ r2_key: t.r2_key }))) : [];
   const music = musicChoice ? steerMusic(cleanControls({ music: musicChoice }, tracks).controls, tracks, []) : kept.length ? kept : ctx.music;
   const look = steerLook(resolveLook(clip.pending_look, lastCaption?.status === "failed" ? ctx.own : ctx.editing, music.length > 0), musicChoice ? { music: musicChoice as SteerControls["music"] } : kept.length ? { music: "any" } : {});
-  const parts = clipParts(clip);
+  // Partly keep → Trim: the same moment with a new start or end (single-stretch clips only, routes/clips.ts).
+  const trim = pendingTrim(clip.pending_trim);
+  const parts = trim ? [trim] : clipParts(clip);
   let cells: RerenderStretch[] | null = null;
   let voice = 0;
   let ending: RerenderStretch | null = null;
@@ -1315,13 +1334,14 @@ export const RULES_HIDDEN = "the words broke one of this studio's rules";
 export const RERENDER_FAILED = "The new look didn't finish, so your clip is unchanged. Try Change look again.";
 
 async function applyRerender(env: Env, _jobId: string, dumpId: string, clipId: string, result: unknown): Promise<void> {
-  const clip = await env.DB.prepare("SELECT id, status, r2_key, cover_r2_key, pending_look, pending_layout, media_version FROM clips WHERE id = ? AND dump_id = ?").bind(clipId, dumpId).first<{
+  const clip = await env.DB.prepare("SELECT id, status, r2_key, cover_r2_key, pending_look, pending_layout, pending_trim, media_version FROM clips WHERE id = ? AND dump_id = ?").bind(clipId, dumpId).first<{
     id: string;
     status: string;
     r2_key: string;
     cover_r2_key: string | null;
     pending_look: string | null;
     pending_layout: string | null;
+    pending_trim: string | null;
     media_version: number;
   }>();
   const keys = rerenderKeys(dumpId, clipId, (clip?.media_version ?? 0) + 1);
@@ -1343,6 +1363,12 @@ async function applyRerender(env: Env, _jobId: string, dumpId: string, clipId: s
   )
     .bind(keys.mp4, keys.jpg, layout ? JSON.stringify(layout) : null, r.music, clipId)
     .run();
+  // Partly keep → Trim: the clip now plays its new stretch.
+  const trim = pendingTrim(clip.pending_trim);
+  if (trim) {
+    await env.DB.prepare("UPDATE clips SET start_s = ?, end_s = ?, parts = ?, pending_trim = NULL WHERE id = ?").bind(trim[0], trim[1], JSON.stringify([trim]), clipId).run();
+    await recordEvent(env.DB, "clip.trimmed", clipId, { seconds: Math.round((trim[1] - trim[0]) * 10) / 10 });
+  }
   const old = [clip.r2_key, clip.cover_r2_key].filter((k): k is string => !!k && k !== keys.mp4 && k !== keys.jpg);
   if (old.length) await env.FILES.delete(old);
   await remixVoiceOver(env, clipId);
@@ -1359,7 +1385,7 @@ export const AGAIN_FAILED = "The new version didn't finish, so your clip is unch
  * in Review, its platforms and its status stay); the old files go once the new ones are in.
  */
 async function applyAgain(env: Env, jobId: string, dumpId: string, clipId: string, result: unknown): Promise<void> {
-  const clip = await env.DB.prepare("SELECT id, status, r2_key, cover_r2_key, asset_id, rerender_job_id, auto_redo_job_id, EXISTS (SELECT 1 FROM posts p WHERE p.clip_id = clips.id) AS in_posts FROM clips WHERE id = ? AND dump_id = ?").bind(clipId, dumpId).first<{ id: string; status: string; r2_key: string; cover_r2_key: string | null; asset_id: string; rerender_job_id: string | null; auto_redo_job_id: string | null; in_posts: number }>();
+  const clip = await env.DB.prepare("SELECT id, status, r2_key, cover_r2_key, asset_id, rerender_job_id, auto_redo_job_id, caption, hashtags, keep_words_on_again, redo_keep, EXISTS (SELECT 1 FROM posts p WHERE p.clip_id = clips.id) AS in_posts FROM clips WHERE id = ? AND dump_id = ?").bind(clipId, dumpId).first<{ id: string; status: string; r2_key: string; cover_r2_key: string | null; asset_id: string; rerender_job_id: string | null; auto_redo_job_id: string | null; caption: string; hashtags: string; keep_words_on_again: number; redo_keep: string | null; in_posts: number }>();
   const got = (result as { again?: unknown } | null)?.again;
   const { results: dumpAssets } = await env.DB.prepare("SELECT id FROM assets WHERE dump_id = ?").bind(dumpId).all<{ id: string }>();
   const rules = await readStudioRules(env);
@@ -1367,7 +1393,7 @@ async function applyAgain(env: Env, jobId: string, dumpId: string, clipId: strin
   const fresh = parsed.clips[0];
   // The studio's own redo never lands on a clip she has decided on or put on the Calendar meanwhile.
   const decided = !!clip && clip.auto_redo_job_id === jobId && (clip.status !== "draft" || !!clip.in_posts);
-  if (decided) await env.DB.prepare("UPDATE clips SET pending_look = NULL, rerender_job_id = NULL, auto_redo_job_id = NULL WHERE id = ?").bind(clipId).run();
+  if (decided) await env.DB.prepare("UPDATE clips SET pending_look = NULL, keep_words_on_again = 0, rerender_job_id = NULL, auto_redo_job_id = NULL WHERE id = ?").bind(clipId).run();
   if (!clip || clip.status === "deleted" || clip.rerender_job_id !== jobId || !fresh || decided) {
     if (fresh) await env.FILES.delete([fresh.r2_key, fresh.cover_r2_key].filter((k): k is string => !!k));
     if (!fresh) throw new CutResultError("no usable clips");
@@ -1376,11 +1402,20 @@ async function applyAgain(env: Env, jobId: string, dumpId: string, clipId: strin
   }
   // The version it replaces is kept (Compare versions in Review): 5 becomes 5b, and 5 stays playable.
   await keepVersion(env, clipId);
+  // Partly keep → Recut, keep the caption: the new cut, with the caption and hashtags she had.
+  const keepWords = !!clip.keep_words_on_again;
+  if (keepWords) Object.assign(fresh, { caption: clip.caption, hashtags: clip.hashtags, words_pending: false });
+  else if (clip.redo_keep) {
+    // Redo now with a new cut (switch calendarQueue): the caption or hashtags she did not ask for stay.
+    const keep = parseJson<string[]>(clip.redo_keep, []);
+    if (keep.includes("caption")) fresh.caption = clip.caption;
+    if (keep.includes("hashtags")) fresh.hashtags = clip.hashtags;
+  }
   await env.DB.prepare(
     `UPDATE clips SET asset_id = ?, start_s = ?, end_s = ?, recipe = ?, hook_text = ?, hook_alt = ?, caption = ?, hashtags = ?, score = ?, r2_key = ?, cover_r2_key = ?, look = ?, parts = ?, layout = ?,
        music = ?, speech = ?, muted = ?, shape = ?, service = ?, on_screen = ?, part_assets = ?, hidden_reason = ?, hidden = ?, pending_look = NULL, pending_layout = NULL, pending_music = NULL, rerender_job_id = NULL, rerender_error = NULL, media_version = media_version + 1, edited_with = NULL,
        version = (SELECT COALESCE(MAX(v.version), 0) FROM clip_versions v WHERE v.clip_id = clips.id) + 1,
-       clip_type = ?, score_reasons = ?, hero_asset_id = ?, files_used = ?, uses_ai_images = ?, event_group = ?, words_pending = ?, voice_script = ?, shot_list = ?, words_tries = 0, words_tried_at = NULL WHERE id = ?`,
+       clip_type = ?, score_reasons = ?, hero_asset_id = ?, files_used = ?, uses_ai_images = ?, event_group = ?, words_pending = ?, voice_script = ?, shot_list = ?, words_tries = 0, words_tried_at = NULL, keep_words_on_again = 0 WHERE id = ?`,
   )
     .bind(fresh.asset_id, fresh.start_s, fresh.end_s, fresh.recipe, fresh.hook_text, fresh.hook_alt, fresh.caption, fresh.hashtags, fresh.score, fresh.r2_key, fresh.cover_r2_key, fresh.look, JSON.stringify(fresh.parts), fresh.layout ? JSON.stringify(fresh.layout) : null, fresh.music, fresh.speech, fresh.muted ? 1 : 0, fresh.shape, fresh.service, fresh.on_screen, fresh.part_assets ? JSON.stringify(fresh.part_assets) : null, fresh.hidden_reason, fresh.hidden ? 1 : 0,
       fresh.clip_type, JSON.stringify(fresh.score_reasons), fresh.hero_asset_id, JSON.stringify(fresh.files_used), fresh.uses_ai_images ? 1 : 0, fresh.event_group, fresh.words_pending ? 1 : 0, fresh.voice_script, fresh.shot_list, clipId)
@@ -1407,7 +1442,7 @@ async function onFailure(env: Env, jobId: string, refId: string | null, safeErro
   if (!ref) return;
   if (ref.import) return importFailed(env, ref.dumpId, ref.clipId, safeError);
   if (ref.clipId) {
-    await env.DB.prepare("UPDATE clips SET pending_look = NULL, pending_layout = NULL, pending_music = NULL, rerender_job_id = NULL, rerender_error = ? WHERE id = ? AND rerender_job_id = ?")
+    await env.DB.prepare("UPDATE clips SET pending_look = NULL, pending_layout = NULL, pending_music = NULL, pending_trim = NULL, keep_words_on_again = 0, rerender_job_id = NULL, rerender_error = ? WHERE id = ? AND rerender_job_id = ?")
       .bind(ref.again ? AGAIN_FAILED : RERENDER_FAILED, ref.clipId, jobId)
       .run();
     log.warn("cut.rerender.failed", { len: safeError.length });

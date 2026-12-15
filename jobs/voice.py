@@ -90,11 +90,22 @@ def words_file(script: str, timings: list[tuple[float, float, str]] | None, voic
     return path, len(cues)
 
 
-def mix_command(clip: Path, voice: Path, out: Path, clip_has_audio: bool, words: Path | None = None) -> list[str]:
-    """Her voice over on top, the clip's own sound at a quarter underneath; the result is exactly as
-    long as the clip. With `words`, the voice over's words are burned in their band (the video is
-    re-encoded once); without, the video stream is copied untouched."""
-    if clip_has_audio:
+MUSIC_DIR = Path(__file__).resolve().parent / "music"
+
+
+def mix_command(clip: Path, voice: Path, out: Path, clip_has_audio: bool, words: Path | None = None, music: Path | None = None, drop_clip_audio: bool = False) -> list[str]:
+    """Her voice over on top; the result is exactly as long as the clip. Underneath: the clip's own
+    sound at a quarter (she kept the camera's sound), or with `drop_clip_audio` none of it and `music`
+    at a quarter, looped to the clip's length (the default since 15 Dec 2026: camera sound off under a
+    voice over, music instead), or the voice alone when there is no music. With `words`, the voice
+    over's words are burned in their band (the video is re-encoded once); without, the video stream is
+    copied untouched."""
+    inputs = ["-i", str(clip), "-i", str(voice)]
+    if drop_clip_audio and music is not None:
+        inputs += ["-stream_loop", "-1", "-i", str(music)]
+        graph = "[2:a]volume=0.25[bg];[1:a]apad[vo];[bg][vo]amix=inputs=2:duration=first:normalize=0[a]"
+        tail = ["-shortest"]
+    elif clip_has_audio and not drop_clip_audio:
         graph = "[0:a]volume=0.25[bg];[1:a]apad[vo];[bg][vo]amix=inputs=2:duration=first:normalize=0[a]"
         tail = []
     else:
@@ -105,7 +116,28 @@ def mix_command(clip: Path, voice: Path, out: Path, clip_has_audio: bool, words:
         video = ["-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
     else:
         video = ["-map", "0:v:0", "-c:v", "copy"]
-    return ["ffmpeg", "-y", "-loglevel", "error", "-i", str(clip), "-i", str(voice), "-filter_complex", graph, *video[:2], "-map", "[a]", *video[2:], "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", *tail, str(out)]
+    return ["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", graph, *video[:2], "-map", "[a]", *video[2:], "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", *tail, str(out)]
+
+
+def under_music(item: dict[str, Any], work: Path, tag: str) -> tuple[bool, Path | None]:
+    """What the Worker chose to play under the voice (worker/jobs/voice_batch.ts underFor): (drop the
+    clip's own sound?, the music file). "music" drops the camera's sound; the song is a built-in track
+    from jobs/music ("library/<id>") or her upload from storage. A song that can't be had leaves the
+    voice alone, never the camera's sound she turned off. Anything else ("keep", or an older spec with
+    no `under`) keeps the clip's own sound, as before."""
+    if item.get("under") != "music":
+        return False, None
+    key = str(item.get("music_key") or "")
+    if key.startswith("library/"):
+        path = MUSIC_DIR / f"{Path(key[8:]).name}.mp3"
+        return True, path if path.exists() else None
+    if key.startswith("music/"):
+        try:
+            return True, download_input(key, work / f"{tag}_music{Path(key).suffix or '.mp3'}")
+        except Exception:  # noqa: BLE001
+            log("voice.music.unavailable")
+            return True, None
+    return True, None
 
 
 def mix(job: Job, spec: dict[str, Any]) -> dict[str, Any]:
@@ -118,12 +150,13 @@ def mix(job: Job, spec: dict[str, Any]) -> dict[str, Any]:
     voice = download_input(voice_key, work / ("voice" + Path(voice_key).suffix))
     out = work / "voiced.mp4"
     with_sound = has_audio(clip)
+    drop, music = under_music(spec, work, "mix")
     words, n_words = words_file(str(spec.get("script") or ""), None, voice, clip, work, "mix")
-    subprocess.run(mix_command(clip, voice, out, with_sound, words), check=True)
+    subprocess.run(mix_command(clip, voice, out, with_sound, words, music, drop), check=True)
     key = str(spec["output_key"])
     job.progress("adding your voice over", 1, 2)
     upload_output(out, key, "video/mp4")
-    log("voice.mix.done", clip_audio=with_sound, bytes=out.stat().st_size, words=n_words)
+    log("voice.mix.done", clip_audio=with_sound and not drop, music=music is not None, bytes=out.stat().st_size, words=n_words)
     return {"mode": "mix", "r2_key": key, "bytes": out.stat().st_size, "words": n_words}
 
 
@@ -291,8 +324,9 @@ def batch(job: Job, spec: dict[str, Any]) -> dict[str, Any]:
             clip = download_input(str(it["clip_key"]), work / f"{nid}_clip.mp4")
             out = work / f"{nid}_voiced.mp4"
             # The words on screen: the engine's sentence timings, else estimated from the voice's length.
+            drop, music = under_music(it, work, nid)
             words, n_words = words_file(script, timings, voice_path, clip, work, nid)
-            subprocess.run(mix_command(clip, voice_path, out, has_audio(clip), words), check=True)
+            subprocess.run(mix_command(clip, voice_path, out, has_audio(clip), words, music, drop), check=True)
             upload_output(out, str(it["output_key"]), "video/mp4")
             results.append({"narration_id": nid, "ok": True, "narration_key": it["narration_key"], "mixed_key": it["output_key"], "duration_s": round(seconds, 1) if seconds else None, "words": n_words})
         except Exception:  # noqa: BLE001  one clip failing never stops the rest

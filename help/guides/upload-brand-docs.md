@@ -40,6 +40,8 @@ Tap **Draft my profile**. In a minute your profile appears in nine sections.
 
 Read each section and change anything that doesn't sound like you.
 
+When your studio has **Brand examples**, add links to posts you love and a few words on what you like about each. The studio reads them when it picks moments and writes captions.
+
 ## Lock it
 
 ![Step 5](/help/screenshots/upload-brand-docs-5.png)

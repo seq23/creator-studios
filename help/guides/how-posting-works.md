@@ -24,6 +24,8 @@ In **New posts to look at**, tap **Approve**. Only approved clips can post.
 
 Approved clips fill your week every hour. Tap **Fill the calendar** to do it now.
 
+When your studio has **Lanes**, each kind of post (YouTube long, YouTube Shorts, Instagram Reels, Instagram posts, TikTok, Clipping) has its own rules: whether it fills by itself, the longest clip, the opening line, the longest caption and the most hashtags. Open **Lanes** and tap **Change rules** on one. A lane you set to wait for you is skipped by the hourly fill, and **Fill the calendar** still fills it. A post over a lane's limits is trimmed to fit, or held with the reason shown on Posts.
+
 ## Buffer takes it from there
 
 ![Step 3](/help/screenshots/how-posting-works-3.png)
