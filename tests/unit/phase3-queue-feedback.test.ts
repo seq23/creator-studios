@@ -401,9 +401,16 @@ describe("Redo now with a new cut", () => {
     const autoVoice = await import("@worker/lib/autoVoice");
     const ready = vi.spyOn(autoVoice, "voiceReady").mockResolvedValue(true);
     const made: string[] = [];
+    const order: string[] = [];
     const redo = vi.spyOn(autoVoice, "redoVoiceOver").mockImplementation(async (_e, clipId) => {
       made.push(clipId);
+      order.push("redo");
       return { batch: "nb_test" } as Awaited<ReturnType<typeof autoVoice.redoVoiceOver>>;
+    });
+    const realAuto = autoVoice.autoVoiceDump;
+    const auto = vi.spyOn(autoVoice, "autoVoiceDump").mockImplementation(async (e, d) => {
+      order.push("auto");
+      return realAuto(e, d);
     });
     const script = vi.spyOn(autoVoice, "draftScript").mockResolvedValue("A new script.");
     try {
@@ -417,10 +424,16 @@ describe("Redo now with a new cut", () => {
       await cutJob.applyResult(h.env, job.id, job.ref_id, await cutJob.fakeRun!(h.env, job.id, job.ref_id, {}));
       if (h.one<{ words_pending: number }>("SELECT words_pending FROM clips WHERE id = ?", id).words_pending) await (await import("@worker/lib/wordsPass")).wordsPass(h.env);
       expect(made).toEqual([id]);
+      // Her voice over starts before the automatic pass, which then skips the clip: one voice job, never two.
+      const at = order.indexOf("redo");
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(order.slice(at + 1)).toContain("auto");
+      expect(order[at - 1]).not.toBe("auto");
       expect(JSON.parse(h.one<{ redo_now: string }>("SELECT redo_now FROM clips WHERE id = ?", id).redo_now).voice_after).toBeUndefined();
     } finally {
       ready.mockRestore();
       redo.mockRestore();
+      auto.mockRestore();
       script.mockRestore();
     }
   });

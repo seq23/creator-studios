@@ -382,10 +382,11 @@ export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: n
       if (c.redo_now?.includes("voice_after")) voiced_after.push(c.id);
     }
   }
+  // Redo now with a new cut and a new voice over: the voice over waited for these words. It starts
+  // before the automatic pass, which then skips a clip that has one (one voice job, never two).
+  for (const id of voiced_after) await voiceAfterRedo(env, id);
   // Words in: the automatic voice over now voices those clips (it skips clips already voiced).
   for (const d of dumps) await autoVoiceDump(env, d).catch(() => log.warn("words.voice_failed"));
-  // Redo now with a new cut and a new voice over: the voice over waited for these words.
-  for (const id of voiced_after) await voiceAfterRedo(env, id);
   const left = await env.DB.prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN words_tries >= ? THEN 1 ELSE 0 END) AS stuck FROM clips WHERE words_pending = 1 AND status IN ${WORDS_STATUSES}`)
     .bind(WORDS_RED_AFTER)
     .first<{ n: number; stuck: number | null }>();

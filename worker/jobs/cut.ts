@@ -1428,9 +1428,10 @@ async function applyAgain(env: Env, jobId: string, dumpId: string, clipId: strin
     .run();
   // A voice over made for the old moment no longer fits: it goes; a new one is made for a clip with no talking.
   await removeVoiceOver(env, clipId);
-  await autoVoiceDump(env, dumpId);
-  // Redo now with a new cut and a new voice over: the voice over waited for this cut (its words, if they are pending, come first).
+  // Redo now with a new cut and a new voice over: the voice over waited for this cut (its words, if they
+  // are pending, come first). It starts before the automatic pass, which then skips a clip with one.
   if (!fresh.words_pending) await voiceAfterRedo(env, clipId);
+  await autoVoiceDump(env, dumpId);
   await recordEvent(env.DB, "clip.again_applied", clipId, {});
   log.info("cut.again.apply", { muted: fresh.muted });
 }
