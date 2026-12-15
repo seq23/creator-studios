@@ -4,7 +4,7 @@
 // carries redo_now, which keeps the hourly run from taking the post off (its new words are pending)
 // and from loading it before it is ready. The hold ends when the clip is ready again, or after a day.
 import type { Env } from "../env";
-import { recordEvent } from "./db";
+import { parseJson, recordEvent } from "./db";
 import { log } from "./log";
 import { getBuffer } from "../services/buffer";
 import { keptWords, REDO_HOLD_MS, type RedoPart } from "@shared/redoNow";
@@ -62,8 +62,13 @@ export async function redoNow(env: Env, postId: string, parts: RedoPart[], actor
     started.push(...parts.filter((p): p is RedoPart => p === "caption" || p === "hashtags"));
   }
   if (parts.includes("voice")) {
+    const cutStarted = started.includes("cut");
     if (!(await voiceReady(env))) skipped.push({ part: "voice", reason: "Record your voice first, on Voice overs, or pick a stock voice in Settings → Sound." });
-    else {
+    else if (cutStarted) {
+      // The new cut drops the old voice over when it lands, so the new one is made for the new cut then.
+      await env.DB.prepare("UPDATE clips SET redo_now = json_set(redo_now, '$.voice_after', json('true')) WHERE id = ?").bind(clip.id).run();
+      started.push("voice");
+    } else {
       const target = await clipForScript(env, clip.id);
       const script = target ? await draftScript(env, target) : "";
       const r = script ? await redoVoiceOver(env, clip.id, script) : { batch: null };
@@ -95,4 +100,25 @@ export async function releaseRedoHolds(env: Env, now = Date.now()): Promise<numb
     .bind(stale)
     .run();
   return Number(r.meta?.changes ?? 0);
+}
+
+/**
+ * Redo now with a new cut and a new voice over: once the new cut (and its words) are in, the voice
+ * over is made for it. Runs once: the flag goes before the voice over starts. True when it started.
+ */
+export async function voiceAfterRedo(env: Env, clipId: string): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT redo_now FROM clips WHERE id = ?").bind(clipId).first<{ redo_now: string | null }>();
+  if (!parseJson<{ voice_after?: boolean }>(row?.redo_now ?? null, {}).voice_after) return false;
+  await env.DB.prepare("UPDATE clips SET redo_now = json_remove(redo_now, '$.voice_after') WHERE id = ? AND redo_now IS NOT NULL").bind(clipId).run();
+  try {
+    if (!(await voiceReady(env))) return false;
+    const target = await clipForScript(env, clipId);
+    const script = target ? await draftScript(env, target) : "";
+    const r = script ? await redoVoiceOver(env, clipId, script) : { batch: null };
+    if (!r.batch) log.warn("redo_now.voice_failed");
+    return !!r.batch;
+  } catch {
+    log.warn("redo_now.voice_failed");
+    return false;
+  }
 }

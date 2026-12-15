@@ -6,6 +6,7 @@ Run: python3 -m unittest discover -s jobs/tests
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -135,6 +136,17 @@ class Commands(unittest.TestCase):
         cmd = LE.concat_command(Path("l.txt"), Path("o.mp4"))
         self.assertEqual(cmd[cmd.index("-c") + 1], "copy")
 
+    def test_the_join_list_names_each_piece_by_its_full_path(self) -> None:
+        # FFmpeg reads a list entry relative to the list's own folder, and the work folder is relative
+        # (jobs/work): a relative entry would point at jobs/work/jobs/work/... and the join would fail.
+        text = LE.concat_list([Path("jobs/work/a.mp4"), Path("jobs/work/it's.mp4")])
+        lines = text.splitlines()
+        self.assertEqual(len(lines), 2)
+        for line, name in zip(lines, ("a.mp4", "it'\\''s.mp4")):
+            self.assertTrue(line.startswith("file '/"), line)
+            self.assertTrue(line.endswith(f"/jobs/work/{name}'"), line)
+        self.assertEqual(lines[0], f"file '{Path('jobs/work/a.mp4').resolve().as_posix()}'")
+
     def test_ranges_are_cleaned_in_play_order(self) -> None:
         # Play order is kept as given: the teaser comes first and repeats a later stretch.
         self.assertEqual(LE.clean_ranges([[9, 12], [0, 5], ["x", 9], [20, 10], [12, 99], [3, 3.1]], 15.0), [(9.0, 12.0), (0.0, 5.0), (12.0, 15.0)])
@@ -190,6 +202,21 @@ class RealRun(unittest.TestCase):
             v = LE.probe(up["full/d/e.mp4"])
             self.assertEqual((v["width"], v["height"]), (640, 360))
             self.assertAlmostEqual(v["duration"], 8.0, delta=0.5)
+
+    def test_parts_join_from_a_relative_work_folder(self) -> None:
+        # The workflow runs with the default work folder, jobs/work, which is relative.
+        with tempfile.TemporaryDirectory() as t:
+            here = os.getcwd()
+            os.chdir(t)
+            try:
+                work = Path("jobs/work")
+                work.mkdir(parents=True)
+                src = self.make(Path(t) / "whole.mp4", 640, 360, 10)
+                out, up = self.run_main(work, {"mode": "part", "source_key": "full/d/w.mp4", "ranges": [[0, 3], [5, 9]], "output_key": "full/d/e.mp4"}, {"full/d/w.mp4": src})
+                v = LE.probe(up["full/d/e.mp4"])
+                self.assertAlmostEqual(v["duration"], 7.0, delta=0.5)
+            finally:
+                os.chdir(here)
 
     def test_silences_are_found_in_real_audio(self) -> None:
         with tempfile.TemporaryDirectory() as t:

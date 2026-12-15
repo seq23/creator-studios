@@ -27,7 +27,8 @@ import { contentRules } from "./photoPosts";
 import { textProblems } from "@shared/contentRules";
 import { normalizeHashtags } from "../jobs/cut";
 import { autoVoiceDump, autoVoiceOn } from "./autoVoice";
-import { clipTypeLabel, cleanLine, cleanScript, composeCaption, narratesPicture, copiesPattern, crowdedHookParts, ctaLine, hookPatternFor, hookPoints, hookVarietyProblem, isReasoning, sendLine, stripCta, wantsAiNote, type WordsRules } from "@shared/clipWords";
+import { voiceAfterRedo } from "./redoNow";
+import { clipTypeLabel, cleanLine, cleanScript, composeCaption, swapCaptionTags, narratesPicture, copiesPattern, crowdedHookParts, ctaLine, hookPatternFor, hookPoints, hookVarietyProblem, isReasoning, sendLine, stripCta, wantsAiNote, type WordsRules } from "@shared/clipWords";
 import { latestPlaybook } from "./niche";
 import { feelLine } from "@shared/videoFeel";
 
@@ -121,6 +122,7 @@ interface PendingClip {
   campaign_id?: string | null;
   /** Redo now (switch calendarQueue): the words to leave as they are, JSON (shared/redoNow.ts keptWords). */
   redo_keep?: string | null;
+  redo_now?: string | null;
 }
 
 export interface DraftWords {
@@ -258,13 +260,14 @@ export function laneLine(c: Pick<PendingClip, "platforms" | "full_video" | "camp
 export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: number } = {}): Promise<{ written: number; waiting: number; stuck: number; daily_limit_until: string | null; misses: Partial<Record<WordsMiss, number>> }> {
   const since = new Date(now.getTime() - WORDS_RETRY_MS).toISOString();
   const { results } = await env.DB.prepare(
-    `SELECT id, dump_id, number, start_s, end_s, clip_type, on_screen, uses_ai_images, words_tries, score, score_reasons, score_no_words, platforms, full_video, campaign_id, redo_keep FROM clips
+    `SELECT id, dump_id, number, start_s, end_s, clip_type, on_screen, uses_ai_images, words_tries, score, score_reasons, score_no_words, platforms, full_video, campaign_id, redo_keep, redo_now FROM clips
      WHERE words_pending = 1 AND status IN ${WORDS_STATUSES} AND (words_tried_at IS NULL OR words_tried_at < ?) ORDER BY created_at LIMIT ?`,
   )
     .bind(since, WORDS_PER_RUN)
     .all<PendingClip>();
   let written = 0;
   const dumps = new Set<string>();
+  const voiced_after: string[] = [];
   const misses: Partial<Record<WordsMiss, number>> = {};
   const saved = await getSetting<string | null>(env.DB, DAILY_LIMIT_KEY, null);
   const state = { dailyUntil: saved && saved > now.toISOString() ? saved : null };
@@ -353,6 +356,7 @@ export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: n
         await env.DB.prepare("UPDATE clips SET words_tries = words_tries + 1, words_tried_at = ? WHERE id = ?").bind(now.toISOString(), c.id).run();
         continue;
       }
+      const fresh = { hashtags: words.hashtags };
       if (kept) {
         const beats = parseJson<string[]>(kept.text_beats, []);
         words = {
@@ -363,6 +367,9 @@ export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: n
           caption: keep.has("caption") ? kept.caption : words.caption,
           hashtags: keep.has("hashtags") ? kept.hashtags : words.hashtags,
         };
+        // The tags live inside the caption that posts: keep one, remake the other, and put them back together.
+        if (keep.has("caption") && !keep.has("hashtags")) words.caption = swapCaptionTags(kept.caption, kept.hashtags, words.hashtags);
+        else if (!keep.has("caption") && keep.has("hashtags")) words.caption = swapCaptionTags(words.caption, fresh.hashtags, kept.hashtags);
       }
       const scored = scoreWithWords(c.score, c.score_reasons, words.hook_text, c.score_no_words);
       await env.DB.prepare(
@@ -372,10 +379,13 @@ export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: n
         .run();
       written++;
       dumps.add(c.dump_id);
+      if (c.redo_now?.includes("voice_after")) voiced_after.push(c.id);
     }
   }
   // Words in: the automatic voice over now voices those clips (it skips clips already voiced).
   for (const d of dumps) await autoVoiceDump(env, d).catch(() => log.warn("words.voice_failed"));
+  // Redo now with a new cut and a new voice over: the voice over waited for these words.
+  for (const id of voiced_after) await voiceAfterRedo(env, id);
   const left = await env.DB.prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN words_tries >= ? THEN 1 ELSE 0 END) AS stuck FROM clips WHERE words_pending = 1 AND status IN ${WORDS_STATUSES}`)
     .bind(WORDS_RED_AFTER)
     .first<{ n: number; stuck: number | null }>();

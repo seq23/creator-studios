@@ -12,6 +12,7 @@ import { memoryR2 } from "./helpers/r2-memory";
 import { ownerCookie } from "./helpers/owner-session";
 import { harness } from "./helpers/studio-fix-env";
 import { parseUpgrades } from "@shared/upgrades";
+import { AI_NOTE, DIVIDER, swapCaptionTags } from "@shared/clipWords";
 import { cleanRedoParts, keptWords, redoHolding, REDO_HOLD_MS } from "@shared/redoNow";
 import { brandExamplesLine, cleanBrandExamples, cleanExampleUrl, MAX_BRAND_EXAMPLES } from "@shared/brandExamples";
 import { cleanReason, cleanThumb, feedbackLine, MAX_REASON_CHARS } from "@shared/feedback";
@@ -49,6 +50,27 @@ describe("Redo now (pure)", () => {
     expect(redoHolding(JSON.stringify({ parts: ["cut"], at: new Date(now - REDO_HOLD_MS - 1).toISOString() }), now)).toBe(false);
     expect(redoHolding("not json", now)).toBe(false);
     expect(redoHolding(null, now)).toBe(false);
+  });
+});
+
+describe("swapCaptionTags (pure)", () => {
+  const N = "\n\n";
+  it("swaps the old tag block for the new tags and keeps every other word", () => {
+    expect(swapCaptionTags(`Body line.${N}Call to action.${N}#a #b`, "#a #b", "#c #d")).toBe(`Body line.${N}Call to action.${N}#c #d`);
+  });
+  it("finds a tags-only block even when it differs from the stored tags", () => {
+    expect(swapCaptionTags(`Body.${N}#x  #y`, "#a", "#c")).toBe(`Body.${N}#c`);
+  });
+  it("puts new tags before the AI note, or at the end, when the caption has none", () => {
+    expect(swapCaptionTags(`Body.${N}${DIVIDER}\n${AI_NOTE}`, "", "#c")).toBe(`Body.${N}#c${N}${DIVIDER}\n${AI_NOTE}`);
+    expect(swapCaptionTags("Body.", "", "#c")).toBe(`Body.${N}#c`);
+  });
+  it("no new tags: the old block goes, and a caption without tags stays as it is", () => {
+    expect(swapCaptionTags(`Body.${N}#a`, "#a", "")).toBe("Body.");
+    expect(swapCaptionTags("Body.", "", "")).toBe("Body.");
+  });
+  it("a body line that only mentions a tag is not the tag block", () => {
+    expect(swapCaptionTags(`Loved #this party.${N}#a`, "#a", "#c")).toBe(`Loved #this party.${N}#c`);
   });
 });
 
@@ -199,6 +221,8 @@ describe("Redo now (switch calendarQueue)", () => {
 
   it("new hashtags only: comes out of Buffer, keeps its day and time, keeps her hook, caption and script", async () => {
     const at = await buffered(only("calendarQueue"));
+    // The caption posts as written, so it carries its hashtags (shared/clipWords.ts composeCaption).
+    raw.exec("UPDATE clips SET caption = 'Her caption stays, word for word.' || char(10) || char(10) || '#oldtag' WHERE id = 'clp_0'");
     const r = await call<{ ok: boolean; started: string[]; skipped: unknown[] }>("POST", "/api/posts/pst_1/redo-now", { parts: ["hashtags"] });
     expect(r.status).toBe(200);
     expect(r.json).toMatchObject({ ok: true, started: ["hashtags"], skipped: [] });
@@ -207,7 +231,11 @@ describe("Redo now (switch calendarQueue)", () => {
     // The words pass ran inside the request (fake engine): new hashtags, everything she kept is as it was.
     expect(c.words_pending).toBe(0);
     expect(c.hook_text).toBe("Her hook stays");
-    expect(c.caption).toBe("Her caption stays, word for word.");
+    // Her caption's words stay word for word; the tags that post with it are the new ones.
+    expect(c.hashtags).not.toBe("#oldtag");
+    expect(c.hashtags).toMatch(/^#/);
+    expect(c.caption).toBe(`Her caption stays, word for word.\n\n${c.hashtags}`);
+    expect(c.caption).not.toContain("#oldtag");
     expect(c.voice_script).toBe("Her script");
     expect(c.redo_keep).toBeNull();
     expect(c.redo_now).not.toBeNull();
@@ -344,7 +372,81 @@ describe("Redo now with a new cut", () => {
     expect(JSON.parse(h.one<{ redo_keep: string }>("SELECT redo_keep FROM clips WHERE id = ?", id).redo_keep)).toEqual(["hashtags"]);
     const [job] = again(h, id);
     await cutJob.applyResult(h.env, job.id, job.ref_id, await cutJob.fakeRun!(h.env, job.id, job.ref_id, {}));
-    expect(h.one<{ hashtags: string }>("SELECT hashtags FROM clips WHERE id = ?", id).hashtags).toBe("#hers");
+    const after = h.one<{ caption: string; hashtags: string }>("SELECT caption, hashtags FROM clips WHERE id = ?", id);
+    expect(after.hashtags).toBe("#hers");
+    // The new caption posts with her hashtags, not the ones the new cut came with.
+    expect(after.caption).not.toBe("Her own caption.");
+    expect(after.caption.split("\n\n")).toContain("#hers");
+    expect(after.caption.split("\n\n").filter((b) => /^#/.test(b.trim()))).toEqual(["#hers"]);
+  });
+
+  it("the cut and new hashtags: her caption's words stay and post with the new tags", async () => {
+    const h = await cutStudio(only("calendarQueue"));
+    const { id } = await queued(h);
+    h.db.raw.prepare("UPDATE clips SET caption = 'Her own caption.' || char(10) || char(10) || '#hers' WHERE id = ?").run(id);
+    const r = await req<{ started: string[] }>(h, "POST", "/api/posts/pst_c/redo-now", { parts: ["cut", "hashtags"] });
+    expect(r.status).toBe(200);
+    const [job] = again(h, id);
+    await cutJob.applyResult(h.env, job.id, job.ref_id, await cutJob.fakeRun!(h.env, job.id, job.ref_id, {}));
+    const after = h.one<{ caption: string; hashtags: string; words_pending: number }>("SELECT caption, hashtags, words_pending FROM clips WHERE id = ?", id);
+    if (after.words_pending) await (await import("@worker/lib/wordsPass")).wordsPass(h.env);
+    const done = h.one<{ caption: string; hashtags: string }>("SELECT caption, hashtags FROM clips WHERE id = ?", id);
+    expect(done.hashtags).not.toBe("#hers");
+    expect(done.caption).toBe(`Her own caption.\n\n${done.hashtags}`);
+  });
+
+  it("the cut and a new voice over: the voice over waits for the new cut, then is made for it", async () => {
+    const h = await cutStudio(only("calendarQueue"));
+    const { id } = await queued(h);
+    const autoVoice = await import("@worker/lib/autoVoice");
+    const ready = vi.spyOn(autoVoice, "voiceReady").mockResolvedValue(true);
+    const made: string[] = [];
+    const redo = vi.spyOn(autoVoice, "redoVoiceOver").mockImplementation(async (_e, clipId) => {
+      made.push(clipId);
+      return { batch: "nb_test" } as Awaited<ReturnType<typeof autoVoice.redoVoiceOver>>;
+    });
+    const script = vi.spyOn(autoVoice, "draftScript").mockResolvedValue("A new script.");
+    try {
+      const r = await req<{ started: string[] }>(h, "POST", "/api/posts/pst_c/redo-now", { parts: ["cut", "voice"] });
+      expect(r.status).toBe(200);
+      expect(r.json.started).toEqual(["cut", "voice"]);
+      // Nothing is voiced on the old cut: the new cut would drop it.
+      expect(made).toEqual([]);
+      expect(JSON.parse(h.one<{ redo_now: string }>("SELECT redo_now FROM clips WHERE id = ?", id).redo_now)).toMatchObject({ voice_after: true });
+      const [job] = again(h, id);
+      await cutJob.applyResult(h.env, job.id, job.ref_id, await cutJob.fakeRun!(h.env, job.id, job.ref_id, {}));
+      if (h.one<{ words_pending: number }>("SELECT words_pending FROM clips WHERE id = ?", id).words_pending) await (await import("@worker/lib/wordsPass")).wordsPass(h.env);
+      expect(made).toEqual([id]);
+      expect(JSON.parse(h.one<{ redo_now: string }>("SELECT redo_now FROM clips WHERE id = ?", id).redo_now).voice_after).toBeUndefined();
+    } finally {
+      ready.mockRestore();
+      redo.mockRestore();
+      script.mockRestore();
+    }
+  });
+
+  it("the cut and a new voice over: if the new cut fails, the voice over is made for the clip as it is", async () => {
+    const h = await cutStudio(only("calendarQueue"));
+    const { id } = await queued(h);
+    const autoVoice = await import("@worker/lib/autoVoice");
+    const ready = vi.spyOn(autoVoice, "voiceReady").mockResolvedValue(true);
+    const made: string[] = [];
+    const redo = vi.spyOn(autoVoice, "redoVoiceOver").mockImplementation(async (_e, clipId) => {
+      made.push(clipId);
+      return { batch: "nb_test" } as Awaited<ReturnType<typeof autoVoice.redoVoiceOver>>;
+    });
+    const script = vi.spyOn(autoVoice, "draftScript").mockResolvedValue("A new script.");
+    try {
+      await req(h, "POST", "/api/posts/pst_c/redo-now", { parts: ["cut", "voice"] });
+      expect(made).toEqual([]);
+      const [job] = again(h, id);
+      await cutJob.onFailure(h.env, job.id, job.ref_id, "render failed");
+      expect(made).toEqual([id]);
+    } finally {
+      ready.mockRestore();
+      redo.mockRestore();
+      script.mockRestore();
+    }
   });
 });
 
