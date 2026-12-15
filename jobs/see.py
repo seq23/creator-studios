@@ -189,19 +189,28 @@ def vision_models() -> list[str]:
     return env or list(VISION_MODELS)
 
 
-def ask_vision(key: str | None, system: str, text: str, image: Path, kind: str, max_tokens: int = 3000, local: bool = True) -> tuple[dict[str, Any] | None, str]:
-    """One picture + one question, down the model ladder (jobs/ai.py): a free OpenRouter vision
-    model within the job's budget, else (local=True, VISION_LOCAL=1) the local open model on the
-    runner. Returns (answer, "<provider>:<model>") or (None, "") when neither answered with JSON.
-    CALLS counts only questions a model was actually asked."""
-    if not image or not image.exists():
+def provider_tag(model: str) -> str:
+    """"<provider>:<model>" for a ladder answer: Gemini and Workers AI name themselves, else OpenRouter."""
+    return model if model.startswith(("gemini:", "cloudflare:")) else f"openrouter:{model}"
+
+
+def ask_vision(key: str | None, system: str, text: str, image: Path | list[Path], kind: str, max_tokens: int = 3000, local: bool = True) -> tuple[dict[str, Any] | None, str]:
+    """One picture (or, for a pinned studio, several separate frames) + one question, down the model
+    ladder (jobs/ai.py): Gemini Flash where the studio has a key and pinnedModels, a free OpenRouter
+    vision model within the job's budget, Workers AI, else (local=True, VISION_LOCAL=1, one picture)
+    the local open model on the runner. Returns (answer, "<provider>:<model>") or (None, "") when
+    none answered with JSON. CALLS counts only questions a model was actually asked."""
+    images = [p for p in (image if isinstance(image, list) else [image]) if p and p.exists()]
+    if not images:
         return None, ""
-    if not key and not (local and os.environ.get("VISION_LOCAL") == "1"):
+    local = local and len(images) == 1
+    gemini = A.pinned() and bool(A.AI_MODELS.get("gemini_key"))
+    if not key and not gemini and not (local and os.environ.get("VISION_LOCAL") == "1"):
         return None, ""  # nobody to ask: not a call
     asked_before = sum(A.CALLS_BY.values())
 
     def payload(model: str) -> dict[str, Any]:
-        return {"model": model, "max_tokens": max_tokens, "messages": [{"role": "system", "content": system}, {"role": "user", "content": [{"type": "text", "text": text}, image_part(image)]}]}
+        return {"model": model, "max_tokens": max_tokens, "messages": [{"role": "system", "content": system}, {"role": "user", "content": [{"type": "text", "text": text}, *[image_part(p) for p in images]]}]}
 
     def counted(ok: bool) -> None:
         asked = sum(A.CALLS_BY.values()) - asked_before
@@ -215,9 +224,9 @@ def ask_vision(key: str | None, system: str, text: str, image: Path, kind: str, 
     answer = A.first_json(content) if content else None
     if answer is not None:
         counted(True)
-        return answer, f"openrouter:{model}"
+        return answer, provider_tag(model)
     if local:
-        answer = A.first_json(A.ask_local_vlm(system, text, image, kind, max_tokens))
+        answer = A.first_json(A.ask_local_vlm(system, text, images[0], kind, max_tokens))
         if answer is not None:
             counted(True)
             return answer, f"local_vlm:{A.LOCAL_VLM.split('/')[-1]}"
@@ -241,6 +250,15 @@ SHEET_SYSTEM = (
     "Answer JSON only: {\"shots\":[{\"frames\":[first,last],\"what\":str,\"subject\":str,\"state\":str,\"people\":str,\"privacy\":[str],"
     "\"sharp\":bool,\"bright\":bool,\"steady\":bool,\"service\":str,\"confidence\":0..1,\"stage\":str}]}. Frames are numbered from 1."
 )
+
+
+# A pinned studio (upgrade pinnedModels) sends each frame as its own picture: small vision models read
+# separate frames far better than cells of a tiled sheet (phase 6 plan). Same answer shape.
+FRAMES_SYSTEM = SHEET_SYSTEM.replace(
+    "You look at a grid of frames taken from ONE phone video, in time order (left to right, then top to bottom). ",
+    "You look at frames taken from ONE phone video, one picture per frame, in time order (the first picture is frame 1). ",
+)
+assert FRAMES_SYSTEM != SHEET_SYSTEM
 
 
 def sheet_prompt(services: list[str], times: list[float], notes: str) -> str:
@@ -471,10 +489,13 @@ def see_video(key: str | None, video: Path, asset_id: str, duration: float, serv
     fdir = work / f"see_{asset_id}"
     try:
         frames, times = extract_frames(video, duration, fdir)
-        grid = contact_sheet(frames, work / f"see_{asset_id}.jpg")
-        if grid:
-            answer, model = ask_vision(key, SHEET_SYSTEM, sheet_prompt(services, times, notes), grid, "vision")
-            sheet = parse_sheet(answer, asset_id, duration, times, services, f"vision:{model}") if answer else None
+        if A.pinned() and frames:
+            sheet = see_frames(key, asset_id, duration, frames, times, services, sheet_prompt(services, times, notes), work)
+        else:
+            grid = contact_sheet(frames, work / f"see_{asset_id}.jpg")
+            if grid:
+                answer, model = ask_vision(key, SHEET_SYSTEM, sheet_prompt(services, times, notes), grid, "vision")
+                sheet = parse_sheet(answer, asset_id, duration, times, services, f"vision:{model}") if answer else None
         if not sheet:
             sheet = local_sheet(asset_id, duration, frames, times, services)
     except Exception:  # noqa: BLE001
@@ -482,6 +503,18 @@ def see_video(key: str | None, video: Path, asset_id: str, duration: float, serv
     sheet = sheet or unsure_sheet(asset_id, duration)
     log("see.sheet", source=sheet.source.split(":")[0], shots=len(sheet.shots), sure=sum(1 for s in sheet.shots if s.sure))
     return sheet
+
+
+def see_frames(key: str | None, asset_id: str, duration: float, frames: list[Path], times: list[float], services: list[str], prompt: str, work: Path) -> ShotSheet | None:
+    """A pinned studio's shot sheet: the frames as separate pictures down the ladder, then (VISION_LOCAL=1)
+    the local open model on the grid, which reads one picture only. None when neither answered."""
+    answer, model = ask_vision(key, FRAMES_SYSTEM, prompt, frames, "vision", local=False)
+    sheet = parse_sheet(answer, asset_id, duration, times, services, f"vision:{model}") if answer else None
+    if sheet or os.environ.get("VISION_LOCAL") != "1":
+        return sheet
+    grid = contact_sheet(frames, work / f"see_{asset_id}.jpg")
+    answer = A.first_json(A.ask_local_vlm(SHEET_SYSTEM, prompt, grid, "vision", 3000)) if grid else None
+    return parse_sheet(answer, asset_id, duration, times, services, f"vision:local_vlm:{A.LOCAL_VLM.split('/')[-1]}") if answer else None
 
 
 # ---------------------------------------------------------------- several videos, one call (quota fix)
@@ -623,13 +656,18 @@ def see_videos(key: str | None, items: list[dict[str, Any]], services: list[str]
         sheet = None
         try:
             if b["frames"]:
-                grid = contact_sheet(b["frames"], work / f"see_{b['asset_id']}.jpg")
-                if grid:
-                    prompt = json.loads(sheet_prompt(services, b["times"], b.get("notes") or ""))
-                    if looks:
-                        prompt["what_each_service_looks_like"] = looks
-                    answer, model = ask_vision(key, SHEET_SYSTEM, json.dumps(prompt), grid, "vision", local=False)
+                prompt = json.loads(sheet_prompt(services, b["times"], b.get("notes") or ""))
+                if looks:
+                    prompt["what_each_service_looks_like"] = looks
+                if A.pinned():
+                    # Pinned studio: this video's frames as separate pictures (the batch above stays one sheet, to keep calls down).
+                    answer, model = ask_vision(key, FRAMES_SYSTEM, json.dumps(prompt), b["frames"], "vision", local=False)
                     sheet = parse_sheet(answer, b["asset_id"], b["duration"], b["times"], services, f"vision:{model}") if answer else None
+                else:
+                    grid = contact_sheet(b["frames"], work / f"see_{b['asset_id']}.jpg")
+                    if grid:
+                        answer, model = ask_vision(key, SHEET_SYSTEM, json.dumps(prompt), grid, "vision", local=False)
+                        sheet = parse_sheet(answer, b["asset_id"], b["duration"], b["times"], services, f"vision:{model}") if answer else None
             if not sheet:
                 sheet = local_vlm_sheet(b, services, looks, work)
             if not sheet:

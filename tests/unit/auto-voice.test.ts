@@ -49,7 +49,7 @@ describe("which clips count as having no talking", () => {
     expect(autoVoiceState(true, false)).toBe("needs_voice");
     expect(autoVoiceState(false, true)).toBe("off");
     expect(autoVoiceState(false, false)).toBe("off");
-    expect(AUTO_VOICE_HINT).toBe("On = clips with no talking get a voice over in your voice automatically; you can remove it in Review. Off = only the voice overs you add yourself.");
+    expect(AUTO_VOICE_HINT).toBe("On = clips with no talking get a voice over choice in Review, and nothing is added until you pick one (or until you choose Add them for me). Off = only the voice overs you add yourself.");
   });
   it("a script always fits its clip and is never empty", () => {
     const long = "This is a sentence about candles. ".repeat(40);
@@ -120,8 +120,15 @@ const call = async (method: string, path: string, body?: unknown) => {
   return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, unknown> };
 };
 
-async function features(voice: boolean) {
+/**
+ * The Voice switch, and how voice overs are added. Since 15 Dec 2026 (owner: voice overs only when she
+ * picks them, every studio) they are offered in Review until she picks "Add them for me"; these tests
+ * cover that picked mode unless `mode` says otherwise. The default is pinned below ("nothing added
+ * until she picks").
+ */
+async function features(voice: boolean, mode: "auto" | "offer" | null = "auto") {
   await setSetting(env.DB, "features", { voice, deeper_research: false, weekly_recap: true, help_ask: false });
+  if (mode) await setSetting(env.DB, "voice_mode", mode);
 }
 async function voiceSaved() {
   await r2.FILES.put("voice/sample/upl_s", new Uint8Array(4000).fill(1), { httpMetadata: { contentType: "audio/wav" } });
@@ -165,6 +172,24 @@ beforeEach(async () => {
     PUBLIC_BASE_URL: BASE_URL,
     GITHUB_REPO: "example/studio-jobs",
   } as unknown as Env;
+});
+
+describe("nothing is added until she picks (owner, 15 Dec 2026, every studio)", () => {
+  it("with the Voice switch on and nothing picked, quiet clips are offered in Review and no voice job runs", async () => {
+    await features(true, null);
+    await voiceSaved();
+    await cutDump();
+    expect(clipRows().some((c) => isSilentClip(c.speech))).toBe(true);
+    expect(all("SELECT id FROM narrations")).toHaveLength(0);
+    expect(voiceJobs()).toHaveLength(0);
+  });
+  it("Offer picked in Settings: the same, nothing added", async () => {
+    await features(true, "offer");
+    await voiceSaved();
+    await cutDump();
+    expect(all("SELECT id FROM narrations")).toHaveLength(0);
+    expect(voiceJobs()).toHaveLength(0);
+  });
 });
 
 describe("on, with her voice saved", () => {

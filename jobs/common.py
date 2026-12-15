@@ -224,6 +224,42 @@ def _post_openrouter(key: str, body: dict[str, Any], timeout: float) -> dict[str
         raise TimeoutError(f"openrouter response exceeded {total:.1f}s wall-clock deadline") from None
 
 
+# Pinned models (upgrade pinnedModels, shared/models.json; Creator Studio rebuild phase 6). The spec of a
+# studio with the upgrade carries `ai_models: {"pinned": true}` and, when the studio has its own free
+# Google AI Studio key, `gemini_key`. jobs/ai.py then asks one named model per kind of work: Gemini Flash
+# first (only with a key), the pinned OpenRouter models, then the pinned Workers AI model. Other studios'
+# specs carry neither, and their jobs keep the old ladder.
+AI_MODELS: dict[str, Any] = {"pinned": False, "gemini_key": None}
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+GEMINI_FIELDS = ("model", "messages", "max_tokens", "response_format", "temperature")
+
+
+def set_ai_models(spec: Any) -> None:
+    m = spec.get("ai_models") if isinstance(spec, dict) else None
+    AI_MODELS["pinned"] = isinstance(m, dict) and m.get("pinned") is True
+    k = spec.get("gemini_key") if isinstance(spec, dict) else None
+    AI_MODELS["gemini_key"] = k if AI_MODELS["pinned"] and isinstance(k, str) and k.strip() else None
+
+
+def gemini_content(key: str, payload: dict[str, Any], timeout: float = 120) -> str:
+    """One chat answer from Gemini through Google's OpenAI-compatible endpoint (the same payload shape
+    as OpenRouter's, pictures as data URLs). Returns the answer's text; HTTP errors propagate."""
+    body = {k: payload[k] for k in GEMINI_FIELDS if k in payload}
+    total = max(0.05, float(timeout))
+    deadline = time.monotonic() + total
+    req = urllib.request.Request(GEMINI_URL, data=json.dumps(body).encode(), method="POST", headers={
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=total) as res:
+            data = json.loads(_read_bounded(res, deadline, total).decode())
+    except (TimeoutError, socket.timeout):
+        raise TimeoutError(f"gemini response exceeded {total:.1f}s wall-clock deadline") from None
+    choice = (data.get("choices") or [{}])[0]
+    return (choice.get("message") or {}).get("content") or ""
+
+
 def json_object_in(text: str) -> bool:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < 0:
@@ -525,11 +561,12 @@ class Job:
 
     # ---------- the second $0 AI source, through the Worker ----------
 
-    def free_ai(self, messages: list[Any], max_tokens: int, kind: str) -> tuple[str | None, str]:
+    def free_ai(self, messages: list[Any], max_tokens: int, kind: str, model: str | None = None) -> tuple[str | None, str]:
         """One answer from Cloudflare Workers AI within this studio's free daily share
         (worker/lib/freeAi.ts). One attempt, never retried: (content, "") or (None, why), where why is
-        no_share / budget_out / failed / unreachable."""
-        body = json.dumps({"messages": messages, "max_tokens": max_tokens, "kind": kind})
+        no_share / budget_out / failed / unreachable. `model`: a pinned Workers AI model (the Worker
+        honors it only from its allowlist, for a studio with pinnedModels on)."""
+        body = json.dumps({"messages": messages, "max_tokens": max_tokens, "kind": kind, **({"model": model} if model else {})})
         req = urllib.request.Request(self._url("/ai"), method="POST", data=body.encode(), headers=self._headers(body))
         try:
             with urllib.request.urlopen(req, timeout=120) as res:
@@ -675,11 +712,11 @@ def download_input(key: str, dest: Path) -> Path:
     return _CURRENT.download_input(key, dest)
 
 
-def free_ai(messages: list[Any], max_tokens: int, kind: str) -> tuple[str | None, str]:
+def free_ai(messages: list[Any], max_tokens: int, kind: str, model: str | None = None) -> tuple[str | None, str]:
     """The running job's Cloudflare Workers AI call (Job.free_ai); outside a studio job (the golden set), none."""
     if _CURRENT is None:
         return None, "no_job"
-    return _CURRENT.free_ai(messages, max_tokens, kind)
+    return _CURRENT.free_ai(messages, max_tokens, kind, model)
 
 
 def upload_output(src: Path, key: str, content_type: str) -> None:
@@ -698,6 +735,7 @@ def run(main) -> None:
     try:
         spec = job.spec()
         set_openrouter_fallback(spec.get("llm_key_fallback") if isinstance(spec, dict) else None)
+        set_ai_models(spec)
         result = main(job, spec)
         job.done(result)
     except SystemExit:

@@ -27,6 +27,18 @@ export const UPGRADE_KEYS = [
   "liveFeedback",
   /** A Brand examples page: links to videos she likes and why, read when moments and words are picked. */
   "brandExamples",
+  /** Long YouTube videos edited: dead air shortened, retakes and filler out, chapters that match, best thumbnails, an intro hook. */
+  "longEdit",
+  /** Kept so registries stay valid; gates nothing since 15 Dec 2026 (owner: voice overs only when she picks them, in EVERY studio; worker/lib/upgrades.ts readVoiceMode). */
+  "voiceWhenChosen",
+  /** Fewer, better clips: 5 to 8 clips per upload with a higher bar, as the starting point only (registry rules and Settings win). */
+  "fewerClips",
+  /** Clipping from the main studio: a Clipping item that links to the studio's clips studio (registry clipsStudio) and its on switch. */
+  "clipsLink",
+  /** Clipping as a business: add a campaign by its link from any marketplace, mark posted clips submitted, and an earnings ledger. */
+  "clipBusiness",
+  /** One named free model per job (shared/models.json): Gemini Flash first when the studio has a key, then pinned OpenRouter and Workers AI models; frames go as separate pictures. */
+  "pinnedModels",
 ] as const;
 export type UpgradeKey = (typeof UPGRADE_KEYS)[number];
 export type Upgrades = Record<UpgradeKey, boolean>;

@@ -7,6 +7,10 @@
 //   - the job may write only its own full/<dump>/ folder, never the clip folders;
 //   - Review refuses the cut-only actions (Change look, music, Try another version, replace, voice over);
 //   - tests prove it (tests/unit/full-video.test.ts, jobs/tests/test_fullvideo.py).
+//   - long-form editing (rebuild phase 4, jobs/longedit.py) only drops stretches of the same video:
+//     no cutter or Looks import, no crop, no 9:16, no filter on any encode, the frame size checked
+//     after the join, and its job writes only full/<dump>/ (tests/unit/phase4-longform.test.ts,
+//     jobs/tests/test_longedit.py).
 // Zero checks is a failure (Rule 0).
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -45,9 +49,26 @@ export default async function ({ root }) {
   check(reFn.length > 0 && !/-vf|-filter|scale|pad/.test(reFn), "jobs/fullvideo.py reencode_command must keep the video's own size and shape (no filters)");
   check(/copy_changed_the_video/.test(code), "jobs/fullvideo.py must check the copy kept the same size, shape and length");
 
+  const le = await read("jobs/longedit.py");
+  check(le.length > 0, "jobs/longedit.py is missing");
+  const leCode = le.replace(/"""[\s\S]*?"""/g, "").replace(/#.*$/gm, "");
+  check(!/^\s*(import|from)\s+(cut|looks)\b/m.test(leCode), "jobs/longedit.py must not import the cutter or the Looks");
+  check(!/crop/i.test(leCode), "jobs/longedit.py must never crop");
+  check(!/9\s*\/\s*16|1080\s*[:x]\s*1920|720\s*[:x]\s*1280|ih\s*\*\s*9|9:16/.test(leCode), "jobs/longedit.py must never size to a vertical 9:16 frame");
+  for (const fn of ["range_command", "concat_command"]) {
+    const body = leCode.match(new RegExp(`def ${fn}[\\s\\S]*?\\n(?=def )`))?.[0] ?? "";
+    check(body.length > 0 && !/-vf|-filter|scale=|pad=|crop/.test(body), `jobs/longedit.py ${fn} must keep the video's own size and shape (no filters)`);
+  }
+  check(/"-c", "copy"/.test(leCode.match(/def concat_command[\s\S]*?\n(?=def )/)?.[0] ?? ""), "jobs/longedit.py concat_command must join without another encode (-c copy)");
+  check(/edit_changed_the_size/.test(leCode), "jobs/longedit.py must check the edit kept the video's frame size");
+
   const scope = await read("worker/lib/jobStorage.ts");
   const fv = scope.match(/case "fullvideo":[\s\S]*?break;/)?.[0] ?? "";
   check(/scope\.write\.push\(`full\/\$\{refId\}\/`\)/.test(fv) && !/clips\//.test(fv), "worker/lib/jobStorage.ts: the fullvideo job may write only full/<dump>/");
+
+  const leScope = scope.match(/case "longedit":[\s\S]*?break;/)?.[0] ?? "";
+  check(/scope\.write\.push\(`full\/\$\{m\[1\]\}\/`\)/.test(leScope) && !/clips\/|raw\//.test(leScope), "worker/lib/jobStorage.ts: the longedit job may write only full/<dump>/");
+  check(/if \(m\.width !== d\.width \|\| m\.height !== d\.height\) throw/.test(await read("worker/jobs/longedit.ts")), "worker/jobs/longedit.ts: an edit that changed the video's size must be refused");
 
   const clips = await read("worker/routes/clips.ts");
   const actions = clips.match(/const CUT_ACTIONS = new Set\(\[([^\]]*)\]\)/)?.[1] ?? "";
@@ -66,6 +87,9 @@ export default async function ({ root }) {
   check(unit.includes("a full-video dump never goes through the cutter"), "tests/unit/full-video.test.ts: the test that a full-video dump never goes through the cutter is missing");
   const pyTest = await read("jobs/tests/test_fullvideo.py");
   check(pyTest.includes("same size and shape"), "jobs/tests/test_fullvideo.py: the test that the video keeps its size and shape is missing");
+
+  check((await read("tests/unit/phase4-longform.test.ts")).includes("the edited version keeps the video's size"), "tests/unit/phase4-longform.test.ts: the test that the edit keeps the video's size is missing");
+  check((await read("jobs/tests/test_longedit.py")).includes("same size and shape"), "jobs/tests/test_longedit.py: the test that the edit keeps the size and shape is missing");
 
   if (!items) problems.push("nothing checked (Rule 0)");
   return { items, problems };

@@ -26,6 +26,8 @@ On **Add**, open **More options**, tap **A full video for YouTube** and choose o
 
 In **New posts to look at**, pick one of three frames. We draft the title, description, chapters and tags from what you say in it.
 
+If your studio edits long videos for you, we also take out long pauses, false starts and retakes, can open with a short teaser from later in the video, and move the chapters to match. Your whole video stays too: tap **Edited** or **Whole** above the thumbnails to choose which one posts. In **Settings**, **Long YouTube videos** lets you post them whole every time.
+
 ## Choose who can see it
 
 ![Step 3](/help/screenshots/post-a-full-video-3.png)

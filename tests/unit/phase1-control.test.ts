@@ -35,14 +35,17 @@ describe("per-studio switches", () => {
     expect(parseUpgrades(undefined).pausePosting).toBe(false);
     expect(parseUpgrades("").postCheck).toBe(false);
     expect(parseUpgrades("{not json").smartFill).toBe(false);
-    expect(parseUpgrades(JSON.stringify({ pausePosting: "true", postCheck: 1, smartFill: true, made_up: true }))).toEqual({ pausePosting: false, bulkCalendar: false, postCheck: false, smartFill: true, emailDigest: false, lanes: false, workView: false, keepPartly: false, calendarQueue: false, liveFeedback: false, brandExamples: false });
+    expect(parseUpgrades(JSON.stringify({ pausePosting: "true", postCheck: 1, smartFill: true, made_up: true }))).toEqual({ pausePosting: false, bulkCalendar: false, postCheck: false, smartFill: true, emailDigest: false, lanes: false, workView: false, keepPartly: false, calendarQueue: false, liveFeedback: false, brandExamples: false, longEdit: false, voiceWhenChosen: false, fewerClips: false, clipsLink: false, clipBusiness: false, pinnedModels: false });
     expect(Object.values(parseUpgrades(ALL_ON)).every(Boolean)).toBe(true);
   });
 
   it("the registry's upgrades reach the Worker as UPGRADES, comments left out; a studio without any gets none", () => {
     const themes = JSON.parse(readFileSync("studios/themes.json", "utf8"));
     const base = JSON.parse(readFileSync("studios/sample1.json", "utf8"));
-    expect(JSON.parse(envBlock(base, themes).vars.UPGRADES)).toEqual(Object.fromEntries(UPGRADE_KEYS.map((k) => [k, true])));
+    // Every switch on for Porch & Party but clipBusiness, which is on in the host's own Clips Studio only (phase 5).
+    expect(JSON.parse(envBlock(base, themes).vars.UPGRADES)).toEqual(Object.fromEntries(UPGRADE_KEYS.filter((k) => k !== "clipBusiness").map((k) => [k, true])));
+    const clips = JSON.parse(readFileSync("studios/clips.json", "utf8"));
+    expect(JSON.parse(envBlock(clips, themes).vars.UPGRADES)).toEqual({ clipBusiness: true });
     const on = envBlock({ ...base, upgrades: { pausePosting: true, _upgrades: "comment" } }, themes);
     expect(JSON.parse(on.vars.UPGRADES)).toEqual({ pausePosting: true });
     const { upgrades: _u, ...without } = base;

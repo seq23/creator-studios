@@ -53,7 +53,7 @@ beforeEach(() => {
 describe("no recording yet: the stock voice af_heart, then hers by itself", () => {
   it("the plain default is her own voice, spoken by af_heart until she records it", () => {
     expect(DEFAULT_STOCK_VOICE).toBe("af_heart");
-    expect(SOUND_DEFAULT).toEqual({ camera: "keep", voice_source: "mine", stock_voice: "af_heart" });
+    expect(SOUND_DEFAULT).toEqual({ camera: "keep", voice_source: "mine", stock_voice: "af_heart", under_voice: "off" });
     expect(voiceInUse(SOUND_DEFAULT, false)).toEqual({ speaks: "stock", stock_voice: "af_heart", why: "no_recording_yet" });
     expect(voiceInUse(SOUND_DEFAULT, true)).toEqual({ speaks: "mine", stock_voice: null, why: "recorded" });
     expect(voiceInUse({ ...SOUND_DEFAULT, voice_source: "stock", stock_voice: "af_bella" }, true)).toEqual({ speaks: "stock", stock_voice: "af_bella", why: "picked_stock" });

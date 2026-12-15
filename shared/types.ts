@@ -27,6 +27,12 @@ export interface Me {
   workView?: boolean;
   /** This studio has the Brand examples page (registry upgrade "brandExamples"). Not a Settings switch. */
   brandExamples?: boolean;
+  /** Clipping lives in another studio (upgrade clipsLink + registry clipsStudio; this studio's own Clipping off): the Clipping item links there. */
+  clipsLink?: boolean;
+  /** That clips studio's address (https), when clipsLink. */
+  clipsStudioUrl?: string;
+  /** Campaign links, submissions and the earnings ledger on the Clipping tab (upgrade clipBusiness). */
+  clipBusiness?: boolean;
 }
 
 export interface Features {
@@ -264,6 +270,10 @@ export interface SettingsShape {
   /** The one digest email (upgrades.emailDigest): the local hour it goes, and every day or Mondays only. */
   digest_hour: number;
   digest_days: "daily" | "monday";
+  /** Long YouTube videos (upgrades.longEdit): edited or whole, and whether a hook starts them. */
+  long_edit: import("./longEdit").LongEditChoice;
+  /** Voice-overs (upgrades.voiceWhenChosen): added on their own, or offered in Review. "auto" without the upgrade. */
+  voice_mode: import("./voiceMode").VoiceMode;
 }
 
 export interface ConnectionView {
@@ -384,7 +394,7 @@ export interface HelpGuideMeta {
 
 export interface JobRow {
   id: string;
-  type: "cut" | "extract" | "research" | "brand_finder" | "voice" | "help_screenshots" | "metrics" | "fullvideo" | "ytupload" | "photopack" | "niche" | "pastvideos";
+  type: "cut" | "extract" | "research" | "brand_finder" | "voice" | "help_screenshots" | "metrics" | "fullvideo" | "ytupload" | "photopack" | "niche" | "pastvideos" | "longedit";
   status: "queued" | "dispatched" | "running" | "done" | "failed";
   ref_id: string | null;
   safe_error: string | null;
