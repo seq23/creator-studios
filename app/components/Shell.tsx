@@ -24,7 +24,7 @@ interface NavItem {
   badge?: (s: ShellCounts) => string | number | undefined;
   group: "daily" | "business" | "setup";
   /** Shown only in a studio whose registry has this part (Me.clipping): its make-up, never a Settings switch. */
-  needs?: "clipping";
+  needs?: "clipping" | "lanes" | "workView";
 }
 
 const NAV: NavItem[] = [
@@ -33,6 +33,10 @@ const NAV: NavItem[] = [
   { to: "/calendar", label: "Posts", icon: "calendar", group: "daily" },
   { to: "/review", label: "New posts to look at", icon: "review", badge: (s) => s.reviewCount || undefined, group: "daily" },
   { to: "/clipping", label: "Clipping", icon: "clip", group: "daily", needs: "clipping" },
+  // The rebuild (phase 2), only in studios that have them: each content type's queue and rules, and
+  // every upload's progress with every clip and reason.
+  { to: "/lanes", label: "Lanes", icon: "calendar", group: "daily", needs: "lanes" },
+  { to: "/work", label: "Work", icon: "review", group: "daily", needs: "workView" },
   { to: "/photos", label: "Photo sets", icon: "photo", group: "business" },
   { to: "/deals", label: "Deals", icon: "deals", badge: (s) => s.followups || undefined, group: "business" },
   { to: "/brain", label: "Client Brain", icon: "brain", group: "business" },

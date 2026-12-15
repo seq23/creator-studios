@@ -15,6 +15,8 @@ Open **Posts**. Every post that is coming is listed, soonest first. Tap **Open �
 
 To change several at once, tap **Select** (when your studio has it), tick the posts or pick a whole day, platform, kind or everything from one video, then choose **Take off**, **Skip a week**, **Move…**, **Change words…**, **Change hashtags…** or **Make again…**. What you take off stays off: neither the studio nor **Fill the calendar** puts it back.
 
+When your studio has **Lanes**, the chips above the list show one kind of post at a time, such as only Instagram Reels.
+
 ## Move it to another day
 
 ![Step 2](/help/screenshots/move-or-remove-a-post-2.png)

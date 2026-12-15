@@ -7,7 +7,8 @@
 // own) and answers with one of three true things (shared/posts.ts fillLine). The weekly limits are
 // words, not a score. Times are the audience's local time.
 import { useMemo, useState, type DragEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { isLaneKey, LANES, type LaneKey } from "@shared/lanes";
 import { useApp } from "../state";
 import type { ClipRow, PostRow, SettingsShape } from "@shared/types";
 import { get, patch, post } from "../lib/api";
@@ -22,6 +23,7 @@ import { CalendarHistory } from "../components/CalendarHistory";
 import { ToFilm } from "../components/ToFilm";
 import { BulkBar, QuickSelect } from "../components/CalendarSelect";
 import "../styles/calendar.css";
+import "../styles/lanes.css";
 
 type PoolClip = Pick<ClipRow, "id" | "hook_text" | "cover_url" | "recipe" | "door" | "platforms" | "score"> & { clip_label?: string };
 type View = "list" | "week" | "month";
@@ -67,6 +69,17 @@ export function Calendar() {
   const tz = settings.data?.audience_timezone ?? "America/New_York";
   const today = ymdIn(new Date(), tz);
   const [view, setView] = useState<View>("list");
+  // Lanes (switch "lanes"): show one lane's posts (?lane= from the Lanes screen), or all of them.
+  const [params, setParams] = useSearchParams();
+  const laneParam = params.get("lane");
+  const lane: LaneKey | null = isLaneKey(laneParam) ? laneParam : null;
+  const inLane = (p: PostItem) => !lane || !settings.data?.upgrades?.lanes || p.lane === lane;
+  const pickLane = (k: LaneKey | null) => {
+    const next = new URLSearchParams(params);
+    if (k) next.set("lane", k);
+    else next.delete("lane");
+    setParams(next, { replace: true });
+  };
   const [anchor, setAnchor] = useState<string | null>(null); // a day inside the shown week/month
   const at = anchor ?? today;
 
@@ -208,7 +221,8 @@ export function Calendar() {
   const step = (dir: number) => setAnchor(view === "week" ? addDays(at, 7 * dir) : (() => { const d = toUtcDate(`${at.slice(0, 8)}01`); d.setUTCMonth(d.getUTCMonth() + dir); return d.toISOString().slice(0, 10); })());
 
   // The list: every post that will go out, grouped by its day.
-  const coming = list.data?.posts ?? [];
+  const coming = (list.data?.posts ?? []).filter(inLane);
+  const blockedGroups = (list.data?.blocked ?? []).map((g) => ({ ...g, posts: g.posts.filter(inLane) })).filter((g) => g.posts.length > 0);
   const listDays: { day: string; posts: PostItem[] }[] = [];
   for (const p of coming) {
     const d = ymdIn(new Date(p.scheduled_at), tz);
@@ -219,7 +233,7 @@ export function Calendar() {
   const shownDays = allDays ? listDays : listDays.slice(0, LIST_DAYS);
   const hiddenPosts = listDays.slice(shownDays.length).reduce((n, g) => n + g.posts.length, 0);
   // What a reel can trade places with: every other reel that has not gone out.
-  const swappable = [...coming, ...(list.data?.blocked ?? []).flatMap((g) => g.posts)].filter((x) => x.source === "clip" && x.can.swap && x.id !== open);
+  const swappable = [...(list.data?.posts ?? []), ...(list.data?.blocked ?? []).flatMap((g) => g.posts)].filter((x) => x.source === "clip" && x.can.swap && x.id !== open);
 
   return (
     <div className="page cal">
@@ -288,6 +302,19 @@ export function Calendar() {
         </div>
       </div>
 
+      {settings.data.upgrades?.lanes && view === "list" ? (
+        <div className="lane-chips" role="group" aria-label="Lane" data-lane-chips>
+          <button type="button" className={lane ? "" : "on"} aria-pressed={!lane} onClick={() => pickLane(null)}>
+            All
+          </button>
+          {LANES.map((l) => (
+            <button key={l.key} type="button" className={lane === l.key ? "on" : ""} aria-pressed={lane === l.key} onClick={() => pickLane(l.key)}>
+              {l.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {/* Get it sponsored → "Add to my Calendar": the days she plans to film a video idea. Never a post. */}
       <ToFilm from={days[0]} to={days[days.length - 1]} />
 
@@ -301,7 +328,7 @@ export function Calendar() {
         {view === "list" ? (
           <div className="posts-list" aria-label="Posts coming" data-posts-list>
             {!list.data ? <Skeleton blocks={3} /> : null}
-            {selecting ? <QuickSelect posts={[...coming, ...(list.data?.blocked ?? []).flatMap((g) => g.posts)].filter((p) => p.can.remove)} picked={picked} onPick={pick} /> : null}
+            {selecting ? <QuickSelect posts={[...coming, ...blockedGroups.flatMap((g) => g.posts)].filter((p) => p.can.remove)} picked={picked} onPick={pick} /> : null}
             {list.data && coming.length === 0 && !noClips ? <p className="soft">Nothing is planned to go out. Tap Fill the calendar, or add photos and videos.</p> : null}
             {shownDays.map((g) => (
               <section key={g.day} className="posts-day" data-day={g.day} aria-label={plainDay(`${g.day}T12:00:00Z`, "UTC")}>
@@ -324,7 +351,7 @@ export function Calendar() {
               </button>
             ) : null}
 
-            {(list.data?.blocked ?? []).map((g) => {
+            {blockedGroups.map((g) => {
               // A few posts show at once; a long group folds behind its count. A post that did not go out always shows.
               const shown = shownGroups[g.key] ?? (g.key === "failed" || g.posts.length <= 3);
               return (

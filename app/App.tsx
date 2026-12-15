@@ -27,6 +27,8 @@ import { Photos } from "./pages/Photos";
 import { DumpFiles } from "./pages/DumpFiles";
 import { Sponsored } from "./pages/Sponsored";
 import { RejectedBin } from "./components/RejectedBin";
+import { Lanes } from "./pages/Lanes";
+import { Work } from "./pages/Work";
 
 export function App() {
   const { me, ready, unreachable, refreshMe } = useApp();
@@ -60,6 +62,9 @@ export function App() {
           <Route path="/deals/sponsored" element={<Sponsored />} />
           <Route path="/deals/sponsored/:id" element={<Sponsored />} />
           <Route path="/clipping" element={<Clipping />} />
+          <Route path="/lanes" element={<Lanes />} />
+          <Route path="/work" element={<Work />} />
+          <Route path="/work/:id" element={<Work />} />
           <Route path="/help" element={<Help />} />
           <Route path="/help/:slug" element={<HelpGuide />} />
           <Route path="*" element={<Navigate to="/" replace />} />

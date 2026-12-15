@@ -22,6 +22,9 @@ export interface Me {
   freeAiUsedUp?: boolean;
   /** This studio has a Clipping tab (registry "clipping".on; shared/clipping.ts). Not a Settings switch. */
   clipping?: boolean;
+  /** This studio has Lanes and the Work view (registry upgrades "lanes"/"workView"; shared/upgrades.ts). Not a Settings switch. */
+  lanes?: boolean;
+  workView?: boolean;
 }
 
 export interface Features {

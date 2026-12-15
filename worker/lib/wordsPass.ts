@@ -8,12 +8,14 @@
 // and is never voiced until its words are in; once they are, the automatic voice over runs.
 // A clip still waiting after a day of tries turns the "Clip words" health light red (nothing silent).
 // Guards: tests/unit/studio-fix-ab.test.ts.
+import { activeLaneRules } from "./lanes";
+import { lanesOfClip, wordsGuideFor, wordsGuideLine, type AllLaneRules } from "@shared/lanes";
 import { writerGate } from "./nicheBrief";
 import { briefPrompt } from "@shared/nicheBrief";
 import type { Env } from "../env";
 import { fakeServices } from "../env";
 import { log } from "./log";
-import { getSetting, recordEvent, setHealth, setSetting } from "./db";
+import { getSetting, parseJson, recordEvent, setHealth, setSetting } from "./db";
 import { readStudioRules } from "./studioRules";
 import { getConnectionSecret } from "./connections";
 import { getLlm } from "../services/openrouter";
@@ -113,6 +115,9 @@ interface PendingClip {
   score: number;
   score_reasons: string | null;
   score_no_words: number | null;
+  platforms?: string | null;
+  full_video?: number | null;
+  campaign_id?: string | null;
 }
 
 export interface DraftWords {
@@ -239,11 +244,18 @@ export function practiceDraft(c: Pick<PendingClip, "number" | "clip_type">): Dra
   return { hook: `${kind}, start to finish`, caption: `${kind}: watch it come together, clip ${c.number ?? 1}.`, hashtags: ["#behindthescenes"], voice: `Here is how it came together.`, beats: ["Practice words"] };
 }
 
+/** The clip's lanes' wishes as one prompt line ("" with lanes off or nothing special). */
+export function laneLine(c: Pick<PendingClip, "platforms" | "full_video" | "campaign_id">, all: AllLaneRules | null): string {
+  if (!all) return "";
+  const line = wordsGuideLine(wordsGuideFor(lanesOfClip({ platforms: parseJson<string[]>(c.platforms ?? null, []), full_video: c.full_video, campaign_id: c.campaign_id }), all));
+  return line ? `\n${line}` : "";
+}
+
 /** One hourly run. Returns how many clips got their words, how many still wait, and how many are past a day. */
 export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: number } = {}): Promise<{ written: number; waiting: number; stuck: number; daily_limit_until: string | null; misses: Partial<Record<WordsMiss, number>> }> {
   const since = new Date(now.getTime() - WORDS_RETRY_MS).toISOString();
   const { results } = await env.DB.prepare(
-    `SELECT id, dump_id, number, start_s, end_s, clip_type, on_screen, uses_ai_images, words_tries, score, score_reasons, score_no_words FROM clips
+    `SELECT id, dump_id, number, start_s, end_s, clip_type, on_screen, uses_ai_images, words_tries, score, score_reasons, score_no_words, platforms, full_video, campaign_id FROM clips
      WHERE words_pending = 1 AND status IN ${WORDS_STATUSES} AND (words_tried_at IS NULL OR words_tried_at < ?) ORDER BY created_at LIMIT ?`,
   )
     .bind(since, WORDS_PER_RUN)
@@ -268,6 +280,8 @@ export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: n
     const niche = await latestPlaybook(env).catch(() => null);
     const patterns = (niche?.hooks ?? []).slice(0, 6);
     const voiced = await autoVoiceOn(env);
+    // Lanes (switch "lanes"): the hook style, caption length and hashtag count the clip's lanes ask for.
+    const laneRules = await activeLaneRules(env);
     // The winners' way (owner, 7 Nov 2026, from the top room, picnic and party setup accounts):
     // never describe the picture; say who it is for, the moment, the ease, a true reason to book now.
     const system =
@@ -302,7 +316,8 @@ export async function wordsPass(env: Env, now = new Date(), opts: { deadline?: n
         (used.length ? `\nHooks already used (write a different one): ${used.slice(0, USED_HOOKS_SHOWN).join(" | ")}` : "") +
         (crowd.openings.length ? `\nNever open the hook with: ${crowd.openings.join(", ")}.` : "") +
         (crowd.words.length ? `\nCrowded words, never in the hook: ${crowd.words.join(", ")}.` : "") +
-        (pattern ? `\nHook pattern for this clip: ${pattern}` : "");
+        (pattern ? `\nHook pattern for this clip: ${pattern}` : "") +
+        laneLine(c, laneRules);
       let words: FinishedWords | null = null;
       let miss: WordsMiss | null = null;
       let why: string | null = null;

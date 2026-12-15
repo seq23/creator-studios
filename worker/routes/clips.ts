@@ -47,6 +47,7 @@ import { cleanFixes, fixWords, type FixKey } from "@shared/fixes";
 import { listVersions, restoreVersion, versionFiles } from "../lib/clipVersions";
 import { stream } from "./media";
 import { autoVoiceDump } from "../lib/autoVoice";
+import { upgradesFor } from "../lib/upgrades";
 import { FULL_VIDEO_PRIVACY, cleanTags, cleanTitle, composeDescription, studioLink, DESCRIPTION_MAX, type FullVideoDetails, type FullVideoPrivacy } from "../domain/fullVideo";
 
 export const clips = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -71,6 +72,8 @@ async function fullVideoGuard(c: Context<{ Bindings: Env; Variables: Vars }>, ne
 
 export const AD_TAG = "#ad";
 export const MAX_BULK = 500;
+/** Partly keep in bulk makes a new version of each clip: fewer at once. */
+export const MAX_PARTLY_BULK = 30;
 
 /** Paid partnership: a clear #ad disclosure at the end of the caption (FTC), added once, removed cleanly. */
 export function withDisclosure(caption: string, paid: boolean): string {
@@ -675,10 +678,34 @@ clips.post("/:id/reject", async (c) => {
 clips.delete("/:id", (c) => single(c, "deleted"));
 
 clips.post("/bulk", async (c) => {
-  const body = await readJson<{ action?: string; ids?: unknown; reason?: string }>(c);
+  const body = await readJson<{ action?: string; ids?: unknown; reason?: string; cut_start_s?: unknown; cut_end_s?: unknown }>(c);
   const action = body?.action;
-  if (action !== "approve" && action !== "reject" && action !== "delete") return fail(c, 400, "Pick approve, reject or delete.");
   const ids = Array.isArray(body?.ids) ? [...new Set(body!.ids.filter((x): x is string => typeof x === "string"))] : [];
+  // Partly keep in bulk (switch "keepPartly"): the same trim, new words, or recut keeping each caption.
+  if (PARTLY_MODES.includes(action as PartlyMode)) {
+    if (!upgradesFor(c.env).keepPartly) return fail(c, 422, "This studio doesn't have partly keep yet.");
+    if (!ids.length) return fail(c, 400, "Pick at least one clip.");
+    if (ids.length > MAX_PARTLY_BULK) return fail(c, 413, `That's more than ${MAX_PARTLY_BULK} clips at once for a new version. Pick fewer.`);
+    const rows = (await Promise.all(ids.map((id) => partlyRow(c.env, id)))).filter((r): r is PartlyRow => !!r);
+    const actor = c.get("user").email;
+    let done = 0;
+    let skipped = ids.length - rows.length;
+    if (action === "redo_words") {
+      const r = await redoWords(c.env, rows, actor);
+      done = r.done;
+      skipped += r.skipped;
+    } else {
+      const extra = body as { cut_start_s?: unknown; cut_end_s?: unknown };
+      for (const row of rows) {
+        const r = await partlyOne(c.env, row, action as "trim" | "recut_keep_words", extra, actor);
+        if (r.ok) done++;
+        else skipped++;
+      }
+    }
+    log.info("clip.bulk", { action, done, skipped, rewriting: 0 });
+    return c.json({ ok: true, done, skipped, rewriting: action === "redo_words" ? done : 0 });
+  }
+  if (action !== "approve" && action !== "reject" && action !== "delete") return fail(c, 400, "Pick approve, reject or delete.");
   if (!ids.length) return fail(c, 400, "Pick at least one clip.");
   if (ids.length > MAX_BULK) return fail(c, 413, `That's more than ${MAX_BULK} clips at once. Filter the list and try again.`);
   const to: ClipStatus = action === "approve" ? "approved" : action === "reject" ? "rejected" : "deleted";
@@ -1062,21 +1089,30 @@ clips.post("/:id/style", async (c) => {
 
 /** Try another version with her notes: one new cut of this clip's video, swapped in when ready (worker/jobs/cut.ts applyAgain). */
 async function againWithNotes(c: Ctx, id: string, row: RerenderRow | null, notes: string, fixes: FixKey[] = []) {
-  const refused = againRefusal(row ? { ...row, in_buffer: await lockedByBuffer(c.env, id) } : null);
-  if (refused) return fail(c, refused.status, refused.error, "review-and-approve-clips");
+  const r = await startAgain(c.env, id, row, notes, fixes, c.get("user").email);
+  if (!r.ok) return fail(c, r.status, r.error, r.guide);
+  const updated = await c.env.DB.prepare(`${CLIP_SELECT} WHERE c.id = ?`).bind(id).first<ClipDb>();
+  return c.json({ jobId: r.jobId, clip: updated ? toView(updated) : null });
+}
+
+type Started = { ok: true; jobId: string } | { ok: false; status: 404 | 409 | 422 | 502; error: string; guide: string };
+
+/** Start Try another version with notes; the sentence she sees when it can't start. Shared by the clip and partly-keep routes. */
+async function startAgain(env: Env, id: string, row: RerenderRow | null, notes: string, fixes: FixKey[], actor: string): Promise<Started> {
+  const refused = againRefusal(row ? { ...row, in_buffer: await lockedByBuffer(env, id) } : null);
+  if (refused) return { ok: false, ...refused, guide: "review-and-approve-clips" };
   // pending_look keeps its current look: Review shows "working on it" and the buttons wait.
   // One-tap fixes ride as keys (again_fixes → spec.fixes) and as words in the notes (change_request).
-  await c.env.DB.prepare("UPDATE clips SET again_notes = ?, again_fixes = ?, pending_look = ?, pending_layout = NULL, pending_music = NULL, rerender_error = NULL WHERE id = ?").bind(fixWords(fixes, notes), JSON.stringify(fixes), row!.look ?? "clean", id).run();
-  const job = await dispatchJob(c.env, "cut", `${row!.dump_id}/${id}/again`);
+  await env.DB.prepare("UPDATE clips SET again_notes = ?, again_fixes = ?, pending_look = ?, pending_layout = NULL, pending_music = NULL, rerender_error = NULL WHERE id = ?").bind(fixWords(fixes, notes), JSON.stringify(fixes), row!.look ?? "clean", id).run();
+  const job = await dispatchJob(env, "cut", `${row!.dump_id}/${id}/again`);
   if (!job.dispatched) {
-    await c.env.DB.prepare("UPDATE clips SET pending_look = NULL, rerender_error = ? WHERE id = ?").bind("We couldn't start the new version. Try again in a minute.", id).run();
-    return fail(c, 502, "We couldn't start the new version. Try again in a minute.", "reconnect-github");
+    await env.DB.prepare("UPDATE clips SET pending_look = NULL, keep_words_on_again = 0, rerender_error = ? WHERE id = ?").bind("We couldn't start the new version. Try again in a minute.", id).run();
+    return { ok: false, status: 502, error: "We couldn't start the new version. Try again in a minute.", guide: "reconnect-github" };
   }
-  await c.env.DB.prepare("UPDATE clips SET rerender_job_id = ? WHERE id = ?").bind(job.jobId, id).run();
-  await recordEvent(c.env.DB, "clip.again_requested", id, { words: notes ? notes.split(" ").length : 0, fixes }, c.get("user").email);
+  await env.DB.prepare("UPDATE clips SET rerender_job_id = ? WHERE id = ?").bind(job.jobId, id).run();
+  await recordEvent(env.DB, "clip.again_requested", id, { words: notes ? notes.split(" ").length : 0, fixes }, actor);
   log.info("clip.again", {});
-  const updated = await c.env.DB.prepare(`${CLIP_SELECT} WHERE c.id = ?`).bind(id).first<ClipDb>();
-  return c.json({ jobId: job.jobId, clip: updated ? toView(updated) : null });
+  return { ok: true, jobId: job.jobId };
 }
 
 /** Queue a re-render of one clip (a new look, new cells, or new music); the old file plays until it is ready. */
@@ -1124,6 +1160,122 @@ async function rerender(c: Ctx, id: string, look: unknown, layoutInput: unknown,
   const updated = await c.env.DB.prepare(`${CLIP_SELECT} WHERE c.id = ?`).bind(id).first<ClipDb>();
   return c.json({ jobId: job.jobId, clip: updated ? toView(updated) : null });
 }
+
+// ---------------------------------------------------------------- partly keep (phase 2, switch "keepPartly")
+
+/** The shortest a trimmed clip may be, in seconds. */
+export const TRIM_MIN_SECONDS = 3;
+export const PARTLY_MODES = ["trim", "redo_words", "recut_keep_words"] as const;
+export type PartlyMode = (typeof PARTLY_MODES)[number];
+
+interface PartlyRow extends RerenderRow {
+  number: number | null;
+  start_s: number;
+  end_s: number;
+  parts: string | null;
+  full_video: number;
+}
+
+/**
+ * Where a trim lands: the clip's own stretch with `cutStart` seconds off the start and `cutEnd` off
+ * the end, or the sentence she sees when it can't. Pure (unit-tested).
+ */
+export function trimTarget(clip: { start_s: number; end_s: number; parts: string | null }, cutStart: unknown, cutEnd: unknown): { ok: true; start_s: number; end_s: number } | { ok: false; error: string } {
+  const parts = parseJson<unknown>(clip.parts, null);
+  if (Array.isArray(parts) && parts.length > 1) return { ok: false, error: "This clip joins more than one moment, so it can't be trimmed. Try another version instead." };
+  const a = Number(cutStart ?? 0);
+  const b = Number(cutEnd ?? 0);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < 0) return { ok: false, error: "Say how many seconds to take off the start and the end." };
+  if (a === 0 && b === 0) return { ok: false, error: "Take at least a little off the start or the end." };
+  const start = Math.round((clip.start_s + a) * 100) / 100;
+  const end = Math.round((clip.end_s - b) * 100) / 100;
+  if (end - start < TRIM_MIN_SECONDS) return { ok: false, error: `That leaves less than ${TRIM_MIN_SECONDS} seconds. Take off less.` };
+  return { ok: true, start_s: start, end_s: end };
+}
+
+async function partlyRow(env: Env, id: string): Promise<PartlyRow | null> {
+  return env.DB.prepare("SELECT c.id, c.dump_id, c.status, c.look, c.layout, c.pending_look, c.edited_with, c.number, c.start_s, c.end_s, c.parts, c.full_video, a.raw_deleted_at FROM clips c JOIN assets a ON a.id = c.asset_id WHERE c.id = ?")
+    .bind(id)
+    .first<PartlyRow>();
+}
+
+type PartlyDone = { ok: true; jobId: string | null } | { ok: false; status: 404 | 409 | 422 | 502; error: string; guide: string };
+
+/** Trim the start or end (same look, same words) or recut keeping the caption, for one clip. */
+async function partlyOne(env: Env, row: PartlyRow | null, mode: "trim" | "recut_keep_words", body: { cut_start_s?: unknown; cut_end_s?: unknown }, actor: string): Promise<PartlyDone> {
+  if (!row || row.status === "deleted") return { ok: false, status: 404, error: "That clip is gone.", guide: "review-and-approve-clips" };
+  if (row.full_video) return { ok: false, status: 409, error: "This is your full video for YouTube: it goes up whole, so it isn't trimmed or recut.", guide: "review-and-approve-clips" };
+  if (mode === "recut_keep_words") {
+    await env.DB.prepare("UPDATE clips SET keep_words_on_again = 1 WHERE id = ? AND pending_look IS NULL").bind(row.id).run();
+    const r = await startAgain(env, row.id, row, "", [], actor);
+    if (!r.ok) {
+      await env.DB.prepare("UPDATE clips SET keep_words_on_again = 0 WHERE id = ? AND pending_look IS NULL").bind(row.id).run();
+      return r;
+    }
+    return r;
+  }
+  const refused = againRefusal({ ...row, in_buffer: await lockedByBuffer(env, row.id) });
+  if (refused) return { ok: false, ...refused, error: refused.error.replace("try another version", "trim it").replace("cut again", "trimmed"), guide: "review-and-approve-clips" };
+  if (row.look && isLookId(row.look) && isGridLook(row.look)) return { ok: false, status: 409, error: "This clip is a grid of moments, so it can't be trimmed. Try another version instead.", guide: "looks-and-styles" };
+  const t = trimTarget(row, body.cut_start_s, body.cut_end_s);
+  if (!t.ok) return { ok: false, status: 422, error: t.error, guide: "review-and-approve-clips" };
+  // Same look, same words: only the stretch changes (worker/jobs/cut.ts buildRerenderSpec/applyRerender).
+  await env.DB.prepare("UPDATE clips SET pending_trim = ?, pending_look = ?, pending_layout = NULL, pending_music = NULL, rerender_error = NULL WHERE id = ?").bind(JSON.stringify([t.start_s, t.end_s]), row.look ?? "clean", row.id).run();
+  const job = await dispatchJob(env, "cut", `${row.dump_id}/${row.id}`);
+  if (!job.dispatched) {
+    await env.DB.prepare("UPDATE clips SET pending_look = NULL, pending_trim = NULL, rerender_error = ? WHERE id = ?").bind("We couldn't start the trim. Try again in a minute.", row.id).run();
+    return { ok: false, status: 502, error: "We couldn't start the trim. Try again in a minute.", guide: "reconnect-github" };
+  }
+  await env.DB.prepare("UPDATE clips SET rerender_job_id = ? WHERE id = ?").bind(job.jobId, row.id).run();
+  await recordEvent(env.DB, "clip.trim_requested", row.id, { seconds: Math.round((t.end_s - t.start_s) * 10) / 10 }, actor);
+  return { ok: true, jobId: job.jobId };
+}
+
+/** Keep the cut, redo the words: new caption, hashtags and hook for drafts in one upload (one words pass). */
+async function redoWords(env: Env, rows: PartlyRow[], actor: string): Promise<{ done: number; skipped: number; first: PartlyDone | null }> {
+  let skipped = 0;
+  let first: PartlyDone | null = null;
+  const byDump = new Map<string, number[]>();
+  for (const r of rows) {
+    const why: string | null = r.status === "deleted" ? "That clip is gone." : r.full_video ? "This is your full video for YouTube: edit its title and description instead." : r.status !== "draft" ? "Only clips still in New can get new words. Move it back to New first." : r.edited_with ? "This clip has your own edit in it, so its words stay. Edit the caption instead." : r.pending_look ? "A new version of this clip is already on its way. It will be ready in a few minutes." : r.number === null ? "This clip can't get new words. Edit the caption instead." : null;
+    if (why) {
+      skipped++;
+      first ??= { ok: false, status: r.status === "deleted" ? 404 : 409, error: why, guide: "edit-a-caption" };
+      continue;
+    }
+    byDump.set(r.dump_id, [...(byDump.get(r.dump_id) ?? []), r.number!]);
+  }
+  let done = 0;
+  for (const [dumpId, numbers] of byDump) {
+    const r = await rewriteDumpWords(env, dumpId, numbers);
+    if (!r) {
+      skipped += numbers.length;
+      first ??= { ok: false, status: 409, error: "That upload is still being worked on. Try again once its clips are ready.", guide: "edit-a-caption" };
+      continue;
+    }
+    done += numbers.length;
+    await recordEvent(env.DB, "dump.rewrite_words", dumpId, { ...r, by: "partly keep" }, actor);
+  }
+  return { done, skipped, first: done ? { ok: true, jobId: null } : first };
+}
+
+/**
+ * Partly keep one clip (switch "keepPartly"): trim the start or end, keep the cut and redo the
+ * words, or recut and keep the caption. The clip plays its current file until the new one is in.
+ */
+clips.post("/:id/partly", async (c) => {
+  if (!upgradesFor(c.env).keepPartly) return fail(c, 422, "This studio doesn't have partly keep yet.");
+  const id = c.req.param("id");
+  const body = await readJson<{ mode?: string; cut_start_s?: unknown; cut_end_s?: unknown }>(c);
+  const mode = body?.mode;
+  if (!PARTLY_MODES.includes(mode as PartlyMode)) return fail(c, 400, "Pick trim, redo the words, or recut and keep the caption.");
+  const row = await partlyRow(c.env, id);
+  const r = mode === "redo_words" ? (row ? (await redoWords(c.env, [row], c.get("user").email)).first! : ({ ok: false, status: 404, error: "That clip is gone.", guide: "review-and-approve-clips" } as const)) : await partlyOne(c.env, row, mode as "trim" | "recut_keep_words", body ?? {}, c.get("user").email);
+  if (!r.ok) return fail(c, r.status, r.error, r.guide);
+  log.info("clip.partly", { mode });
+  const updated = await c.env.DB.prepare(`${CLIP_SELECT} WHERE c.id = ?`).bind(id).first<ClipDb>();
+  return c.json({ jobId: r.jobId, clip: updated ? toView(updated) : null });
+});
 
 // ---------------------------------------------------------------- her own edit (hand-back)
 

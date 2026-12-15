@@ -5,6 +5,7 @@ import { getSetting, recordEvent } from "./db";
 import { readStudioRules } from "./studioRules";
 import { parseUpgrades, type Upgrades } from "@shared/upgrades";
 import { checkPost, cleanTagList, type CheckResult, type CheckRules } from "@shared/postCheck";
+import { applyLaneLimits, cleanAllLaneRules, laneInfo, laneOfClipPost, type AllLaneRules } from "@shared/lanes";
 
 export const upgradesFor = (env: Env): Upgrades => parseUpgrades(env.UPGRADES);
 
@@ -28,25 +29,37 @@ export async function checkRules(env: Env): Promise<CheckRules> {
 }
 
 /**
- * Check a clip's words before it goes to Buffer. With the switch off it passes untouched. A fix is
- * saved on the clip (so every screen shows what posts); a hold takes the post off the calendar with
- * the reason, and the hourly planner fills the slot from the pool.
+ * Check a clip's words before it goes to Buffer. With both switches off it passes untouched. A
+ * posting-check fix is saved on the clip (so every screen shows what posts); a lane's hashtag limit
+ * changes only this post's words (the clip keeps its full set for its other lanes). A hold takes the
+ * post off the calendar with the reason, and the hourly planner fills the slot from the pool.
  */
 export async function checkClipBeforePosting(
   env: Env,
-  row: { id: string; clip_id: string; caption: string; hashtags: string },
+  row: { id: string; clip_id: string; caption: string; hashtags: string; platform?: string; full_video?: number | null; campaign_id?: string | null },
   rules?: CheckRules,
+  lanes?: AllLaneRules | null,
 ): Promise<CheckResult | null> {
-  if (!upgradesFor(env).postCheck) return null;
-  const r = checkPost({ caption: row.caption, hashtags: row.hashtags }, rules ?? (await checkRules(env)));
+  const up = upgradesFor(env);
+  if (!up.postCheck && !up.lanes) return null;
+  let r: CheckResult = { caption: row.caption, hashtags: row.hashtags, changed: false, hold: null, fixes: [] };
+  if (up.postCheck) {
+    r = checkPost({ caption: row.caption, hashtags: row.hashtags }, rules ?? (await checkRules(env)));
+    if (!r.hold && r.changed) {
+      await env.DB.prepare("UPDATE clips SET caption = ?, hashtags = ? WHERE id = ?").bind(r.caption, r.hashtags, row.clip_id).run();
+      await recordEvent(env.DB, "post.fixed_by_check", row.id, { clip_id: row.clip_id, fixes: r.fixes.length });
+    }
+  }
+  // The lane's own rules (switch "lanes"): its hashtag count and caption length for this post.
+  const lane = up.lanes && !r.hold && row.platform ? laneOfClipPost({ platform: row.platform, full_video: row.full_video, campaign_id: row.campaign_id }) : null;
+  const all = lane ? (lanes === undefined ? cleanAllLaneRules(await getSetting<unknown>(env.DB, "lane_rules", {})) : lanes) : null;
+  if (lane && all) {
+    const l = applyLaneLimits({ caption: r.caption, hashtags: r.hashtags }, all[lane], laneInfo(lane).label);
+    r = { caption: l.caption, hashtags: l.hashtags, changed: r.changed || l.changed, hold: l.hold, fixes: [...r.fixes, ...l.fixes] };
+  }
   if (r.hold) {
     await env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL, error = ? WHERE id = ?").bind(`HELD_BY_CHECK: ${r.hold}`, row.id).run();
-    await recordEvent(env.DB, "post.held_by_check", row.id, { clip_id: row.clip_id });
-    return r;
-  }
-  if (r.changed) {
-    await env.DB.prepare("UPDATE clips SET caption = ?, hashtags = ? WHERE id = ?").bind(r.caption, r.hashtags, row.clip_id).run();
-    await recordEvent(env.DB, "post.fixed_by_check", row.id, { clip_id: row.clip_id, fixes: r.fixes.length });
+    await recordEvent(env.DB, "post.held_by_check", row.id, { clip_id: row.clip_id, lane: lane ?? undefined });
   }
   return r;
 }

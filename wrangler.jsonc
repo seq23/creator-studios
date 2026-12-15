@@ -414,8 +414,8 @@
         "STUDIO_AI_BUDGET": "2500",
         "HOST_STORAGE_GB": "0.75",
         "SPONSOR_KIND": "event",
-        "WHATS_NEW": "{\"id\":\"2026-12-rebuild-phase-1\",\"title\":\"New in your studio\",\"lines\":[\"Settings has a Posting on switch. Turn it off and nothing posts until you turn it back on.\",\"On Calendar, tap Select to take off, move, skip or reword many posts at once.\",\"Every post is checked right before it goes out: no stock captions, only your hashtags.\",\"Holiday clips stop after their season and evergreen clips fill in.\",\"One email a day when there is news, instead of many.\"]}",
-        "UPGRADES": "{\"pausePosting\":true,\"bulkCalendar\":true,\"postCheck\":true,\"smartFill\":true,\"emailDigest\":true}",
+        "WHATS_NEW": "{\"id\":\"2026-12-rebuild-phase-2\",\"title\":\"New in your studio\",\"lines\":[\"Lanes: Long-form YouTube, Shorts, Reels, Instagram posts, TikTok and Clipping each have their own queue and rules.\",\"Set each lane's longest clip, hook style, caption length, hashtag count, and whether it posts on its own.\",\"Work shows every upload's progress, where each clip came from, its score and why.\",\"Keep any clip as is, or partly: trim it, keep the cut with new words, or recut it keeping the caption.\"]}",
+        "UPGRADES": "{\"pausePosting\":true,\"bulkCalendar\":true,\"postCheck\":true,\"smartFill\":true,\"emailDigest\":true,\"lanes\":true,\"workView\":true,\"keepPartly\":true}",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }

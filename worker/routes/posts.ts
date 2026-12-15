@@ -1,6 +1,8 @@
 // Calendar + scheduling (section 10). The dashboard holds the whole calendar; the hourly
 // Buffer sync (crons/buffer-sync.ts) hands Buffer only the next 7 days. Every rule that
 // decides something lives in domain/slotting.ts and domain/sync.ts; this file gathers rows.
+import { activeLaneRules } from "../lib/lanes";
+import { fitsLane, laneOfClipPost } from "@shared/lanes";
 import { clipLabel, parseClipSearch } from "@shared/clipNumber";
 import { POSTABLE_CLIP_SQL } from "../domain/sourceCheck";
 import { reconcileClip } from "../lib/youtubeDirect";
@@ -72,11 +74,11 @@ export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: nu
   const tz = s.audience_timezone;
   const { slots, source } = await slotTable(env);
   const { results: rows } = await env.DB.prepare(
-    `SELECT c.id, c.asset_id, c.score, c.platforms, d.door, c.full_video, c.clip_type, c.hook_text, c.caption, c.pending_look,
+    `SELECT c.id, c.asset_id, c.score, c.platforms, d.door, c.full_video, c.clip_type, c.hook_text, c.caption, c.pending_look, c.start_s, c.end_s,
        EXISTS (SELECT 1 FROM posts p WHERE p.clip_id = c.id AND p.status = 'unscheduled' AND (p.error IS NULL OR p.error NOT LIKE 'OUT_OF_SEASON%')) AS held
      FROM clips c JOIN dumps d ON d.id = c.dump_id
      WHERE ${POSTABLE_CLIP_SQL} AND c.campaign_id IS NULL`,
-  ).all<{ id: string; asset_id: string; score: number; platforms: string; door: "new" | "recycle"; held: number; full_video: number; clip_type: string | null; hook_text: string | null; caption: string | null; pending_look: string | null }>();
+  ).all<{ id: string; asset_id: string; score: number; platforms: string; door: "new" | "recycle"; held: number; full_video: number; clip_type: string | null; hook_text: string | null; caption: string | null; pending_look: string | null; start_s: number; end_s: number }>();
   const { results: fullRows } = await env.DB.prepare("SELECT id FROM clips WHERE full_video = 1").all<{ id: string }>();
   const fullClipIds = new Set(fullRows.map((r) => r.id));
   const up = upgradesFor(env);
@@ -94,6 +96,16 @@ export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: nu
   // The weekly mix leans on what she said (owner, 13 Nov 2026): kinds she tapped "More like this" on go
   // ahead of the rest, "Less like this" kinds behind them (TASTE_LEAN on the 0–1 score).
   const taste = await loadTaste(env);
+  // Lanes (switch "lanes"): a clip goes only to lanes it fits (each lane's longest clip), and the
+  // hourly run leaves out lanes she set not to post on their own; her own Fill the calendar fills them.
+  const laneRules = await activeLaneRules(env);
+  const laneOk = (r: { full_video: number; start_s: number; end_s: number }, p: Platform): boolean => {
+    if (!laneRules) return true;
+    const lane = laneOfClipPost({ platform: p, full_video: r.full_video, campaign_id: null });
+    if (!lane) return true;
+    const rules = laneRules[lane];
+    return fitsLane(r.end_s - r.start_s, rules) && (rules.auto || !opts.respectHeld);
+  };
   const lean = (kind: string | null) => (kind && taste.more.includes(`clip:${kind}`) ? TASTE_LEAN : kind && taste.less.includes(`clip:${kind}`) ? -TASTE_LEAN : 0);
   const clips: SchedulableClip[] = rows
     .filter((r) => (heldOn ? !r.pending_look : !(respectHeld && r.held && !hasActive.has(r.id))))
@@ -104,7 +116,7 @@ export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: nu
       door: r.door,
       full: !!r.full_video,
       kind: r.clip_type,
-      platforms: (r.full_video ? ["youtube"] : parseJson<Platform[]>(r.platforms, [...PLATFORMS])).filter((p): p is Platform => PLATFORMS.includes(p as Platform) && !heldOn?.has(`${r.id}|${p}`)),
+      platforms: (r.full_video ? ["youtube"] : parseJson<Platform[]>(r.platforms, [...PLATFORMS])).filter((p): p is Platform => PLATFORMS.includes(p as Platform) && !heldOn?.has(`${r.id}|${p}`) && laneOk(r, p as Platform)),
       ...(up.smartFill ? { season: seasonOf(`${r.hook_text ?? ""} ${r.caption ?? ""}`), hook: r.hook_text ?? "" } : {}),
     }))
     .filter((c) => c.platforms.length > 0);

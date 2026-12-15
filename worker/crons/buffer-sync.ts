@@ -43,6 +43,7 @@ import { planCap, type BufferPlan, type BufferPlanRead } from "@shared/bufferPla
 import { bufferPlanFromMeta } from "../lib/bufferPlan";
 import { disclosedText, holdCampaignPosts } from "../lib/clipping";
 import { checkClipBeforePosting, checkRules, postingPaused, upgradesFor } from "../lib/upgrades";
+import { activeLaneRules } from "../lib/lanes";
 
 export const CHANNEL_HEALTH_NAME: Record<Platform, string> = {
   tiktok: "TikTok (via Buffer)",
@@ -238,6 +239,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   // Posting off (pausePosting): nothing new goes to Buffer; every slot stays on the calendar.
   if (paused) toBuffer.length = 0;
   const check = upgradesFor(env).postCheck ? await checkRules(env) : undefined;
+  const laneRules = await activeLaneRules(env);
   let heldByCheck = 0;
   const loadPlan = choosePostsToLoad(toBuffer, used, ready, now, BUFFER_WINDOW_DAYS, Object.fromEntries(PLATFORMS.map((p) => [p, planCap(buf.plan, p)])) as Record<Platform, number>);
   const byId = new Map(toBuffer.map((r) => [r.id, r]));
@@ -252,7 +254,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
       token = (await env.DB.prepare("SELECT media_token FROM clips WHERE id = ?").bind(row.clip_id).first<{ media_token: string }>())?.media_token ?? token;
     }
     // The check right before Buffer (per-studio switch postCheck): fix the words, or hold the post.
-    const checked = await checkClipBeforePosting(env, row, check);
+    const checked = await checkClipBeforePosting(env, row, check, laneRules);
     if (checked?.hold) {
       heldByCheck++;
       continue;
@@ -312,7 +314,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
           await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL, retries = ?, error = ? WHERE id = ?").bind(d.retries, st.error, p.id).run();
           continue;
         }
-        const rechecked = await checkClipBeforePosting(env, p, check);
+        const rechecked = await checkClipBeforePosting(env, p, check, laneRules);
         if (rechecked?.hold) {
           heldByCheck++;
           continue;

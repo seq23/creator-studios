@@ -15,6 +15,12 @@ export const UPGRADE_KEYS = [
   "smartFill",
   /** One digest email on days with news; only login codes and "posting stopped" go on their own. */
   "emailDigest",
+  /** Lanes by content type: a Lanes screen with each lane's queue, rules and stats (shared/lanes.ts). */
+  "lanes",
+  /** The Work view: every upload's stages with meters, each clip's source, scores and reasons. */
+  "workView",
+  /** Partly keep a clip: trim it, keep the cut with new words, or recut it keeping the caption. */
+  "keepPartly",
 ] as const;
 export type UpgradeKey = (typeof UPGRADE_KEYS)[number];
 export type Upgrades = Record<UpgradeKey, boolean>;

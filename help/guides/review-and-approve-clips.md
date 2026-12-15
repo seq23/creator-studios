@@ -64,6 +64,8 @@ Open **Rejected** to bring a clip back. Rejected clips stay until you delete the
 
 Switch on **Show hidden** to see clips under the quality bar too.
 
+When your studio has **Work**, open it to watch each upload go through its steps, and to see every clip with where it came from in your video, every reason behind its score, and the ones under your bar or turned down, each with its reason. From there you can **Keep**, **Delete**, **Change** or partly keep a clip: **Trim** the start or end, get **New words** on the same cut, or **Recut, keep caption** for a new cut with your caption kept. Tick several clips to do it to all of them.
+
 ## Did this work?
 
 If not, tap **No** below and we'll open the matching fix-it guide or email your helper.
