@@ -67,6 +67,7 @@
     "STUDIO_AI_BUDGET": "0",
     "SPONSOR_KIND": "experience",
     "UPGRADES": "",
+    "CLIPS_STUDIO_URL": "",
     "ENV_NAME": "dev",
     "AUTH_MODE": "code"
   },
@@ -140,6 +141,7 @@
         "HOST_STORAGE_GB": "0.25",
         "SPONSOR_KIND": "experience",
         "UPGRADES": "",
+        "CLIPS_STUDIO_URL": "",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -207,7 +209,9 @@
         "STUDIO_AI_BUDGET": "0",
         "HOST_STORAGE_GB": "0",
         "SPONSOR_KIND": "experience",
+        "WHATS_NEW": "{\"id\":\"2026-12-rebuild-phase-5\",\"title\":\"New in Clipping\",\"lines\":[\"Add a campaign from any marketplace by pasting its link.\",\"Submit lists your posted campaign clips with their views. Submit on the campaign's page, then tap Mark submitted.\",\"Money has an earnings ledger: record what each campaign paid you beside the estimate. The studio never holds or moves a payout.\"]}",
         "UPGRADES": "{\"clipBusiness\":true}",
+        "CLIPS_STUDIO_URL": "",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -272,6 +276,7 @@
         "SPONSOR_KIND": "experience",
         "WHATS_NEW": "{\"id\":\"2026-10-photo-posts\",\"title\":\"New in your studio\",\"lines\":[\"You can now add photos, not just videos.\",\"One photo becomes a few posts: a short moving video, a photo set and captions.\",\"They post to Facebook, Instagram, TikTok and Pinterest on their own.\",\"You get an email the day before. Tap Skip to stop one.\"]}",
         "UPGRADES": "",
+        "CLIPS_STUDIO_URL": "",
         "FILES_S3_BUCKET": "creator-studios-hadiyah-files",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
@@ -342,6 +347,7 @@
         "SPONSOR_KIND": "experience",
         "WHATS_NEW": "{\"id\":\"2026-10-new-studio\",\"title\":\"New in your studio\",\"lines\":[\"Your studio now watches your videos before it cuts them, so clips show what really happened.\",\"Each clip says what it thinks it shows. Tap to fix it, no typing.\",\"Camera sound you don't want is left out, and music or a voice over is added.\",\"To keep your accounts safe, you now sign in with a code we email you.\"]}",
         "UPGRADES": "",
+        "CLIPS_STUDIO_URL": "",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -414,8 +420,9 @@
         "STUDIO_AI_BUDGET": "2500",
         "HOST_STORAGE_GB": "0.75",
         "SPONSOR_KIND": "event",
-        "WHATS_NEW": "{\"id\":\"2026-12-rebuild-phase-4\",\"title\":\"New in your studio\",\"lines\":[\"Long YouTube videos come back edited: long pauses shortened, retakes and filler lines cut, chapters that match, and a short teaser up front. Your whole video is kept too, so you can pick it in Review.\",\"YouTube thumbnails are now picked by face and sharpness.\",\"Settings > Features: choose whether long videos are edited or posted whole, and whether voice overs are added for you or offered in Review.\",\"Your clip count, Made with AI rule and camera sound stay as you set them. Change them any time in Settings.\"]}",
+        "WHATS_NEW": "{\"id\":\"2026-12-rebuild-phase-5\",\"title\":\"New in your studio\",\"lines\":[\"Voice overs are only added when you pick one in Review, and the camera's own sound is turned off under them.\",\"Each dump now gives you 5 to 8 of the best clips, and Made with AI goes only on posts that use AI.\",\"Clipping in your menu opens the clips studio, where its on switch lives.\",\"Change any of this in Settings. Choices you already made there stay as you set them.\"]}",
         "UPGRADES": "{\"pausePosting\":true,\"bulkCalendar\":true,\"postCheck\":true,\"smartFill\":true,\"emailDigest\":true,\"lanes\":true,\"workView\":true,\"keepPartly\":true,\"calendarQueue\":true,\"liveFeedback\":true,\"brandExamples\":true,\"longEdit\":true,\"voiceWhenChosen\":true,\"fewerClips\":true,\"clipsLink\":true}",
+        "CLIPS_STUDIO_URL": "https://clips-studio.spryexecutiveos.com",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -484,6 +491,7 @@
         "HOST_STORAGE_GB": "0.25",
         "SPONSOR_KIND": "experience",
         "UPGRADES": "",
+        "CLIPS_STUDIO_URL": "",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }
@@ -553,6 +561,7 @@
         "SPONSOR_KIND": "experience",
         "WHATS_NEW": "{\"id\":\"2026-10-new-studio\",\"title\":\"New in your studio\",\"lines\":[\"Your studio now watches your videos before it cuts them, so clips show what really happened.\",\"Each clip says what it thinks it shows. Tap to fix it, no typing.\",\"Camera sound you don't want is left out, and music or a voice over is added.\",\"To keep your accounts safe, you now sign in with a code we email you.\"]}",
         "UPGRADES": "",
+        "CLIPS_STUDIO_URL": "",
         "ENV_NAME": "production",
         "AUTH_MODE": "code"
       }

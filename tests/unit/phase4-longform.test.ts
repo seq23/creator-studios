@@ -131,7 +131,7 @@ describe("voice-overs when chosen and fewer clips (pure)", () => {
     expect(s.studioRules.ai_note).toBeUndefined();
     expect(s.studioRules.clip_target).toBeUndefined();
     expect(s.sound).toMatchObject({ cameraSound: "off" });
-    expect(s.whatsNew.id).toBe("2026-12-rebuild-phase-4");
+    expect(s.whatsNew.id).toBe("2026-12-rebuild-phase-5");
   });
 });
 

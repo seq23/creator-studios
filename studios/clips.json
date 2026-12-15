@@ -50,6 +50,15 @@
   },
   "_upgrades": "The rebuild's new behaviors (shared/upgrades.ts). Here only clipBusiness: campaigns by link, marking clips submitted and the earnings ledger, for the host's own clips studio (Creator Studio rebuild phase 5, 15 Dec 2026).",
   "upgrades": { "clipBusiness": true },
+  "whatsNew": {
+    "id": "2026-12-rebuild-phase-5",
+    "title": "New in Clipping",
+    "lines": [
+      "Add a campaign from any marketplace by pasting its link.",
+      "Submit lists your posted campaign clips with their views. Submit on the campaign's page, then tap Mark submitted.",
+      "Money has an earnings ledger: record what each campaign paid you beside the estimate. The studio never holds or moves a payout."
+    ]
+  },
   "clipping": {
     "_why": "The host's clips studio (owner, 11 Dec 2026). Clipping on, running false: fully off until she taps the switch (spry brain, 11 Dec 2026). Do it for me left at its default, on (shared/clipping.ts parseClipping: on unless the registry says false), so once she switches Clipping on, each clip posts after every gate passes or is held with its reason. No postsPerAccountPerDay: no pacing of ours, so only campaign rules and her Buffer plan bound it (CLAUDE.md locked line, owner 11 Dec 2026).",
     "on": true,

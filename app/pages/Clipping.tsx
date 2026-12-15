@@ -11,6 +11,7 @@ import { get, post } from "../lib/api";
 import { ago } from "../lib/format";
 import { useApp } from "../state";
 import { Empty, HelpButton, Modal, Notice, PageHead, Skeleton, Switch, useLoad, useToast } from "../components/ui";
+import { AddByLink, Ledger, Submit } from "../components/ClipBusiness";
 import "../styles/clipping.css";
 
 interface Campaign {
@@ -42,18 +43,47 @@ interface Home {
   discovery: { ran_at: string; read_count: number; kept: number; dropped_no_rights: number; stops: { source: string; stop: string; note: string }[] } | null;
 }
 
-type View = "campaigns" | "clips" | "money";
+type View = "campaigns" | "clips" | "submit" | "money";
 
+/**
+ * The Clipping item. In a studio whose Clipping lives in another studio (rebuild phase 5, upgrade
+ * clipsLink: Porch & Party links to the host's clips studio), a card that links there and says the
+ * on switch is on that studio's Clipping tab; in a studio with Clipping on, the tab itself.
+ */
 export function Clipping() {
+  const { me } = useApp();
+  if (me?.clipsLink && me.clipsStudioUrl) return <ClippingLink url={me.clipsStudioUrl} />;
+  if (me && !me.clipping) return <Navigate to="/" replace />;
+  return <ClippingTab />;
+}
+
+function ClippingLink({ url }: { url: string }) {
+  return (
+    <div className="page clipping" data-clips-link>
+      <PageHead title="Clipping" lede="Paid campaigns that let you clip, the clips cut for them, and what they have earned." />
+      <section className="card">
+        <h2 className="card-title">Clipping runs in your clips studio</h2>
+        <p>Campaigns, clips, submissions and money are kept in a studio of their own, so this studio's posts stay as they are.</p>
+        <p className="hint">The Clipping on switch is at the top of the clips studio's Clipping page. Nothing is found, cut or posted there until it is on.</p>
+        <a className="btn block" data-primary href={`${url}/clipping`} target="_blank" rel="noreferrer">
+          Open the clips studio
+        </a>
+      </section>
+      <HelpButton guide="clipping" />
+    </div>
+  );
+}
+
+function ClippingTab() {
   const { me } = useApp();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const view: View = params.get("view") === "clips" ? "clips" : params.get("view") === "money" ? "money" : "campaigns";
+  const business = me?.clipBusiness === true;
+  const asked = params.get("view");
+  const view: View = asked === "clips" ? "clips" : asked === "money" ? "money" : asked === "submit" && business ? "submit" : "campaigns";
   const home = useLoad(() => get<Home>("/api/clipping"));
   const clips = useLoad(() => get<{ clips: ClipCard[] }>("/api/clipping/clips"));
   const [busy, setBusy] = useState<string | null>(null);
-
-  if (me && !me.clipping) return <Navigate to="/" replace />;
 
   async function act<T>(key: string, fn: () => Promise<T>, done: (r: T) => void) {
     setBusy(key);
@@ -140,12 +170,16 @@ export function Clipping() {
           <div className="seg clip-tabs" role="tablist" aria-label="Clipping sections">
             {tab("campaigns", `Campaigns (${d.campaigns.length})`)}
             {tab("clips", waiting ? `Clips (${waiting})` : "Clips")}
+            {business ? tab("submit", "Submit") : null}
             {tab("money", "Money")}
           </div>
 
+          {view === "campaigns" && business ? <AddByLink onAdded={() => home.reload()} /> : null}
           {view === "campaigns" ? <Campaigns list={d.campaigns} running={d.running} onCut={() => clips.reload()} /> : null}
           {view === "clips" ? <Clips load={clips} /> : null}
+          {view === "submit" ? <Submit /> : null}
           {view === "money" ? <Money /> : null}
+          {view === "money" && business ? <Ledger /> : null}
         </>
       ) : null}
 
