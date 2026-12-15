@@ -270,7 +270,9 @@ def range_command(src: Path, start: float, end: float, dst: Path) -> list[str]:
 
 
 def concat_list(files: list[Path]) -> str:
-    return "".join(f"file '{f.as_posix()}'\n" for f in files)
+    """FFmpeg reads each entry relative to the list's own folder, and the workflow's work folder is
+    relative (jobs/work), so every entry is an absolute path (a ' is escaped the concat way)."""
+    return "".join("file '" + f.resolve().as_posix().replace("'", "'\\''") + "'\n" for f in files)
 
 
 def concat_command(listfile: Path, dst: Path) -> list[str]:

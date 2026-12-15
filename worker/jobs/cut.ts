@@ -52,6 +52,8 @@ import {
 import { getSetting, setHealth } from "../lib/db";
 import { CUT_REF } from "../lib/jobStorage";
 import { voiceReady, autoVoiceDump, removeVoiceOver } from "../lib/autoVoice";
+import { voiceAfterRedo } from "../lib/redoNow";
+import { swapCaptionTags } from "@shared/clipWords";
 import { cleanControls, mergeControls, recipesAllowed, steerLook, steerMusic, steerPlatforms, steerRecipes, steerTarget, TOO_SHORT_S, whatWeTried, type UnusedWhy } from "../domain/steer";
 import { readUnderstood, tracksOf } from "../lib/steerStore";
 import { LENGTHS, type NotFollowed, type SteerControls } from "@shared/steer";
@@ -1407,9 +1409,13 @@ async function applyAgain(env: Env, jobId: string, dumpId: string, clipId: strin
   if (keepWords) Object.assign(fresh, { caption: clip.caption, hashtags: clip.hashtags, words_pending: false });
   else if (clip.redo_keep) {
     // Redo now with a new cut (switch calendarQueue): the caption or hashtags she did not ask for stay.
+    // The tags live inside the caption that posts, so a kept one and a new one are put back together.
     const keep = parseJson<string[]>(clip.redo_keep, []);
-    if (keep.includes("caption")) fresh.caption = clip.caption;
-    if (keep.includes("hashtags")) fresh.hashtags = clip.hashtags;
+    const caption = keep.includes("caption");
+    const tags = keep.includes("hashtags");
+    if (caption && tags) Object.assign(fresh, { caption: clip.caption, hashtags: clip.hashtags });
+    else if (caption) fresh.caption = swapCaptionTags(clip.caption, clip.hashtags, fresh.hashtags);
+    else if (tags) Object.assign(fresh, { caption: swapCaptionTags(fresh.caption, fresh.hashtags, clip.hashtags), hashtags: clip.hashtags });
   }
   await env.DB.prepare(
     `UPDATE clips SET asset_id = ?, start_s = ?, end_s = ?, recipe = ?, hook_text = ?, hook_alt = ?, caption = ?, hashtags = ?, score = ?, r2_key = ?, cover_r2_key = ?, look = ?, parts = ?, layout = ?,
@@ -1422,6 +1428,9 @@ async function applyAgain(env: Env, jobId: string, dumpId: string, clipId: strin
     .run();
   // A voice over made for the old moment no longer fits: it goes; a new one is made for a clip with no talking.
   await removeVoiceOver(env, clipId);
+  // Redo now with a new cut and a new voice over: the voice over waited for this cut (its words, if they
+  // are pending, come first). It starts before the automatic pass, which then skips a clip with one.
+  if (!fresh.words_pending) await voiceAfterRedo(env, clipId);
   await autoVoiceDump(env, dumpId);
   await recordEvent(env.DB, "clip.again_applied", clipId, {});
   log.info("cut.again.apply", { muted: fresh.muted });
@@ -1446,6 +1455,8 @@ async function onFailure(env: Env, jobId: string, refId: string | null, safeErro
       .bind(ref.again ? AGAIN_FAILED : RERENDER_FAILED, ref.clipId, jobId)
       .run();
     log.warn("cut.rerender.failed", { len: safeError.length });
+    // Redo now: the new cut did not finish, so the voice over that waited for it is made for the clip as it is.
+    if (ref.again) await voiceAfterRedo(env, ref.clipId);
     return;
   }
   const dumpId = ref.dumpId;

@@ -170,6 +170,31 @@ export function composeCaption(body: string, cta: string, hashtags: readonly str
   return out ? `${out}\n\n${DIVIDER}\n${AI_NOTE}` : `${DIVIDER}\n${AI_NOTE}`;
 }
 
+/**
+ * The caption with its hashtag block swapped for new tags (Redo now, switch calendarQueue): the post
+ * goes out with the caption as written (worker/lib/postText.ts), so a kept caption with new hashtags,
+ * or a new caption with kept hashtags, is put back together here. The block that is the old tags (or
+ * the one block of tags only) is replaced; with none, the tags go before the AI note, else at the end.
+ */
+export function swapCaptionTags(caption: string, oldTags: string, newTags: string): string {
+  const norm = (t: string) => (t ?? "").trim().split(/\s+/).filter(Boolean).join(" ");
+  const blocks = (caption ?? "").split("\n\n");
+  const old = norm(oldTags);
+  const fresh = norm(newTags);
+  let at = old ? blocks.findIndex((b) => norm(b) === old) : -1;
+  if (at < 0) at = blocks.findIndex((b) => /^#\S+(\s+#\S+)*$/.test(b.trim()));
+  if (at >= 0) {
+    if (fresh) blocks[at] = fresh;
+    else blocks.splice(at, 1);
+    return blocks.join("\n\n");
+  }
+  if (!fresh) return caption ?? "";
+  const note = blocks.findIndex((b) => b.startsWith(`${DIVIDER}\n`));
+  if (note >= 0) blocks.splice(note, 0, fresh);
+  else blocks.push(fresh);
+  return blocks.filter((b, i) => b.trim() || i > 0).join("\n\n");
+}
+
 /** The caption body without a call to action of its own (the CTA line carries it, once). */
 export function stripCta(body: string, rules: Pick<WordsRules, "cta_phrases" | "cta_link">): string {
   const phrases = (rules.cta_phrases ?? []).map((p) => p.toLowerCase().replace(/[.!]+$/, ""));
