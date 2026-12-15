@@ -37,5 +37,33 @@
     "doItForMe": false,
     "postsPerAccountPerDay": 3,
     "scoreFloor": 60
+  },
+  "_upgrades": "The rebuild's new behaviors (shared/upgrades.ts). Owner, 15 Dec 2026: every studio gets the updates together, so the general ones are on in every studio; fewerClips and clipsLink stay Porch & Party's, clipBusiness the clips studio's.",
+  "upgrades": {
+    "pausePosting": true,
+    "bulkCalendar": true,
+    "postCheck": true,
+    "smartFill": true,
+    "emailDigest": true,
+    "lanes": true,
+    "workView": true,
+    "keepPartly": true,
+    "calendarQueue": true,
+    "liveFeedback": true,
+    "brandExamples": true,
+    "longEdit": true,
+    "voiceWhenChosen": true,
+    "pinnedModels": true
+  },
+  "whatsNew": {
+    "id": "2026-12-rebuild",
+    "title": "New in your studio",
+    "lines": [
+      "Pause all posting with one switch in Settings, and pick several posts on the Calendar to move, skip or remake at once.",
+      "Remake a scheduled post's cut, caption, hashtags or voice over and it keeps its day and time. Drag a post to move it.",
+      "A new Work view shows how each upload is coming along, and Lanes group your posts by type.",
+      "Thumbs up or down on clips while they're being made, and add Brand examples of videos you like to guide the picks and captions.",
+      "Fewer emails: one digest on days with news. Nothing you chose in Settings changed."
+    ]
   }
 }

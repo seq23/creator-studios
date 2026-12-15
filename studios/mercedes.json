@@ -38,16 +38,6 @@
     "_resend": "Mercedes keeps the Resend key already on her Worker (one account shared with her original studio, justbeingmercedes.com verified there); the 0600 file is only needed to replace it."
   },
   "jobSecretOnHostRepo": true,
-  "whatsNew": {
-    "id": "2026-10-new-studio",
-    "title": "New in your studio",
-    "lines": [
-      "Your studio now watches your videos before it cuts them, so clips show what really happened.",
-      "Each clip says what it thinks it shows. Tap to fix it, no typing.",
-      "Camera sound you don't want is left out, and music or a voice over is added.",
-      "To keep your accounts safe, you now sign in with a code we email you."
-    ]
-  },
   "aiBudget": 1000,
   "hostStorageGb": 1.25,
   "_hostStorageGb": "This studio's share of the host's storage, in GB (owner, 21 Nov 2026: \"it needs to rotate out often and keep my storage way below free max\"): at most 1.5 each, all studios under 4 (tests/unit/host-storage.test.ts). Originals clear 7 days after their clips or 14 days after upload; past the share an upload points to Use your own storage (worker/domain/tidy.ts HOST_STORAGE).",
@@ -66,5 +56,33 @@
     "prices": false
   },
   "_autoRedoFrom": "Owner's word 23 Oct 2026: her clips from before this build are redone only after all four studio builds land, triggered by hand; the studio's own redo covers clips made from this moment on. Clear it to let the sweep take her older held clips too.",
-  "autoRedoFrom": "2026-10-24T03:45:00.000Z"
+  "autoRedoFrom": "2026-10-24T03:45:00.000Z",
+  "_upgrades": "The rebuild's new behaviors (shared/upgrades.ts). Owner, 15 Dec 2026: every studio gets the updates together, so the general ones are on in every studio; fewerClips and clipsLink stay Porch & Party's, clipBusiness the clips studio's.",
+  "upgrades": {
+    "pausePosting": true,
+    "bulkCalendar": true,
+    "postCheck": true,
+    "smartFill": true,
+    "emailDigest": true,
+    "lanes": true,
+    "workView": true,
+    "keepPartly": true,
+    "calendarQueue": true,
+    "liveFeedback": true,
+    "brandExamples": true,
+    "longEdit": true,
+    "voiceWhenChosen": true,
+    "pinnedModels": true
+  },
+  "whatsNew": {
+    "id": "2026-12-rebuild",
+    "title": "New in your studio",
+    "lines": [
+      "Pause all posting with one switch in Settings, and pick several posts on the Calendar to move, skip or remake at once.",
+      "Remake a scheduled post's cut, caption, hashtags or voice over and it keeps its day and time. Drag a post to move it.",
+      "A new Work view shows how each upload is coming along, and Lanes group your posts by type.",
+      "Thumbs up or down on clips while they're being made, and add Brand examples of videos you like to guide the picks and captions.",
+      "Fewer emails: one digest on days with news. Nothing you chose in Settings changed."
+    ]
+  }
 }
