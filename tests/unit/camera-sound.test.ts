@@ -56,11 +56,11 @@ describe("the built-in music and the stock voices are real files with an open li
 
 describe("Settings → Sound: registry defaults, then what she saved", () => {
   it("plain defaults keep the camera sound and her own voice", () => {
-    expect(soundSettings("", null)).toEqual({ camera: "keep", voice_source: "mine", stock_voice: STOCK_VOICES[0].id });
+    expect(soundSettings("", null)).toEqual({ camera: "keep", voice_source: "mine", stock_voice: STOCK_VOICES[0].id, under_voice: "off" });
   });
   it("the studio's registry default, then her saved choice; anything odd is dropped", () => {
     const reg = JSON.stringify({ cameraSound: "off", voice: { source: "stock", stock: "af_bella" } });
-    expect(soundSettings(reg, null)).toEqual({ camera: "off", voice_source: "stock", stock_voice: "af_bella" });
+    expect(soundSettings(reg, null)).toEqual({ camera: "off", voice_source: "stock", stock_voice: "af_bella", under_voice: "off" });
     expect(soundSettings(reg, { camera: "auto" })).toMatchObject({ camera: "auto", voice_source: "stock" });
     expect(soundSettings(reg, { camera: "loud", stock_voice: "someone_real" })).toMatchObject({ camera: "off", stock_voice: "af_bella" });
     expect(soundSettings("{not json", null).camera).toBe("keep");

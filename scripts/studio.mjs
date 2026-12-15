@@ -168,7 +168,7 @@ export function envBlock(s, themes) {
       // Clipping tab, its master switch default and hands-off mode (shared/clipping.ts parseClipping); "" = off.
       CLIPPING: s.clipping ? JSON.stringify(Object.fromEntries(Object.entries(s.clipping).filter(([k]) => !k.startsWith("_")))) : "",
       // Camera sound and voice defaults (shared/sound.ts soundSettings); "" = the plain defaults.
-      STUDIO_SOUND: s.sound ? JSON.stringify({ cameraSound: s.sound.cameraSound, voice: s.sound.voice }) : "",
+      STUDIO_SOUND: s.sound ? JSON.stringify({ cameraSound: s.sound.cameraSound, voice: s.sound.voice, ...(s.sound.underVoice ? { underVoice: s.sound.underVoice } : {}) }) : "",
       // Clip rules: call to action, Made with AI, clips per dump, review bar (shared/studioRules.ts); "" = the plain defaults.
       STUDIO_RULES: s.studioRules ? JSON.stringify(Object.fromEntries(Object.entries(s.studioRules).filter(([k]) => !k.startsWith("_")))) : "",
       // The studio redoes held clips on its own only for clips made from this moment on (worker/lib/autoRedo.ts); "" = all.

@@ -45,10 +45,30 @@ export const STOCK_VOICES: StockVoice[] = voices.voices.map((v) => ({ id: v.id, 
 export const STOCK_VOICE_LICENCE = voices.engine.model_licence;
 
 export type VoiceSource = "stock" | "mine";
+
+/**
+ * What plays under a voice over (owner, 15 Dec 2026: "camera sound should be default off for
+ * voiceovers for all of it"). "off": none of the camera's sound under the voice, music instead (the
+ * default in every studio). "keep": the camera's sound stays, quietly, under the voice (how every
+ * voice over was mixed before). A clip with no voice over follows `camera` as before.
+ */
+export const UNDER_VOICE = ["off", "keep"] as const;
+export type UnderVoice = (typeof UNDER_VOICE)[number];
+export const UNDER_VOICE_LABEL: Record<UnderVoice, string> = {
+  off: "Off, music instead",
+  keep: "Keep it, quietly",
+};
+export const UNDER_VOICE_HINT: Record<UnderVoice, string> = {
+  off: "Clips you add a voice over to play music under the voice, with none of the camera's sound.",
+  keep: "Clips you add a voice over to keep the camera's sound, quietly, under the voice.",
+};
+
 export interface SoundSettings {
   camera: CameraSound;
   voice_source: VoiceSource;
   stock_voice: string;
+  /** Under a voice over: the camera's sound off (music instead) or kept quietly. Default off. */
+  under_voice: UnderVoice;
 }
 
 /**
@@ -58,10 +78,12 @@ export interface SoundSettings {
 export const DEFAULT_STOCK_VOICE = "af_heart";
 
 /**
- * Plain defaults: keep the camera sound; voice overs in her own voice once she has recorded it, and
- * in the stock voice af_heart until then (voiceInUse). A studio's registry or Settings change these.
+ * Plain defaults: keep the camera sound on clips with no voice over, and none of it under a voice
+ * over (music instead); voice overs in her own voice once she has recorded it, and in the stock voice
+ * af_heart until then (voiceInUse). A studio's registry or Settings change these. A studio that saved
+ * its Sound before under_voice existed never chose it, so the default (off) applies there.
  */
-export const SOUND_DEFAULT: SoundSettings = { camera: "keep", voice_source: "mine", stock_voice: DEFAULT_STOCK_VOICE };
+export const SOUND_DEFAULT: SoundSettings = { camera: "keep", voice_source: "mine", stock_voice: DEFAULT_STOCK_VOICE, under_voice: "off" };
 
 export interface VoiceInUse {
   /** "stock": a studio voice speaks; "mine": her own recorded voice. */
@@ -102,8 +124,8 @@ export function voiceInUseLine(v: VoiceInUse): string {
 export function soundSettings(registry: string | undefined | null, saved: unknown): SoundSettings {
   let base: SoundSettings = { ...SOUND_DEFAULT };
   try {
-    const j = registry ? (JSON.parse(registry) as { cameraSound?: unknown; voice?: { source?: unknown; stock?: unknown } }) : {};
-    base = cleanSound({ camera: j.cameraSound, voice_source: j.voice?.source, stock_voice: j.voice?.stock }, base);
+    const j = registry ? (JSON.parse(registry) as { cameraSound?: unknown; underVoice?: unknown; voice?: { source?: unknown; stock?: unknown } }) : {};
+    base = cleanSound({ camera: j.cameraSound, voice_source: j.voice?.source, stock_voice: j.voice?.stock, under_voice: j.underVoice }, base);
   } catch {
     // a malformed var keeps the plain defaults
   }
@@ -116,5 +138,21 @@ export function cleanSound(input: unknown, base: SoundSettings): SoundSettings {
     camera: (CAMERA_SOUNDS as readonly string[]).includes(v.camera as string) ? (v.camera as CameraSound) : base.camera,
     voice_source: v.voice_source === "stock" || v.voice_source === "mine" ? v.voice_source : base.voice_source,
     stock_voice: STOCK_VOICES.some((s) => s.id === v.stock_voice) ? (v.stock_voice as string) : base.stock_voice,
+    under_voice: (UNDER_VOICE as readonly string[]).includes(v.under_voice as string) ? (v.under_voice as UnderVoice) : base.under_voice,
   };
+}
+
+/**
+ * How a voice over is mixed into one clip. "music": the clip's own sound is dropped and `music` (her
+ * song or a built-in track, R2 key or library/<id>) plays quietly under the voice. "keep": the clip's
+ * own sound plays quietly under it. A clip cut with its camera sound off already holds only music, so
+ * it keeps that. Pure; pinned in tests/unit/camera-under-voice.test.ts.
+ */
+export function underVoiceMix(under: UnderVoice, clip: { muted: boolean; music: string | null; id: string }): { under: "keep" | "music"; music: string | null } {
+  if (under === "keep" || clip.muted) return { under: "keep", music: null };
+  if (clip.music) return { under: "music", music: clip.music };
+  // A built-in track, the same one for the same clip every time (never a silent bed).
+  let h = 0;
+  for (const ch of clip.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return { under: "music", music: libraryKey(MUSIC_LIBRARY[h % MUSIC_LIBRARY.length].id) };
 }

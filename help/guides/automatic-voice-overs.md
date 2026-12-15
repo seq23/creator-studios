@@ -44,6 +44,8 @@ A clip with a voice over says **With a voice over · added automatically · Made
 
 **Redo voice over** opens **Edit the script**: change the words and it is made again in your voice. **Remove voice over** puts the clip back as it was.
 
+When you add a voice over, the camera's sound under it is off and music plays instead. To hear the camera under the voice, pick **Keep it, quietly** in the box before you tap the button, or tap **Turn it back on** on the clip later. **Add voice over to all clips in this dump** has the same choice next to it. **Settings → Sound → Camera sound under a voice over** sets which one starts picked. Clips with no voice over keep their camera sound.
+
 ## It is labelled when it posts
 
 ![Step 5](/help/screenshots/automatic-voice-overs-5.png)
