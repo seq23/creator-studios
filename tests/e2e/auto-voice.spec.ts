@@ -11,6 +11,20 @@ const SEED = "e2e-auto-voice-seed";
 
 test.describe.configure({ mode: "serial" });
 
+let previousVoiceMode: "auto" | "offer" | undefined;
+test.beforeEach(async ({ request }) => {
+  // Automatic voice-overs now require the studio owner's explicit opt-in.
+  const response = await request.get("/api/settings");
+  expect(response.ok()).toBe(true);
+  previousVoiceMode = (await response.json()).voice_mode;
+  expect((await request.patch("/api/settings", { data: { voice_mode: "auto" } })).ok()).toBe(true);
+});
+test.afterEach(async ({ request }) => {
+  if (previousVoiceMode === undefined) return;
+  expect((await request.patch("/api/settings", { data: { voice_mode: previousVoiceMode } })).ok()).toBe(true);
+  previousVoiceMode = undefined;
+});
+
 test.beforeAll(() => {
   d1(
     `INSERT INTO brand_profile (sections, locked, locked_at, source) VALUES ('{"who":"${SEED}","themes":"Morning routines","ctas":"Follow for more"}', 1, '2026-09-26T00:00:00Z', 'edited');` +

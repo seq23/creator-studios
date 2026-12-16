@@ -28,6 +28,7 @@ class _TrickleHandler(http.server.BaseHTTPRequestHandler):
     """Sends chunked keep-alive spaces every 50ms for 1.5s before finishing with JSON."""
 
     protocol_version = "HTTP/1.1"
+    client_disconnected: threading.Event
 
     def do_POST(self) -> None:  # noqa: N802
         length = int(self.headers.get("Content-Length") or 0)
@@ -45,8 +46,8 @@ class _TrickleHandler(http.server.BaseHTTPRequestHandler):
             body = json.dumps({"choices": [{"message": {"content": '{"ok":1}'}, "finish_reason": "stop"}]}).encode()
             self.wfile.write(f"{len(body):x}\r\n".encode() + body + b"\r\n0\r\n\r\n")
             self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            pass
+        except (BrokenPipeError, ConnectionResetError):
+            self.client_disconnected.set()
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         return
@@ -62,7 +63,9 @@ class OpenRouterDeadlineTest(unittest.TestCase):
         C.set_openrouter_fallback(None)
 
     def test_trickling_keepalive_response_aborts_at_wall_clock_deadline(self) -> None:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _TrickleHandler)
+        class Handler(_TrickleHandler):
+            client_disconnected = threading.Event()
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -73,6 +76,7 @@ class OpenRouterDeadlineTest(unittest.TestCase):
                     C._post_openrouter("sk-test", {"model": "openrouter/free", "messages": []}, timeout=0.25)
             elapsed = time.monotonic() - t0
             self.assertLess(elapsed, 0.9, f"trickling keep-alive bypassed deadline ({elapsed:.2f}s)")
+            self.assertTrue(Handler.client_disconnected.wait(1), "deadline must close the trickling connection")
         finally:
             server.shutdown()
             server.server_close()
