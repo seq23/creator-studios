@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import WORK, Job, download_input, log, run, upload_output  # noqa: E402
+from common import WORK, DiskFull, Job, download_input, log, run, upload_output  # noqa: E402
 import looks as L  # noqa: E402
 import plan as P  # noqa: E402  (layer 4: plan the story from the shot sheet)
 import see as V  # noqa: E402  (layer 2: see the footage, a shot sheet per video)
@@ -95,11 +95,6 @@ class TooLong(Exception):
     """An upload could not be prepared inside the runner's time (20 Nov 2026: a 5.38 GB video hit a
     fixed 30-minute ffmpeg limit after 30 minutes of work and failed as a bare TimeoutExpired). It
     reaches the Worker by its class name; plainFailure() tells her to split the video, not "try again"."""
-
-
-class DiskFull(Exception):
-    """The runner's disk cannot hold this upload and its working copies. It reaches the Worker by its
-    class name; plainFailure() says to split the video, not "try again" (a full disk fails the same way twice)."""
 
 
 def free_bytes(path: Path) -> int:

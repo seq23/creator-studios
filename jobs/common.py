@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import io
+import errno
 import json
 import os
 import re
@@ -62,6 +63,34 @@ def _content_strings(value: Any, out: list[str]) -> list[str]:
     return out
 
 
+class WorkerUnreachable(RuntimeError):
+    """Every try to reach the Worker failed (the Worker, not this job, was down or too slow). The 19 Porch &
+    Party cuts that failed as "RuntimeError at common.py:480" in Oct 2026 were this, before it had a name."""
+
+
+class DownloadFailed(RuntimeError):
+    """The upload could not be fetched from storage after every try (storage unreachable, never "deleted")."""
+
+
+class UploadFailed(RuntimeError):
+    """A finished clip could not be saved to storage after every try."""
+
+
+class DiskFull(OSError):
+    """The runner's disk cannot hold this upload and its working copies. Said by its class name, so the
+    Worker's plainFailure() can tell her to split the video, not to "try again"."""
+
+
+def disk_full(e: BaseException) -> bool:
+    """True when e (or the ffmpeg run behind it) died because the disk is full."""
+    if isinstance(e, OSError) and getattr(e, "errno", None) == errno.ENOSPC:
+        return True
+    err = getattr(e, "stderr", None) or getattr(e, "output", None) or ""
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
+    return "no space left on device" in str(err).lower() or "no space left on device" in str(e).lower()
+
+
 def failure_fields(e: BaseException, spec: Any = None) -> dict[str, str]:
     """What a failed job logs: the exception class, the innermost frame as file:line (library
     code, never her content), and the safe message with every text from the job's own spec
@@ -72,7 +101,8 @@ def failure_fields(e: BaseException, spec: Any = None) -> dict[str, str]:
     message = str(e)
     for text in sorted(_content_strings(spec, []), key=len, reverse=True):
         message = message.replace(text, "…")
-    return {"error": type(e).__name__[:40], "where": where[:40], "detail": safe_detail(message)}
+    error = "DiskFull" if disk_full(e) else type(e).__name__[:40]
+    return {"error": error, "where": where[:40], "detail": safe_detail(message)}
 
 
 def log(step: str, **fields: Any) -> None:
@@ -557,7 +587,7 @@ class Job:
             except (urllib.error.URLError, TimeoutError):
                 log("worker.call.retry", attempt=attempt)
             time.sleep(2 ** attempt)
-        raise RuntimeError("worker unreachable")
+        raise WorkerUnreachable("worker unreachable")
 
     # ---------- the second $0 AI source, through the Worker ----------
 
@@ -618,7 +648,7 @@ class Job:
             except (urllib.error.URLError, TimeoutError, ConnectionError):
                 log("storage.download.retry", attempt=attempt)
             time.sleep(2 ** attempt)
-        raise RuntimeError("download failed")
+        raise DownloadFailed("download failed")
 
     def read_input_bytes(self, key: str) -> bytes:
         tmp = WORK / "inputs" / hashlib.sha256(key.encode()).hexdigest()[:16]
@@ -679,7 +709,7 @@ class Job:
             except (urllib.error.URLError, TimeoutError, ConnectionError):
                 log("storage.part.retry", attempt=attempt)
             time.sleep(2 ** attempt)
-        raise RuntimeError("upload failed")
+        raise UploadFailed("upload failed")
 
     def spec(self) -> dict[str, Any]:
         return self._call("GET", "/spec", None)
