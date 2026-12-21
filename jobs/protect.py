@@ -142,11 +142,14 @@ def copy_rules(rules: Rules) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- the picture: faces and numbers
 
-def _frame(video: Path, t: float, out: Path) -> Any:
+def _frame(video: Path, t: float, out: Path, vf: str | None = None) -> Any:
+    """One picture at t. `vf`: the filter that makes the clips' own picture (jobs/cut.py video_filter), so
+    a frame taken from the original upload has the size and look the finished clips have."""
     from PIL import Image  # type: ignore
 
     # 8-bit RGB explicitly: a static ffmpeg build may write a 16-bit PNG, which reads back washed out.
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1", "-pix_fmt", "rgb24", str(out)], capture_output=True, timeout=120, check=True)
+    pic = ["-vf", vf] if vf else []
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{t:.2f}", "-i", str(video), *pic, "-frames:v", "1", "-pix_fmt", "rgb24", str(out)], capture_output=True, timeout=120, check=True)
     return Image.open(out).convert("RGB")
 
 
@@ -171,7 +174,7 @@ def owner_only(shot: Any, rules: Rules) -> bool:
     return bool(shot) and rules.owner_face == "show" and shot.people in ("to_camera", "working") and "face" not in (shot.privacy or [])
 
 
-def privacy_regions(video: Path, duration: float, rules: Rules, sheet: Any, work: Path, finders: Any = None) -> tuple[list[tuple[float, float, tuple[int, int, int, int]]], bool]:
+def privacy_regions(video: Path, duration: float, rules: Rules, sheet: Any, work: Path, finders: Any = None, vf: str | None = None) -> tuple[list[tuple[float, float, tuple[int, int, int, int]]], bool]:
     """([(t0, t1, box)], ok): what to blur and when. ok=False when a finder could not run."""
     if not rules.strict:
         return [], True
@@ -190,7 +193,7 @@ def privacy_regions(video: Path, duration: float, rules: Rules, sheet: Any, work
     while t < duration:
         shot = sheet.shot_at(t) if sheet is not None and getattr(sheet, "source", "none") != "none" else None
         try:
-            img = _frame(video, t, work / f"p_{i:04d}.png")
+            img = _frame(video, t, work / f"p_{i:04d}.png", vf)
         except Exception as e:  # noqa: BLE001
             if "frame" not in failed:
                 log("protect.finder", ok=False, which="frame", error=type(e).__name__, detail=str(e)[:160])
@@ -387,16 +390,22 @@ def blur_video(video: Path, regions: list[tuple[float, float, tuple[int, int, in
     return src
 
 
+def protect_regions(video: Path, duration: float, rules: Rules, sheet: Any, work: Path, tag: str, face_finder: Any = None, vf: str | None = None) -> tuple[list[tuple[float, float, tuple[int, int, int, int]]], bool]:
+    """([(t0, t1, box)], ok) for a strict studio, ([], True) otherwise: what must be blurred and when, found
+    in `video` (the ORIGINAL upload when `vf` is its clip filter; the boxes are then in the clips' size)."""
+    if not rules.strict:
+        return [], True
+    finders = (face_finder, numbers_with_text) if face_finder is not None else None
+    return privacy_regions(video, duration, rules, sheet, work / f"protect_{tag}", finders, vf)
+
+
 def protect_video(video: Path, info: dict[str, Any], rules: Rules, sheet: Any, work: Path, tag: str, face_finder: Any = None) -> tuple[Path, bool, int]:
     """(video to cut from, ok, boxes blurred). ok=False on a strict studio = its clips are hidden.
     face_finder: the cut's MediaPipe face detector (jobs/cut.py mp_faces) when it loaded; else the
     photo job's OpenCV finder (23 Oct 2026: MediaPipe's OpenCV build has no Haar files)."""
     if not rules.strict:
         return video, True, 0
-    finders = None
-    if face_finder is not None:
-        finders = (face_finder, numbers_with_text)
-    regions, ok = privacy_regions(video, float(info.get("duration") or 0), rules, sheet, work / f"protect_{tag}", finders)
+    regions, ok = protect_regions(video, float(info.get("duration") or 0), rules, sheet, work, tag, face_finder)
     try:
         out = blur_video(video, regions, int(info.get("width") or 1080), int(info.get("height") or 1920), work / f"safe_{tag}.mp4")
     except Exception as e:  # noqa: BLE001
