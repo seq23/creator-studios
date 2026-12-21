@@ -167,7 +167,7 @@ export async function loadMemory(env: Pick<Env, "DB">): Promise<MemorySummary> {
     // A rejected post deleted for good is still a no she gave (routes/clips.ts keeps reject_reason on
     // the deleted row; a post deleted without ever being rejected has none and teaches nothing).
     `SELECT CASE WHEN c.status = 'deleted' THEN 'rejected' ELSE c.status END AS status, c.shape, c.service, c.hook_text, c.reject_reason, c.reviewed_at,
-            (SELECT MAX(m.views) FROM posts p JOIN metrics m ON m.post_id = p.id WHERE p.clip_id = c.id) AS views
+            COALESCE((SELECT MAX(m.views) FROM posts p JOIN metrics m ON m.post_id = p.id WHERE p.clip_id = c.id), (SELECT MAX(pw.views) FROM posts p JOIN post_views pw ON pw.kind = 'clip' AND pw.post_id = p.id WHERE p.clip_id = c.id AND pw.views_basis = 'views')) AS views
      FROM clips c WHERE (c.status IN ('approved', 'rejected') OR (c.status = 'deleted' AND c.reject_reason IS NOT NULL)) AND c.reviewed_at >= ? ORDER BY c.reviewed_at DESC LIMIT 200`,
   )
     .bind(since)

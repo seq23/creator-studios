@@ -243,7 +243,7 @@ export async function signedDownload(files: R2Bucket, key: string, seconds: numb
 // ---------------------------------------------------------------- her own storage
 
 /** The calm words when a studio with no host storage tries to save a file. */
-export const OWN_STORAGE_NEEDED_WORDS = "Your studio keeps files in your own storage, and none is added yet. Open Settings → Storage → Use your own storage (Cloudflare R2 is free up to 10 GB), then try again.";
+export const OWN_STORAGE_NEEDED_WORDS = "This studio keeps its files in your own storage, and none is connected yet. Open Settings → Storage and follow the steps (Backblaze B2 is free up to 10 GB and asks for no card), then try again. Your files from before stay open.";
 
 /** Thrown by HostReadOnly on any write: index.ts answers it with the calm words above (409), never a 500. */
 export class OwnStorageNeeded extends Error {
@@ -252,6 +252,9 @@ export class OwnStorageNeeded extends Error {
     this.name = "OwnStorageNeeded";
   }
 }
+
+/** When her saved storage settings cannot be read: nothing is guessed, nothing is counted as gone. */
+export const STORAGE_UNSURE_WORDS = "We could not read your storage settings just now, so nothing was saved and nothing was removed. Open Settings → Storage and save them again.";
 
 /** The storage addresses the Worker will sign requests to: Cloudflare R2 and the well-known S3 services, nothing else. */
 const ALLOWED_HOSTS = [
@@ -279,7 +282,7 @@ export function ownStorageConfig(f: Partial<OwnStorageFields>): { ok: true; cfg:
   let bucket = String(f.bucket ?? "").trim();
   const accessKeyId = String(f.access_key_id ?? "").trim();
   const secretAccessKey = String(f.secret_access_key ?? "").trim();
-  if (!raw) return { ok: false, error: "Paste your Cloudflare account ID or the S3 API address." };
+  if (!raw) return { ok: false, error: "Paste the Endpoint from your bucket (for Backblaze it starts with s3. and ends with backblazeb2.com)." };
   let endpoint: string;
   if (/^[a-f0-9]{32}$/i.test(raw)) endpoint = `https://${raw.toLowerCase()}.r2.cloudflarestorage.com`;
   else {
@@ -289,14 +292,14 @@ export function ownStorageConfig(f: Partial<OwnStorageFields>): { ok: true; cfg:
     } catch {
       return { ok: false, error: "That address does not look right. Paste the S3 API address from your bucket's settings, or just your account ID." };
     }
-    if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) return { ok: false, error: "The address must start with https:// and have nothing after the bucket name." };
+    if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash || u.port) return { ok: false, error: "The address must start with https:// and have nothing after the bucket name (no port number, no ?, no #)." };
     const path = u.pathname.replace(/^\/+|\/+$/g, "");
     if (path && !path.includes("/") && !bucket) bucket = path;
     else if (path && path !== bucket) return { ok: false, error: "Paste the address without a folder on the end." };
-    endpoint = `https://${u.host}`;
+    endpoint = `https://${u.hostname}`;
   }
   if (!ALLOWED_HOSTS.some((re) => re.test(new URL(endpoint).hostname))) return { ok: false, error: "Use Cloudflare R2 (your account ID), or the S3 address of Amazon S3, Backblaze B2 or Wasabi." };
-  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) return { ok: false, error: "Type the bucket name exactly as it shows in your storage (lowercase letters, numbers and dashes)." };
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket) || /\.\.|\.-|-\./.test(bucket) || /^\d+\.\d+\.\d+\.\d+$/.test(bucket)) return { ok: false, error: "Type the bucket name exactly as it shows in your storage (lowercase letters, numbers and dashes)." };
   if (!accessKeyId || !secretAccessKey) return { ok: false, error: "Paste both the Access Key ID and the Secret Access Key." };
   const region = /(?:^|\.)s3[.-]([a-z]{2}-[a-z]+-\d+)\./.exec(new URL(endpoint).host)?.[1] ?? "auto";
   return { ok: true, cfg: { endpoint, bucket, accessKeyId, secretAccessKey, region } };
@@ -305,8 +308,8 @@ export function ownStorageConfig(f: Partial<OwnStorageFields>): { ok: true; cfg:
 /** Plain words for a failed probe step. Pure. */
 export function probeWords(step: "write" | "read" | "delete", e: unknown): string {
   const status = e instanceof S3Error ? e.status : 0;
-  if (status === 401 || status === 403) return step === "write" ? "Your storage refused the key. Check the Access Key ID and Secret, and that the token has Object Read & Write on this bucket." : `Your storage let us write but not ${step}. Give the token Object Read & Write on this bucket.`;
-  if (status === 404) return "That bucket was not found at that address. Check the bucket name and the account ID.";
+  if (status === 401 || status === 403) return step === "write" ? "Your storage refused the key. Check the keyID and applicationKey were pasted whole, and that the key allows Read and Write on this bucket." : `Your storage let us write but not ${step}. Give the key Read and Write on this bucket.`;
+  if (status === 404) return "That bucket was not found at that address. Check the bucket name and the Endpoint.";
   if (status === 0) return "We could not reach that storage address. Check it and try again.";
   return `Your storage answered with an error (${status}) on the ${step} step. Try again in a minute.`;
 }
@@ -331,7 +334,7 @@ export async function probeFiles(files: R2Bucket, now = Date.now()): Promise<{ o
   }
   try {
     await files.delete(key);
-    if (await files.head(key)) return { ok: false, step: "delete", error: "The test file could not be deleted. Give the token Object Read & Write on this bucket." };
+    if (await files.head(key)) return { ok: false, step: "delete", error: "The test file could not be deleted. Give the key Read and Write on this bucket." };
   } catch (e) {
     return { ok: false, step: "delete", error: probeWords("delete", e) };
   }

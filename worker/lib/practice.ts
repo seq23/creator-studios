@@ -143,6 +143,13 @@ export function readOwnStorage(raw: string): OwnStorageSaved {
   return { current: v.current ?? null, previous: v.previous };
 }
 
+/** What is saved now (current + the buckets used before); empty when nothing is. Throws when the row cannot be read. */
+export async function savedOwnStorage(env: Env): Promise<OwnStorageSaved> {
+  const row = await env.DB.prepare("SELECT secret_enc FROM connections WHERE service = 'storage'").first<{ secret_enc: string | null }>();
+  if (!row?.secret_enc) return { current: null, previous: [] };
+  return readOwnStorage(await decryptSecret(env.SECRETS_KEY, row.secret_enc));
+}
+
 /**
  * Where this studio's files go (owner, 21 Nov 2026). Her own storage (Settings → Storage) takes every
  * new file; else the host's storage when the studio has a share of it; else (Hadiyah) nothing may be

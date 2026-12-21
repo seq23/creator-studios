@@ -42,6 +42,43 @@ export interface BufferPostStatus {
   error: string | null;
 }
 
+/** One number Buffer gives for a sent post (docs: developers.buffer.com/guides/post-metrics). */
+export interface BufferMetric {
+  type: string;
+  name: string;
+  value: number;
+  unit: string;
+}
+/** A sent post as Buffer lists it with its numbers. `metrics` null = Buffer has none for it yet. */
+export interface SentPostRead {
+  id: string;
+  channelId: string | null;
+  dueAt: string | null;
+  metrics: BufferMetric[] | null;
+  metricsUpdatedAt: string | null;
+}
+/** Why a read of numbers did not happen. Every kind means "could not check": never a zero. */
+export type BufferFailKind = "no_access" | "rate_limited" | "bad_key" | "unavailable";
+/** Requests left in Buffer's windows (the RateLimit headers), null where Buffer did not say. */
+export interface BufferLimits {
+  r15m: number | null;
+  r24h: number | null;
+  r30d: number | null;
+}
+export type SentPostsRead =
+  | { ok: true; posts: SentPostRead[]; pages: number; complete: boolean; limits: BufferLimits }
+  | { ok: false; kind: BufferFailKind; limits: BufferLimits };
+export interface ReadSentPostsArgs {
+  organizationId: string;
+  channelIds: string[];
+  /** ISO time: only posts due after it are listed. */
+  startDate: string;
+  /** Pages of 50 at most; paging stops sooner once every wanted id has been seen. */
+  maxPages: number;
+  wanted: ReadonlySet<string>;
+}
+export const SENT_PAGE_SIZE = 50;
+
 /** One post for one channel. `title` is the clip's hook (YouTube requires a title). */
 export interface CreatePostArgs {
   channelId: string;
@@ -111,6 +148,8 @@ export interface BufferClient {
   deletePost(id: string): Promise<boolean>;
   /** Posts waiting in the channel's queue; -1 when Buffer could not say. */
   queueCount(channelId: string): Promise<number>;
+  /** The sent posts with their numbers (needs a key with the insights scope). Never throws. */
+  readSentPosts(args: ReadSentPostsArgs): Promise<SentPostsRead>;
 }
 
 // ---- fake: realistic answers including the failure shapes tests need.
@@ -135,11 +174,32 @@ const FAKE_POSTS = new Map<string, FakePostState>();
 /** Test hook: forget every fake post (unit tests start from an empty Buffer). */
 export function resetFakeBuffer(): void {
   FAKE_POSTS.clear();
+  FAKE_SENT.clear();
+  fakeSentReads.n = 0;
+  fakeSentReads.pageSize = SENT_PAGE_SIZE;
+  fakeSentReads.limits = { r15m: 140, r24h: 590, r30d: 900 };
 }
 
 /** Test hook: the metadata the fake was given for a post (the same postMetadata the real client sends). */
 export function fakePostMetadata(id: string): Record<string, unknown> | undefined {
   return FAKE_POSTS.get(id)?.metadata;
+}
+
+
+// What the fake's sent list holds, so the daily number read can be run end to end. A test sets a post's
+// numbers with setFakeSent; the key picks a failure shape: "insights-missing" (key without the insights
+// scope), "rate-limited", "buffer-down", "bad…" (not valid). `fakeSentReads` counts reads (an idle studio
+// must make none); `fakeSentPageSize` makes paging testable.
+interface FakeSent {
+  channelId: string;
+  dueAt: string | null;
+  metrics: BufferMetric[] | null;
+  metricsUpdatedAt: string | null;
+}
+const FAKE_SENT = new Map<string, FakeSent>();
+export const fakeSentReads = { n: 0, pageSize: SENT_PAGE_SIZE, limits: { r15m: 140, r24h: 590, r30d: 900 } as BufferLimits };
+export function setFakeSent(id: string, s: Partial<FakeSent> & { channelId?: string }): void {
+  FAKE_SENT.set(id, { channelId: s.channelId ?? "ch_tiktok", dueAt: s.dueAt ?? null, metrics: s.metrics ?? null, metricsUpdatedAt: s.metricsUpdatedAt ?? null });
 }
 
 export class FakeBuffer implements BufferClient {
@@ -192,6 +252,24 @@ export class FakeBuffer implements BufferClient {
     for (const st of FAKE_POSTS.values()) if (st.channelId === channelId && !st.deleted && !st.fail && st.reads === 0) n++;
     return n;
   }
+  async readSentPosts(args: ReadSentPostsArgs): Promise<SentPostsRead> {
+    const limits = { ...fakeSentReads.limits };
+    const k = this.key ?? "";
+    const fail = !k || k.startsWith("bad") ? "bad_key" : k.includes("insights-missing") ? "no_access" : k.includes("rate-limited") ? "rate_limited" : k.includes("buffer-down") ? "unavailable" : null;
+    const all = [...FAKE_SENT.entries()].filter(([, v]) => args.channelIds.includes(v.channelId));
+    const posts: SentPostRead[] = [];
+    let pages = 0;
+    for (let at = 0; ; at += fakeSentReads.pageSize) {
+      if (pages >= args.maxPages) return { ok: true, posts, pages, complete: false, limits };
+      pages++;
+      fakeSentReads.n++; // one request per page, as the real client sends
+      bufferRequests.n++;
+      if (fail) return { ok: false, kind: fail, limits };
+      for (const [id, v] of all.slice(at, at + fakeSentReads.pageSize)) posts.push({ id, ...v });
+      if (at + fakeSentReads.pageSize >= all.length) return { ok: true, posts, pages, complete: true, limits };
+      if ([...args.wanted].every((w) => posts.some((p) => p.id === w))) return { ok: true, posts, pages, complete: false, limits };
+    }
+  }
 }
 
 // ---- real: GraphQL at https://api.buffer.com with the personal key (Bearer).
@@ -206,6 +284,31 @@ export class FakeBuffer implements BufferClient {
 // the Service enum's exact casing (matched case-insensitively), the PostId / OrganizationId
 // scalar names in variables, and the posts(...) connection shape used by queueCount.
 const VIDEO_ASSET = (url: string) => ({ video: { url } });
+
+/** The RateLimit headers: `RateLimit: "24h"; r=590; t=3600` (r = requests left, one entry per window). */
+export function parseRateLimit(header: string | null): BufferLimits {
+  const left = (w: string) => {
+    const m = new RegExp(`"${w}";\\s*r=(\\d+)`).exec(header ?? "");
+    return m ? Number(m[1]) : null;
+  };
+  return { r15m: left("15m"), r24h: left("24h"), r30d: left("30d") };
+}
+
+/**
+ * Why a read of numbers failed, from the HTTP status and Buffer's error entries. Buffer's docs name
+ * UNAUTHORIZED (401), FORBIDDEN (a valid key without permission) and RATE_LIMIT_EXCEEDED (429); how a
+ * key WITHOUT the insights scope is refused is not documented, so FORBIDDEN or an error naming insights
+ * means no access, and anything unrecognised is "unavailable": a failure of either kind is "could not
+ * check", never a zero.
+ */
+export function classifyBufferFailure(status: number, errors: { message?: string; extensions?: { code?: string } }[] | undefined): BufferFailKind {
+  const codes = (errors ?? []).map((e) => String(e.extensions?.code ?? "").toUpperCase());
+  const text = (errors ?? []).map((e) => String(e.message ?? "")).join(" ");
+  if (status === 401 || codes.some((c) => c === "UNAUTHORIZED" || c === "UNAUTHENTICATED")) return "bad_key";
+  if (status === 429 || codes.includes("RATE_LIMIT_EXCEEDED")) return "rate_limited";
+  if (status === 403 || codes.includes("FORBIDDEN") || /insights?/i.test(text)) return "no_access";
+  return "unavailable";
+}
 
 /** HTTP requests sent to Buffer by this isolate (the free plan's budget counts requests, not method calls). */
 export const bufferRequests = { n: 0 };
@@ -345,6 +448,59 @@ class RealBuffer implements BufferClient {
       return data.posts.edges.length;
     } catch {
       return -1; // unknown: the sync falls back to its own count
+    }
+  }
+  /**
+   * Sent posts with their numbers, newest first, a page of 50 at a time (docs: developers.buffer.com
+   * examples/get-posts-with-metrics). One GraphQL read per page, at most `maxPages`, stopping early
+   * once every wanted id has come back. Never throws: a failure is a kind, and the caller keeps what it
+   * knew.
+   */
+  async readSentPosts(args: ReadSentPostsArgs): Promise<SentPostsRead> {
+    const posts: SentPostRead[] = [];
+    let limits: BufferLimits = { r15m: null, r24h: null, r30d: null };
+    let after: string | null = null;
+    let pages = 0;
+    try {
+      for (;;) {
+        if (pages >= args.maxPages) return { ok: true, posts, pages, complete: false, limits };
+        pages++;
+        bufferRequests.n++;
+        const res: Response = await fetch("https://api.buffer.com/", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${this.key}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query: `query($after: String) { posts(first: ${SENT_PAGE_SIZE}, after: $after, input: { organizationId: ${JSON.stringify(args.organizationId)}, filter: { status: [sent], channelIds: ${JSON.stringify(args.channelIds)}, startDate: ${JSON.stringify(args.startDate)} }, sort: [{ field: dueAt, direction: desc }] }) { edges { node { id dueAt channelId metrics { type name value unit } metricsUpdatedAt } } pageInfo { endCursor hasNextPage } } }`,
+            variables: { after },
+          }),
+        });
+        limits = parseRateLimit(res.headers.get("ratelimit"));
+        let body: { data?: { posts?: { edges?: { node?: Record<string, any> }[]; pageInfo?: { endCursor?: string | null; hasNextPage?: boolean } } }; errors?: { message?: string; extensions?: { code?: string } }[] } = {};
+        try {
+          body = await res.json();
+        } catch {
+          /* an unreadable body is judged by its status below */
+        }
+        if (!res.ok || body.errors?.length) return { ok: false, kind: classifyBufferFailure(res.status, body.errors), limits };
+        const conn = body.data?.posts;
+        if (!conn || !Array.isArray(conn.edges)) return { ok: false, kind: "unavailable", limits };
+        for (const e of conn.edges) {
+          const n = e.node;
+          if (!n || typeof n.id !== "string") continue;
+          posts.push({
+            id: n.id,
+            channelId: typeof n.channelId === "string" ? n.channelId : null,
+            dueAt: typeof n.dueAt === "string" ? n.dueAt : null,
+            metrics: Array.isArray(n.metrics) ? n.metrics.filter((m: any) => m && typeof m.type === "string" && typeof m.value === "number" && Number.isFinite(m.value)) : null,
+            metricsUpdatedAt: typeof n.metricsUpdatedAt === "string" ? n.metricsUpdatedAt : null,
+          });
+        }
+        if (!conn.pageInfo?.hasNextPage || !conn.pageInfo.endCursor) return { ok: true, posts, pages, complete: true, limits };
+        if ([...args.wanted].every((w) => posts.some((p) => p.id === w))) return { ok: true, posts, pages, complete: false, limits };
+        after = conn.pageInfo.endCursor;
+      }
+    } catch {
+      return { ok: false, kind: "unavailable", limits };
     }
   }
 }

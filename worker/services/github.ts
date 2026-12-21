@@ -6,6 +6,8 @@ import { inPracticeOnly } from "../lib/practice";
 import { newId, nowIso } from "../lib/ids";
 import { log, safeError } from "../lib/log";
 import { signJobMessage } from "../lib/crypto";
+import { filesPlace } from "../domain/tidy";
+import { OWN_STORAGE_NEEDED_WORDS, STORAGE_UNSURE_WORDS } from "./s3files";
 
 export type JobType = "cut" | "extract" | "research" | "brand_finder" | "voice" | "help_screenshots" | "metrics" | "fullvideo" | "ytupload" | "photopack" | "niche" | "pastvideos" | "sponsor" | "clip_discover" | "clip_cut" | "longedit";
 
@@ -60,12 +62,26 @@ async function runPractice(env: Env, jobId: string, type: JobType, refId: string
 }
 
 /**
+ * The jobs that save a file (a cut clip, a voice over, a photo pack, a long edit, brand-doc text).
+ * With no storage connected they are held here, with the plain words, instead of running for minutes
+ * and failing at the first upload (owner, 21 Dec 2026: every studio connects its own storage).
+ */
+export const FILE_JOBS: ReadonlySet<JobType> = new Set<JobType>(["cut", "extract", "voice", "fullvideo", "photopack", "longedit", "clip_cut"]);
+
+/**
  * Create a jobs row and fire `repository_dispatch` with event_type = job type. The payload
  * carries only ids and a signature; nothing about her content travels to GitHub.
  */
 export async function dispatchJob(env: Env, type: JobType, refId: string | null): Promise<DispatchResult> {
   const jobId = newId("job");
   const nonce = newId("n", 16);
+  if (FILE_JOBS.has(type) && filesPlace(env) === "none") {
+    // Held, not started: nothing runs on the runner, nothing is guessed about where the file would go.
+    const why = env.FILES_UNSURE === "1" ? STORAGE_UNSURE_WORDS : OWN_STORAGE_NEEDED_WORDS;
+    await env.DB.prepare("INSERT INTO jobs (id, type, status, ref_id, nonce, safe_error, finished_at) VALUES (?, ?, 'failed', ?, ?, ?, ?)").bind(jobId, type, refId, nonce, why.slice(0, 200), nowIso()).run();
+    log.warn("job.dispatch.no_storage", { type });
+    return { jobId, dispatched: false, error: why };
+  }
   await env.DB.prepare("INSERT INTO jobs (id, type, status, ref_id, nonce) VALUES (?, ?, 'queued', ?, ?)").bind(jobId, type, refId, nonce).run();
 
   if (fakeServices(env)) {

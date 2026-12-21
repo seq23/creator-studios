@@ -6,7 +6,7 @@ last_checked: 2026-11-21
 keywords: storage, space, 10 gb, full, how long, deleted, kept, keep, clips disappear, old clips, free space, meter
 ---
 
-Your studio keeps your files either on the studio's shared storage (a small share, where files rotate out often) or in your own storage (Cloudflare R2 is free up to 10 GB). It stays under its limit by clearing files you no longer need, and it always warns you first before anything you have not posted goes.
+Your studio keeps its files in your own storage (Backblaze B2 is free up to 10 GB and asks for no card). Files that were on the old shared storage keep opening, and Move my files copies them to yours. It stays under its limit by clearing files you no longer need, and it always warns you first before anything you have not posted goes.
 
 ## The storage meter
 
@@ -46,7 +46,7 @@ The dashboard measures every day on its own. **Measure now** checks this minute,
 <!-- route: /dump -->
 <!-- target: [data-free-space] -->
 
-The Add screen shows how much space is free before you upload. Need more? See **Use your own storage**.
+The Add screen shows how much space is free before you upload. Need more? See **Connect your own storage**.
 
 ## Did this work?
 

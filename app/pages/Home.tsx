@@ -125,6 +125,10 @@ function HomeNoticeCard({ n, more, onDismiss, onKeep }: { n: HomeNotice; more: n
             <>
               <strong>First things first:</strong> tell the studio about you, so every post sounds like you. <Link to="/brain">Open Client Brain</Link>
             </>
+          ) : n.kind === "connect_storage" ? (
+            <>
+              <strong>Connect your storage.</strong> Your photos, videos and finished posts are kept there, and it is free. Until it is connected nothing new can be added. <Link to="/settings#own-storage">Connect it</Link>
+            </>
           ) : n.kind === "brief" ? (
             <>
               <strong>Your Research Brief was updated and is already in use.</strong> <Link to="/research">Read or change it</Link>
@@ -147,7 +151,7 @@ function HomeNoticeCard({ n, more, onDismiss, onKeep }: { n: HomeNotice; more: n
           ) : null}
         </span>
         <span className="home-dismiss">
-          <DismissButton label="Hide this notice" onClick={onDismiss} />
+          {n.kind === "connect_storage" ? null : <DismissButton label="Hide this notice" onClick={onDismiss} />}
           {more > 0 ? (
             <span className="hint nums home-more" title={`${more} more after this`}>
               1 of {more + 1}

@@ -100,9 +100,22 @@ export async function loadObservations(env: Env): Promise<(Observation & { recip
             (SELECT m.views FROM metrics m WHERE m.post_id = p.id ORDER BY m.captured_at DESC LIMIT 1), c.recipe
        FROM posts p JOIN clips c ON c.id = p.clip_id
       WHERE p.status = 'posted' AND EXISTS (SELECT 1 FROM metrics m WHERE m.post_id = p.id)
-        AND p.id NOT IN (SELECT post_id FROM platform_videos WHERE post_id IS NOT NULL)`,
+        AND p.id NOT IN (SELECT post_id FROM platform_videos WHERE post_id IS NOT NULL)
+     UNION ALL
+     -- Buffer's daily read (worker/lib/postViews.ts): only a number Buffer really gave, and only views
+     -- (impressions are not views), so a post whose numbers are unknown teaches the learner nothing.
+     SELECT p.platform, COALESCE(p.posted_at, p.scheduled_at), pw.views, c.recipe
+       FROM post_views pw JOIN posts p ON pw.kind = 'clip' AND p.id = pw.post_id JOIN clips c ON c.id = p.clip_id
+      WHERE pw.views IS NOT NULL AND pw.views_basis = 'views'
+        AND NOT EXISTS (SELECT 1 FROM metrics m WHERE m.post_id = p.id)
+        AND p.id NOT IN (SELECT post_id FROM platform_videos WHERE post_id IS NOT NULL)
+     UNION ALL
+     SELECT sp.platform, COALESCE(sp.posted_at, sp.scheduled_at), pw.views, NULL
+       FROM post_views pw JOIN social_posts sp ON pw.kind = 'photo' AND sp.id = pw.post_id
+      WHERE pw.views IS NOT NULL AND pw.views_basis = 'views' AND sp.platform IN ('instagram', 'tiktok')`,
   ).all<{ platform: Platform; posted_at: string; views: number | null; recipe: string | null }>();
-  return results.map((r) => ({ platform: r.platform, posted_at: r.posted_at, views: r.views ?? 0, recipe: r.recipe }));
+  // A post with no number is left out: counting it as 0 would teach "this slot flops" from nothing.
+  return results.filter((r) => r.views !== null).map((r) => ({ platform: r.platform, posted_at: r.posted_at, views: r.views as number, recipe: r.recipe }));
 }
 
 /** Recompute learned slots from real results and store them for the planner. */

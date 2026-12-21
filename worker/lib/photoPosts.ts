@@ -9,6 +9,7 @@
 //   - Photos: with face/address rules on, a pack the photo maker has not checked is held; a pack it
 //     could not make safe ('blocked') never posts in any studio.
 //   - A platform with no token waits ("Connect Facebook"), then is planned again once connected.
+import { storageHold } from "./storage";
 import { checkRules, postingPaused, upgradesFor } from "./upgrades";
 import { checkPost } from "@shared/postCheck";
 import { applyLaneLimits, laneInfo, laneOfPhotoPost } from "@shared/lanes";
@@ -212,6 +213,7 @@ export async function makePack(env: Env, packId: string, dispatch: (env: Env, pa
 export async function packFromDump(env: Env, dumpId: string, dispatch: (env: Env, packId: string) => Promise<{ dispatched: boolean; error: string | null }>): Promise<number> {
   try {
     if (!photoConfig(env).on) return 0;
+    if (storageHold(env)) return 0;
     const { results } = await env.DB.prepare("SELECT file_name, mime_type, size_bytes, r2_key FROM assets WHERE dump_id = ? AND upload_status = 'uploaded' AND mime_type LIKE 'image/%' ORDER BY created_at LIMIT ?")
       .bind(dumpId, PACK_MAX_PHOTOS)
       .all<{ file_name: string; mime_type: string; size_bytes: number; r2_key: string }>();
