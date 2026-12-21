@@ -56,6 +56,12 @@ export async function weekly(env: Env): Promise<void> {
   // Her "remind me monthly" for the Instagram numbers she types on Stats.
   const igReminder = await instagramReminderLine(env);
   if (igReminder) lines.push(igReminder);
+  // An all-zero week is not news: no posts, none scheduled, nothing approved, no result, nothing owed,
+  // and no reminder she asked for. (The reminder is read first: reading it is what marks it sent.)
+  if (!postedN && !plannedN && !approved && !top && !followups && !igReminder) {
+    log.info("weekly.recap_skipped", { reason: "nothing happened" });
+    return;
+  }
   const { html, text } = emailFrame("Your week at a glance", lines, { label: "Open the dashboard", url: env.PUBLIC_BASE_URL });
   await sendEmail(env, { kind: "weekly_recap", to: s.notify_emails, subject: "Weekly recap", html, text });
   log.info("weekly.recap", { posted: postedN, planned: plannedN, followups_due: due.length });

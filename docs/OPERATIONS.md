@@ -53,5 +53,15 @@ list and setup are in `README.md`.
   email to the studio's own owner and notify list (Mercedes, Sheila, Hadiyah, Ashly get theirs).
 - Pinned by `tests/unit/notify-override.test.ts` ("who mails the host developer").
 
+## One email a day (digest), and why a studio's email fails
+- Every studio has `emailDigest` on (`tests/unit/one-email-a-day.test.ts`). At most one email a day, only on
+  a day with real news; "Posting stopped" leads it; a nudge ("Time to dump") never makes news alone and goes
+  once per idle spell; an all-zero weekly recap is not sent; stale notices are marked `expired_at` (never sent,
+  never deleted). A failed digest is tried twice that day (`email_digests.attempts`), the next day carries it.
+  Exempt: login codes and sends she asked for with a button. `worker/lib/digest.ts`, `digestQueue.ts`.
+- A refused send says why: the Email (Resend) light and `email_digests.error` carry Resend's error name and a
+  scrubbed message. "key belongs to a domain that is not verified" (HTTP 400) = replace that studio's
+  `RESEND_API_KEY` with a key on a verified domain (found 21 Dec 2026 on two studios).
+
 ## Schedule
 - Every scheduled job, in Central time, is listed in `docs/SCHEDULE.md` (rebalanced 1 Nov 2026).

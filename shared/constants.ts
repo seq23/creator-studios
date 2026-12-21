@@ -28,7 +28,7 @@ export const DEFAULT_WEEKLY_CAPS: Record<Platform, number> = {
 
 /** Runway email threshold: under this many weeks of approved, unposted clips. */
 export const DEFAULT_RUNWAY_THRESHOLD_WEEKS = 2;
-/** "Time to dump" repeats every N days until a dump arrives. */
+/** "Time to dump" waits at least N days, and goes again only after a dump since the last one. */
 export const TIME_TO_DUMP_REPEAT_DAYS = 3;
 
 /** Recycle door: never repost the same source to the same platform inside this window. */
