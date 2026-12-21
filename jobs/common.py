@@ -20,6 +20,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import time
 import traceback
@@ -98,7 +99,14 @@ def failure_fields(e: BaseException, spec: Any = None) -> dict[str, str]:
     died logging only "job.failed")."""
     frames = traceback.extract_tb(e.__traceback__)
     where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "-"
-    message = str(e)
+    # A failed ffmpeg/ffprobe call's own message is its whole command line, which holds her file
+    # names; say only the program and the exit status (CI, 21 Dec 2026: "not_there_Surprise.mp4"
+    # reached the log through str(CalledProcessError)).
+    if isinstance(e, subprocess.CalledProcessError):
+        cmd = e.cmd[0] if isinstance(e.cmd, (list, tuple)) and e.cmd else "command"
+        message = f"{Path(str(cmd)).name} exited with status {e.returncode}"
+    else:
+        message = str(e)
     for text in sorted(_content_strings(spec, []), key=len, reverse=True):
         message = message.replace(text, "…")
     error = "DiskFull" if disk_full(e) else type(e).__name__[:40]

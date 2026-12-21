@@ -379,6 +379,17 @@ class TheLogNamesNothing(unittest.TestCase):
         self.assertNotIn("Jane", out.getvalue())
         self.assertNotIn("lake", out.getvalue())
 
+    def test_a_failed_ffmpeg_call_logs_the_program_and_status_never_its_command_line(self) -> None:
+        import subprocess
+        err = subprocess.CalledProcessError(1, ["ffprobe", "-v", "error", "/tmp/x/Jane_Birthday_Surprise_Plan.mp4"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            CM.log("cut.failed", **CM.failure_fields(err))
+        text = out.getvalue()
+        self.assertNotIn("Jane", text)
+        self.assertNotIn("Surprise", text)
+        self.assertIn("ffprobe exited with status 1", text)
+
     def test_no_file_name_or_spoken_word_reaches_the_log(self) -> None:
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
