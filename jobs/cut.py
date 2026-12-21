@@ -341,6 +341,10 @@ def normalize(src: Path, dst: Path, window: tuple[float, float] | None = None, p
         log("cut.normalize.too_long", minutes=round(length / 60, 1), limit_minutes=round(limit / 60, 1))
         raise TooLong(f"a {length / 60:.0f}-minute video was not prepared in {limit / 60:.0f} minutes") from e
     out = probe(dst)
+    if not out["has_video"] or out["duration"] <= 0:
+        # A stretch past the end of a short or damaged file comes out as sound with no picture: never handed on.
+        dst.unlink(missing_ok=True)
+        raise NoUsableMoments("nothing to show in that stretch")
     out["had_audio"] = info["has_audio"]
     return out
 

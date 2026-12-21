@@ -126,6 +126,13 @@ class WhatAWindowAlwaysHas(unittest.TestCase):
             self.assertTrue(C.probe(out)["has_audio"], f"{name}: a clip needs a sound track to mix music under")
             self.assertFalse(got["had_audio"])
 
+    def test_a_stretch_past_the_end_is_refused_not_handed_on_as_sound_only(self) -> None:
+        short = make(self.tmp / "short.mp4", source="testsrc2=size=320x180:rate=30:duration=2", audio=False)
+        out = self.tmp / "past.mp4"
+        with self.assertRaises(C.NoUsableMoments):
+            C.normalize(short, out, (5.0, 9.0))
+        self.assertFalse(out.exists(), "no picture-less file is left behind")
+
     def test_a_video_with_no_picture_is_refused_by_name(self) -> None:
         wav = self.tmp / "a.wav"
         subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", str(wav)], check=True, timeout=30)

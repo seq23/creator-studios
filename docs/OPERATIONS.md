@@ -81,3 +81,6 @@ list and setup are in `README.md`.
 
 ## Schedule
 - Every scheduled job, in Central time, is listed in `docs/SCHEDULE.md` (rebalanced 1 Nov 2026).
+
+## Long videos
+- How a 45-minute, 4 GB upload is cut, how it is proven weekly, and the 19 old "RuntimeError at common.py:480" failures: `docs/LONG_VIDEOS.md`.
