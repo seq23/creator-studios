@@ -53,9 +53,13 @@ list and setup are in `README.md`.
   email to the studio's own owner and notify list (Mercedes, Sheila, Hadiyah, Ashly get theirs).
 - Pinned by `tests/unit/notify-override.test.ts` ("who mails the host developer").
 
-## One email a day (digest), and why a studio's email fails
-- Every studio has `emailDigest` on (`tests/unit/one-email-a-day.test.ts`). At most one email a day, only on
-  a day with real news; "Posting stopped" leads it; a nudge ("Time to dump") never makes news alone and goes
+## One email a week (digest), and why a studio's email fails
+- Every studio has `emailDigest` on (`tests/unit/one-email-a-day.test.ts`). Mondays at her hour,
+  only with real news (owner, 21 Dec 2026: "weekly unless something needs them for real"; Settings offers each day).
+  Between Mondays only `urgent` notices are mailed, one email a day at most (`needsTick`, slot `need:<date>`): a failed
+  post (alone, at most every 3 days), Buffer / a channel / full-video YouTube / the AI key disconnected, the 3-day file
+  warning. Stats, research and premium-voice connections wait for Monday. A failed Monday email goes Tuesday. Files are
+  never cleared while their last warning is still unsent; a nudge ("Time to dump") never makes news alone and goes
   once per idle spell; an all-zero weekly recap is not sent; stale notices are marked `expired_at` (never sent,
   never deleted). A failed digest is tried twice that day (`email_digests.attempts`), the next day carries it.
   Exempt: login codes and sends she asked for with a button. `worker/lib/digest.ts`, `digestQueue.ts`.

@@ -17,7 +17,7 @@ import { APPROVED_TAGS_KEY, approvedTags, POSTING_ON_KEY, readLongEdit, readVoic
 import { cleanLongEdit, LONG_EDIT_DEFAULT, LONG_EDIT_KEY } from "@shared/longEdit";
 import { cleanVoiceMode, VOICE_MODE_KEY } from "@shared/voiceMode";
 import { cleanTagList } from "@shared/postCheck";
-import { DEFAULT_DIGEST_HOUR, DIGEST_DAYS_KEY, DIGEST_HOUR_KEY, readDigestSchedule } from "../lib/digest";
+import { DEFAULT_DIGEST_DAYS, DEFAULT_DIGEST_HOUR, DIGEST_DAYS_KEY, DIGEST_HOUR_KEY, readDigestSchedule } from "../lib/digest";
 
 /** Camera sound and voice: the studio's registry defaults with anything saved in Settings on top. */
 export async function readSound(env: Env): Promise<SoundSettings> {
@@ -46,7 +46,7 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
     posting_on: true,
     approved_hashtags: [],
     digest_hour: DEFAULT_DIGEST_HOUR,
-    digest_days: "daily",
+    digest_days: DEFAULT_DIGEST_DAYS,
     long_edit: upgrades.longEdit ? await readLongEdit(env) : { ...LONG_EDIT_DEFAULT },
     voice_mode: await readVoiceMode(env),
   };
@@ -56,7 +56,7 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
   const [posting_on, approved_hashtags, digest] = await Promise.all([
     upgrades.pausePosting ? getSetting<boolean>(env.DB, POSTING_ON_KEY, true) : true,
     upgrades.postCheck ? approvedTags(env) : [],
-    upgrades.emailDigest ? readDigestSchedule(env) : { hour: DEFAULT_DIGEST_HOUR, days: "daily" as const },
+    upgrades.emailDigest ? readDigestSchedule(env) : { hour: DEFAULT_DIGEST_HOUR, days: DEFAULT_DIGEST_DAYS },
   ]);
   return { ...base, posting_on: posting_on !== false, approved_hashtags, digest_hour: digest.hour, digest_days: digest.days };
 }
@@ -101,7 +101,7 @@ settings.patch("/", requireOwner, async (c) => {
     await setSetting(c.env.DB, APPROVED_TAGS_KEY, cleanTagList(body.approved_hashtags));
   }
   if (body.digest_hour !== undefined || body.digest_days !== undefined) {
-    if (!up.emailDigest) return fail(c, 422, "This studio does not send the daily digest yet.");
+    if (!up.emailDigest) return fail(c, 422, "This studio does not send the digest yet.");
     if (body.digest_hour !== undefined) {
       const h = Number(body.digest_hour);
       if (!Number.isInteger(h) || h < 5 || h > 21) return fail(c, 422, "Pick an hour from 5 AM to 9 PM.");

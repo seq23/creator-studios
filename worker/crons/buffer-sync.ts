@@ -146,13 +146,16 @@ const CONNECTION_COPY: Record<string, { title: string; steps: string[]; guide: s
   elevenlabs: { title: "Premium voice overs (ElevenLabs)", steps: ["Open ElevenLabs, tap your profile, then API keys.", "Create a new key and copy it.", "In your dashboard open Settings, Connect accounts, paste it under ElevenLabs and press Check key. Until then your voice overs use the built-in voice."], guide: "reconnect-elevenlabs" },
 };
 
+/** Connections nothing waits on: stats, research and the premium voice have fallbacks, so they ride the weekly digest. */
+const CAN_WAIT = new Set(["meta", "google", "tiktok", "firecrawl", "hunter", "elevenlabs"]);
+
 async function connectionNeedsYouEmail(env: Env, name: string) {
   const copy = CONNECTION_COPY[name];
   if (!copy) return;
   const s = await readSettings(env);
   const lines = [`${copy.title} stopped working, so the dashboard cannot use it until you reconnect it. Nothing is lost: posts wait safely.`, "Here is exactly what to do:", ...copy.steps.map((t, i) => `${i + 1}. ${t}`)];
   const { html, text } = emailFrame(`${copy.title} needs you`, lines, { label: "Show me with pictures", url: `${env.PUBLIC_BASE_URL}/help/${copy.guide}` });
-  await sendEmail(env, { kind: "connection_needs_you", to: s.notify_emails, subject: `${copy.title} needs you: reconnect it`, html, text, refId: name });
+  await sendEmail(env, { kind: "connection_needs_you", to: s.notify_emails, subject: `${copy.title} needs you: reconnect it`, html, text, refId: name, urgent: !CAN_WAIT.has(name) });
 }
 
 // ---------------------------------------------------------------- the run

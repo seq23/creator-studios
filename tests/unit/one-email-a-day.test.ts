@@ -18,9 +18,11 @@ const DAY = 86400_000;
 const NOW = Date.parse("2026-12-15T15:00:00.000Z");
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 
-function makeEnv(extra: Partial<Record<string, string>> = {}): Env {
+/** These cases are the "Each day" choice; weekly (the default) is tests/unit/weekly-digest.test.ts. */
+function makeEnv(extra: Partial<Record<string, string>> = {}, days = "daily"): Env {
   const d = sqliteD1();
   raw = d.raw;
+  if (days) raw.prepare("INSERT INTO settings (key, value) VALUES ('digest_days', ?)").run(JSON.stringify(days));
   return {
     DB: d.DB,
     APP_NAME: "Demo Studio",

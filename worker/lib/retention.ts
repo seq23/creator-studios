@@ -145,7 +145,7 @@ export async function originalsRetention(env: Env, now = new Date()): Promise<Re
     if (!batch.length) continue;
     const batchId = newId("fnb");
     const mail = await warningEmail(env, days, batch, batchId, tz, r);
-    const sent = await sendEmail(env, { kind: "heads_up", to: settings.notify_emails, subject: mail.subject, html: mail.html, text: mail.text, refId: batchId });
+    const sent = await sendEmail(env, { kind: "heads_up", to: settings.notify_emails, subject: mail.subject, html: mail.html, text: mail.text, refId: batchId, urgent: days === 3 });
     // Only a warning that went out counts; without it nothing clears (tried again tomorrow).
     if (!sent.ok) continue;
     await env.DB.batch(batch.map((d) => env.DB.prepare("INSERT OR IGNORE INTO file_notices (dump_id, stage, batch_id, sent_at) VALUES (?, ?, ?, ?)").bind(d.id, String(days), batchId, at)));
@@ -155,6 +155,9 @@ export async function originalsRetention(env: Env, now = new Date()): Promise<Re
   const clear = due.filter((x) => x.s.do === "clear").map((x) => x.d);
   const cleared: DumpFacts[] = [];
   for (const d of clear) {
+    // A last warning still waiting in the digest queue (its email failed) has not reached her: the files stay.
+    const untold = await env.DB.prepare("SELECT 1 AS x FROM file_notices n JOIN digest_items i ON i.ref_id = n.batch_id WHERE n.dump_id = ? AND n.stage = '3' AND i.digest_id IS NULL").bind(d.id).first();
+    if (untold) continue;
     const { results: found } = await env.DB.prepare("SELECT id, r2_key, size_bytes FROM assets WHERE dump_id = ? AND upload_status = 'uploaded' AND raw_deleted_at IS NULL").bind(d.id).all<{ id: string; r2_key: string; size_bytes: number }>();
     // Never a file that sits only in a bucket she used before (hers, read-only), nor one in her bucket that did not answer.
     const assets: typeof found = [];

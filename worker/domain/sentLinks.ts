@@ -9,8 +9,8 @@ import { hmacHex, timingSafeEqual } from "../lib/crypto";
 export const LINK_ACTIONS = ["read", "pull", "note"] as const;
 export type LinkAction = (typeof LINK_ACTIONS)[number];
 
-/** How long a link works (days): long enough for a week of evenings, short enough to age out. */
-export const LINK_DAYS = 7;
+/** How long a link works (days): a link can wait a week for the weekly digest, then a week to be tapped. */
+export const LINK_DAYS = 14;
 
 const CLIP_ID = /^clp_[a-z0-9]{6,32}$/;
 
