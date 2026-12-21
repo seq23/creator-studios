@@ -271,7 +271,7 @@
     },
     {
       "slug": "own-storage",
-      "title": "Use your own storage (free Cloudflare R2)",
+      "title": "Connect your own storage (free Backblaze B2)",
       "group": "everyday",
       "screen": "settings"
     },

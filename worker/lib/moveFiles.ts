@@ -9,6 +9,7 @@
 //   - the work is resumable: a step copies a small budget of bytes, so any number of taps or the daily
 //     lane finishes it, and one lease per file keeps two callers from copying the same file at once
 import type { Env } from "../env";
+import type { MoveView } from "@shared/types";
 import { filesPlace } from "../domain/tidy";
 import { UPLOAD_PART_SIZE } from "@shared/constants";
 import { getSetting, setSetting } from "./db";
@@ -24,20 +25,7 @@ const STEP_MS = 20_000;
 const LEASE_MS = 90_000;
 const MAX_LIST_PAGES = 200;
 
-export interface MoveView {
-  /** not_started: nothing listed yet; working: files left; done: every file copied and checked (or already gone); stuck: some failed */
-  state: "not_started" | "working" | "done" | "stuck";
-  total: number;
-  verified: number;
-  left: number;
-  failed: number;
-  gone: number;
-  bytes_total: number;
-  bytes_verified: number;
-  error: string | null;
-  /** Always true here: this job never touches the old copies. The words say it plainly. */
-  old_copies_untouched: true;
-}
+export type { MoveView };
 
 type Row = { key: string; size_bytes: number; state: string; content_type: string | null; upload_id: string | null; host_etag: string | null; parts: string; verify_n: number };
 type PartRec = { n: number; etag: string; sha: string };

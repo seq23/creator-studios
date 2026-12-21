@@ -169,6 +169,20 @@ export interface StorageKindView {
   rule: string;
 }
 
+/** Move my files: how far the copy to her own storage is (worker/lib/moveFiles.ts). */
+export interface MoveView {
+  state: "not_started" | "working" | "done" | "stuck";
+  total: number;
+  verified: number;
+  left: number;
+  failed: number;
+  gone: number;
+  bytes_total: number;
+  bytes_verified: number;
+  error: string | null;
+  old_copies_untouched: true;
+}
+
 export interface StorageView {
   /** where new files go: her own storage, the studio host's shared storage, or nowhere yet (worker/lib/storage.ts) */
   place: "own" | "host" | "none";

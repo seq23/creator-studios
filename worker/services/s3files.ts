@@ -282,7 +282,7 @@ export function ownStorageConfig(f: Partial<OwnStorageFields>): { ok: true; cfg:
   let bucket = String(f.bucket ?? "").trim();
   const accessKeyId = String(f.access_key_id ?? "").trim();
   const secretAccessKey = String(f.secret_access_key ?? "").trim();
-  if (!raw) return { ok: false, error: "Paste your Cloudflare account ID or the S3 API address." };
+  if (!raw) return { ok: false, error: "Paste the Endpoint from your bucket (for Backblaze it starts with s3. and ends with backblazeb2.com)." };
   let endpoint: string;
   if (/^[a-f0-9]{32}$/i.test(raw)) endpoint = `https://${raw.toLowerCase()}.r2.cloudflarestorage.com`;
   else {
@@ -308,8 +308,8 @@ export function ownStorageConfig(f: Partial<OwnStorageFields>): { ok: true; cfg:
 /** Plain words for a failed probe step. Pure. */
 export function probeWords(step: "write" | "read" | "delete", e: unknown): string {
   const status = e instanceof S3Error ? e.status : 0;
-  if (status === 401 || status === 403) return step === "write" ? "Your storage refused the key. Check the Access Key ID and Secret, and that the token has Object Read & Write on this bucket." : `Your storage let us write but not ${step}. Give the token Object Read & Write on this bucket.`;
-  if (status === 404) return "That bucket was not found at that address. Check the bucket name and the account ID.";
+  if (status === 401 || status === 403) return step === "write" ? "Your storage refused the key. Check the keyID and applicationKey were pasted whole, and that the key allows Read and Write on this bucket." : `Your storage let us write but not ${step}. Give the key Read and Write on this bucket.`;
+  if (status === 404) return "That bucket was not found at that address. Check the bucket name and the Endpoint.";
   if (status === 0) return "We could not reach that storage address. Check it and try again.";
   return `Your storage answered with an error (${status}) on the ${step} step. Try again in a minute.`;
 }
@@ -334,7 +334,7 @@ export async function probeFiles(files: R2Bucket, now = Date.now()): Promise<{ o
   }
   try {
     await files.delete(key);
-    if (await files.head(key)) return { ok: false, step: "delete", error: "The test file could not be deleted. Give the token Object Read & Write on this bucket." };
+    if (await files.head(key)) return { ok: false, step: "delete", error: "The test file could not be deleted. Give the key Read and Write on this bucket." };
   } catch (e) {
     return { ok: false, step: "delete", error: probeWords("delete", e) };
   }

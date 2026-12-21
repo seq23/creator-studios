@@ -1,7 +1,9 @@
 // "Move my files" (owner, 21 Dec 2026: "all studios should have to connect their own storage"): copies what
 // the studio still keeps on the host's storage into the studio's own, and counts a file as moved only after
 // it was read back and matched. Nothing here ever deletes from the old storage.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { Hono } from "hono";
 import type { Env } from "@worker/env";
 import { saveConnection } from "@worker/lib/connections";
@@ -220,8 +222,7 @@ describe("Move my files", () => {
   });
 
   it("the move never deletes: its code has no delete call on the old storage", async () => {
-    const src = (await import("node:fs")).readFileSync(new URL("../../worker/lib/moveFiles.ts", import.meta.url), "utf8");
+    const src = readFileSync(path.resolve(__dirname, "../../worker/lib/moveFiles.ts"), "utf8");
     expect(src.replace(/\/\/.*$/gm, "")).not.toMatch(/\.delete\(|DELETE FROM (?!file_moves)/);
-    void vi;
   });
 });

@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Hono } from "hono";
 import type { Env } from "@worker/env";
-import { HOST_STORAGE, hostCapBytes } from "@worker/domain/tidy";
+import { hostCapBytes } from "@worker/domain/tidy";
 import { clearDate, retentionStep, type RetentionDump } from "@worker/domain/retention";
 import { originalsRetention } from "@worker/lib/retention";
 import { enforceBudget, measureStorage, storageReport, uploadRefusal } from "@worker/lib/storage";
