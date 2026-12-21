@@ -161,3 +161,17 @@
   margin: var(--space-3, 12px) 0 var(--space-2, 8px);
   font-size: 1rem;
 }
+
+/* A long video's note: what happens to it, before it is sent. Tokens only; wraps at 320 px. */
+.long-choice {
+  border-left: 3px solid var(--accent, currentColor);
+  padding: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+.long-choice p {
+  margin: 0 0 0.35rem;
+}
+.long-choice p:last-child {
+  margin-bottom: 0;
+}

@@ -10,6 +10,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import type { AssetRow, DumpSummary, SettingsShape } from "@shared/types";
 import { del, get, patch, post } from "../lib/api";
 import { uploadFile } from "../lib/upload";
+import { readVideoSeconds } from "../lib/videoLength";
+import { longChoice } from "@shared/longVideo";
 import { fmtBytes, plural } from "../lib/format";
 import { Card, HelpButton, Notice, PageHead, useLoad, useToast } from "../components/ui";
 import { DumpHistory } from "../components/DumpHistory";
@@ -86,6 +88,22 @@ export function Dump() {
   // Notes for the voice (Follow-on V): what the voice over should know, fed to its script writer.
   const [voiceNotes, setVoiceNotes] = useState("");
   const [local, setLocal] = useState<Local[]>([]);
+  // How long each picked video is (read on this phone before it uploads), so a long one is told what happens to it.
+  const [lengths, setLengths] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let live = true;
+    for (const l of local) {
+      const key = `${l.file.name}:${l.file.size}`;
+      if (lengths[key] !== undefined) continue;
+      setLengths((m) => ({ ...m, [key]: 0 }));
+      void readVideoSeconds(l.file).then((sec) => live && sec && setLengths((m) => ({ ...m, [key]: sec })));
+    }
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [local]);
+  const longest = Math.max(0, ...Object.values(lengths));
   const [photoNote, setPhotoNote] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const [sending, setSending] = useState(false);
@@ -396,6 +414,13 @@ export function Dump() {
           )}
 
           {dump && !editable ? <NotFollowedList items={dump.not_followed ?? []} /> : null}
+
+          {editable && door && longChoice(longest, door) ? (
+            <div className="hint long-choice" data-long-choice role="note">
+              <p>{longChoice(longest, door)!.line}</p>
+              {longChoice(longest, door)!.limits ? <p data-long-limits>{longChoice(longest, door)!.limits}</p> : null}
+            </div>
+          ) : null}
 
           {(local.length > 0 || assets.length > 0) && (
             <Card className="flat">

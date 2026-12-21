@@ -1,0 +1,48 @@
+// A long upload (10+ minutes) is told what happens to it before it is sent: the clips door says it becomes
+// clips and the original stays whole; the full-video door says it stays long and shows the real posting limits.
+// Phone (390) and a 320 px phone, light and dark; the video is a real 11 minute file made with ffmpeg,
+// so the length is read by the browser exactly as on a phone. Screenshots go to test-results/long-video.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+
+let file = "";
+test.beforeAll(() => {
+  file = join(mkdtempSync(join(tmpdir(), "longvideo-")), "eleven-minutes.mp4");
+  // 11 minutes of 2 fps black with silence: tiny on disk, a real duration in its header.
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=160x90:r=2:d=660", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono", "-t", "660", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "40", "-c:a", "aac", "-b:a", "8k", "-y", file]);
+});
+
+for (const width of [320, 390]) {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`a long video is told what happens to it, ${width}px ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/dump");
+      await page.getByRole("radio", { name: /New videos I just filmed/ }).first().click().catch(() => undefined);
+      await page.locator('input[type="file"]').setInputFiles(file);
+      const note = page.locator("[data-long-choice]");
+      await expect(note).toBeVisible({ timeout: 15_000 });
+      await expect(note).toContainText("11 min");
+      await expect(note).toContainText("short clips");
+      await expect(note).toContainText("whole original");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true); // no sideways scroll
+      await note.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `test-results/long-video/clips-${width}-${scheme}.png` });
+    });
+    test(`the full-video door shows the posting limits, ${width}px ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.goto("/dump");
+      await page.locator('[data-door="youtube"]').click();
+      await page.locator('input[type="file"]').setInputFiles(file);
+      await expect(page.locator("[data-long-limits]")).toContainText("3 minutes or less", { timeout: 15_000 });
+      await expect(page.locator("[data-long-choice]")).toContainText("stays long");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+      await page.locator("[data-long-choice]").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `test-results/long-video/full-${width}-${scheme}.png` });
+    });
+  }
+}
