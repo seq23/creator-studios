@@ -57,8 +57,8 @@ class NormalizeTimeout(unittest.TestCase):
 
 class PrepareBudget(unittest.TestCase):
     def test_budget_is_what_the_runner_has_left(self) -> None:
-        self.assertEqual(C.prepare_budget_s(C._T0), PREPARE_S)
-        self.assertEqual(C.prepare_budget_s(C._T0 + PREPARE_S), 0)
+        self.assertAlmostEqual(C.prepare_budget_s(C._T0), PREPARE_S, places=6)  # floats: _T0 is the machine's uptime
+        self.assertAlmostEqual(C.prepare_budget_s(C._T0 + PREPARE_S), 0, places=6)
         self.assertLess(C.prepare_budget_s(C._T0 + PREPARE_S + 1), 0)
 
     def test_leaves_time_for_the_rest_of_the_job(self) -> None:

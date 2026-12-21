@@ -34,8 +34,11 @@ from selftest_cut import CLIP_KEYS, STAGES, spec_for  # noqa: E402
 
 SYNC_CLIPS = 3          # clips whose picture is matched to the original
 SYNC_SPAN_S = 4.0       # candidate original times: stated time +- this
-SYNC_STEP_S = 0.5
-GRID = (32, 23)         # the small grey picture matched (the middle band of a 9:16 frame)
+SYNC_SECONDS = 12.0     # how much of the clip's start is laid against the original
+SYNC_TOLERANCE_S = 0.2  # the best match may be this far from the stated time (the rhythm is read at 10 a second)
+SYNC_MIN_CORRELATION = 0.3
+MOTION_FPS = 10
+MOTION_SIDE = 24
 
 
 class Stages:
@@ -78,46 +81,51 @@ class DiskWatch(threading.Thread):
         return self.peak
 
 
-def grey(path: Path, t: float, vf: str) -> list[int] | None:
-    """The GRID-sized grey picture of `path` at t seconds, through filter vf (None when unreadable)."""
-    p = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, t):.3f}", "-i", str(path), "-vf", f"{vf},scale={GRID[0]}:{GRID[1]},format=gray", "-frames:v", "1", "-f", "rawvideo", "-"], capture_output=True, timeout=300)
-    if p.returncode != 0 or len(p.stdout) != GRID[0] * GRID[1]:
-        return None
-    px = list(p.stdout)
-    mean = sum(px) / len(px)
-    return [int(v - mean) for v in px]  # brightness-free: a look's tint never decides the match
+def motion(path: Path, start: float, seconds: float) -> list[float]:
+    """How much the picture moves, 10 times a second: the mean change between neighbouring frames of a
+    tiny grey copy, whole frame, so a crop or zoom of the same moment gives the same rhythm."""
+    side = MOTION_SIDE
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, start):.3f}", "-t", f"{seconds:.3f}", "-i", str(path), "-vf", f"fps={MOTION_FPS},scale={side}:{side},format=gray", "-f", "rawvideo", "-"], capture_output=True, timeout=600)
+    frames = [p.stdout[i:i + side * side] for i in range(0, len(p.stdout) - side * side + 1, side * side)] if p.returncode == 0 else []
+    return [sum(abs(x - y) for x, y in zip(a, b)) / (side * side) for a, b in zip(frames, frames[1:])]
 
 
-def distance(a: list[int], b: list[int]) -> float:
-    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+def correlation(a: list[float], b: list[float]) -> float:
+    n = min(len(a), len(b))
+    if n < 10:
+        return -1.0
+    a, b = a[:n], b[:n]
+    ma, mb = sum(a) / n, sum(b) / n
+    va, vb = sum((x - ma) ** 2 for x in a), sum((y - mb) ** 2 for y in b)
+    if va < 1e-9 or vb < 1e-9:
+        return -1.0  # a picture that never moves cannot show whether it is in step
+    return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (va * vb) ** 0.5
 
 
-# The same middle band of a 9:16 picture: a clip is that crop of the original, hooks and captions sit above and below it.
-BAND_CLIP = "crop=iw:ih*0.4:0:ih*0.3"
-BAND_ORIGINAL = "crop=ih*9/16:ih:(iw-ih*9/16)/2:0,crop=iw:ih*0.4:0:ih*0.3"
-
-
-def sync_check(clip: Path, original: Path, source_start: float, hold: float = 1.0) -> dict[str, float | bool]:
-    """Does the clip's picture at `hold` seconds match the original at source_start + hold, better than
-    the original at any other time within +- SYNC_SPAN_S? Returns the best offset and both distances."""
-    mine = grey(clip, hold, BAND_CLIP)
-    if mine is None:
+def sync_check(clip: Path, original: Path, source_start: float, seconds: float = SYNC_SECONDS) -> dict[str, float | bool]:
+    """Is the clip the stretch of the original it says it is? The clip's motion rhythm over its first
+    `seconds` is laid against the original's from source_start - SYNC_SPAN_S to + SYNC_SPAN_S; the stated
+    time must be the best match (within SYNC_TOLERANCE_S) and a real one. A face-cropped, zoomed, captioned
+    clip is not pixel-equal to the original, but it moves when the original moves."""
+    mine = motion(clip, 0.0, seconds)
+    lead = min(SYNC_SPAN_S, max(0.0, source_start))
+    theirs = motion(original, source_start - lead, lead + seconds + SYNC_SPAN_S)
+    if len(mine) < 10 or len(theirs) < len(mine):
         return {"ok": False, "best_offset_s": 0.0, "d_stated": -1.0, "d_best": -1.0}
-    best_off, best_d, stated_d = 0.0, 1e9, 1e9
-    n = int(SYNC_SPAN_S / SYNC_STEP_S)
-    for k in range(-n, n + 1):
-        off = k * SYNC_STEP_S
-        theirs = grey(original, source_start + hold + off, BAND_ORIGINAL)
-        if theirs is None:
+    shift = int(round(lead * MOTION_FPS))
+    best_off, best, stated = 0.0, -1.0, -1.0
+    for k in range(-int(SYNC_SPAN_S * MOTION_FPS), int(SYNC_SPAN_S * MOTION_FPS) + 1):
+        i = shift + k
+        if i < 0 or i + len(mine) > len(theirs):
             continue
-        d = distance(mine, theirs)
+        c = correlation(mine, theirs[i:i + len(mine)])
         if k == 0:
-            stated_d = d
-        if d < best_d:
-            best_off, best_d = off, d
-    # Slow footage matches neighbours almost as well; the stated time must be the best or within a hair of it.
-    ok = stated_d < 1e9 and stated_d <= best_d + 0.75
-    return {"ok": ok, "best_offset_s": best_off, "d_stated": round(stated_d, 2), "d_best": round(best_d, 2)}
+            stated = c
+        if c > best:
+            best_off, best = k / MOTION_FPS, c
+    ok = stated >= SYNC_MIN_CORRELATION and abs(best_off) <= SYNC_TOLERANCE_S
+    # d_* keep the report's names: here, how well the motion matches (1 = identical rhythm).
+    return {"ok": ok, "best_offset_s": round(best_off, 2), "d_stated": round(stated, 2), "d_best": round(best, 2)}
 
 
 def side_by_side(clip: Path, original: Path, source_start: float, dst: Path, hold: float = 1.0) -> None:
@@ -228,7 +236,7 @@ def main() -> int:
         ci = cut.probe(mp4)
         if (ci["width"], ci["height"]) != (cut.OUT_W, cut.OUT_H) or not ci["has_audio"]:
             problems.append("a clip is not 1080x1920 with sound")
-        if n < SYNC_CLIPS and c.get("parts"):
+        if len(sync) < SYNC_CLIPS and len(c.get("parts") or []) == 1:  # one unbroken stretch: it starts where parts[0] says
             start = float(c["parts"][0][0])
             res = sync_check(mp4, footage, start)
             res["source_start_s"] = round(start, 1)
@@ -236,6 +244,8 @@ def main() -> int:
             if not res["ok"]:
                 problems.append(f"clip {n} is out of step with the original (best at {res['best_offset_s']:+.1f}s)")
             side_by_side(mp4, footage, start, out / "frames" / f"clip{n}_vs_original.jpg")
+    if clips and not sync:
+        problems.append("no clip could be checked for sync (none is one unbroken stretch of the original)")
     report = {
         "footage_gb": round(size / 2**30, 2), "footage_minutes": round(info["duration"] / 60, 1), "footage_size": f"{info['width']}x{info['height']}",
         "source": arg("--source"), "licence": arg("--licence"), "fetch_seconds": float(arg("--fetch-seconds", "0") or 0),

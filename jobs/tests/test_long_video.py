@@ -100,15 +100,30 @@ class SmallCopyAndOriginalAgree(unittest.TestCase):
         self.check(self.flash_file("rot", rotate=90), (180, 320))
 
     def test_a_clip_cut_from_the_original_is_checked_against_it(self) -> None:
-        """The harness's own sync check: a clip made from the window matches the original at the stated start,
-        and goes RED when the stated start is wrong (a check that cannot fail proves nothing)."""
-        original = make(self.tmp / "o.mp4")
+        """The harness's own sync check, on a clip that is cropped, zoomed and re-encoded (as a real clip is, so
+        it is not pixel-equal): in step at its stated start, and RED when the stated start is wrong (a check that
+        cannot fail proves nothing). The picture alternates between noise and still on a 0.5 s hash, so its
+        rhythm is distinctive."""
+        original = self.tmp / "o.mp4"
+        hashed = "gt(st(0,sin(floor(T*2)*12.9898)*43758.5453)-floor(ld(0)),0.5)"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "lavfi", "-i", f"nullsrc=size=320x180:rate=30:duration=40,geq=lum='if({hashed},random(1)*255,40)':cb=128:cr=128",
+                        "-f", "lavfi", "-i", "sine=frequency=440:duration=40", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(original)], check=True, timeout=180)
         win = self.tmp / "w.mp4"
-        C.normalize(original, win, (4.0, 10.0))
+        C.normalize(original, win, (9.0, 27.0))
         clip = self.tmp / "c.mp4"
-        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "1.0", "-t", "4", "-i", str(win), "-c:v", "libx264", "-preset", "ultrafast", str(clip)], check=True, timeout=60)
-        self.assertTrue(LV.sync_check(clip, original, 5.0)["ok"])
-        self.assertFalse(LV.sync_check(clip, original, 7.0)["ok"], "a clip said to start 2 s late must fail the check")
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "1.0", "-t", "14", "-i", str(win), "-vf", "crop=iw*0.6:ih*0.7:iw*0.1:ih*0.1,scale=180:320", "-c:v", "libx264", "-preset", "ultrafast", str(clip)], check=True, timeout=60)
+        good = LV.sync_check(clip, original, 10.0)
+        self.assertTrue(good["ok"], good)
+        for wrong in (12.0, 8.0, 13.5):
+            bad = LV.sync_check(clip, original, wrong)
+            self.assertFalse(bad["ok"], f"a clip said to start {wrong - 10.0:+.1f} s off must fail the check: {bad}")
+            self.assertAlmostEqual(10.0 - wrong, bad["best_offset_s"], delta=0.25)
+
+    def test_a_picture_that_never_moves_cannot_pass(self) -> None:
+        still = make(self.tmp / "still.mp4", source="color=c=gray:size=320x180:rate=30:duration=30", audio=False)
+        clip = self.tmp / "c.mp4"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "3", "-t", "14", "-i", str(still), "-c:v", "libx264", str(clip)], check=True, timeout=60)
+        self.assertFalse(LV.sync_check(clip, still, 3.0)["ok"], "nothing moves, so nothing shows it is in step")
 
 
 @unittest.skipUnless(HAS_FFMPEG, "needs ffmpeg")
