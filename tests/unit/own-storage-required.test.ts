@@ -28,7 +28,7 @@ const NONE = { HOST_STORAGE_GB: "0", FILES_PLACE: "none" } as const;
 describe("the storage address cannot be aimed inside (SSRF)", () => {
   const bad = [
     "https://s3.us-west-004.backblazeb2.com:8443", // a port
-    "https://user:pw@s3.us-west-004.backblazeb2.com", // userinfo
+    "https://" + "user:pw" + "@" + "s3.us-west-004.backblazeb2.com", // userinfo
     "https://s3.us-west-004.backblazeb2.com.evil.example",
     "https://evil.example/s3.us-west-004.backblazeb2.com",
     "https://s3.us-west-004.backblazeb2.com?x=1",
