@@ -166,13 +166,13 @@ export function Settings() {
               {draft.upgrades?.emailDigest ? (
                 <div className="set-row" data-digest>
                   <div className="set-text">
-                    <div className="set-label">One email a day, only when there is news</div>
-                    <div className="hint">What went out, what is coming and anything that needs you, in one email. Sign-in codes come at once. “Posting stopped” leads that day’s email.</div>
+                    <div className="set-label">One email a week, only when there is news</div>
+                    <div className="hint">What went out, what is coming and anything that needs you, in one email. Between Mondays you only hear from us when something really needs you, like a post that did not go out. Sign-in codes come at once.</div>
                   </div>
                   <div className="row">
-                    <select className="input" aria-label="How often" value={draft.digest_days ?? "daily"} disabled={!owner} onChange={(e) => save({ digest_days: e.target.value as "daily" | "monday" })}>
+                    <select className="input" aria-label="How often" value={draft.digest_days ?? "monday"} disabled={!owner} onChange={(e) => save({ digest_days: e.target.value as "daily" | "monday" })}>
+                      <option value="monday">Mondays</option>
                       <option value="daily">Each day</option>
-                      <option value="monday">Mondays only</option>
                     </select>
                     <select className="input" aria-label="What time" value={draft.digest_hour ?? 8} disabled={!owner} onChange={(e) => save({ digest_hour: Number(e.target.value) })}>
                       {Array.from({ length: 17 }, (_, i) => i + 5).map((h) => (
@@ -235,7 +235,7 @@ export function Settings() {
                 </p>
               ) : null}
               <Switch label="Deeper web research" hint="Off = the brief uses the free web search only. On = Perplexity search through OpenRouter too, about $0.25 per brief, only when OpenRouter is connected." checked={draft.features.deeper_research} onChange={(v) => owner && save({ features: { ...draft.features, deeper_research: v } })} />
-              <Switch label="Weekly recap email" hint={draft.upgrades?.emailDigest ? "On = Monday’s daily email also carries last week’s top clip, runway and what’s scheduled. Off = left out." : "Off = no Monday email. On = every Monday: last week’s top clip, runway, what’s scheduled."} checked={draft.features.weekly_recap} onChange={(v) => owner && save({ features: { ...draft.features, weekly_recap: v } })} />
+              <Switch label="Weekly recap email" hint={draft.upgrades?.emailDigest ? "On = Monday’s email also carries last week’s top clip, runway and what’s scheduled. Off = left out." : "Off = no Monday email. On = every Monday: last week’s top clip, runway, what’s scheduled."} checked={draft.features.weekly_recap} onChange={(v) => owner && save({ features: { ...draft.features, weekly_recap: v } })} />
             </Card>
             <Card>
               <div className="set-row">

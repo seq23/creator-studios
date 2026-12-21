@@ -132,6 +132,18 @@ describe("the daily clean-up on a real studio", () => {
     expect((await originalsRetention(h.env, at(RAW_RETENTION_DAYS + 5))).cleared_files).toBe(2);
   });
 
+  it("digested studio: files stay while their last warning is still waiting to be emailed; they clear once it went", async () => {
+    const { h, stored } = await studio({ UPGRADES: JSON.stringify({ emailDigest: true }) });
+    await originalsRetention(h.env, at(RAW_RETENTION_DAYS - 14));
+    expect((await originalsRetention(h.env, at(RAW_RETENTION_DAYS - 3))).warned3).toBe(1);
+    // The 3-day one needs her before Monday; the 14-day one can wait for it.
+    expect(h.all("SELECT urgent FROM digest_items WHERE kind = 'heads_up' ORDER BY rowid")).toEqual([{ urgent: 0 }, { urgent: 1 }]);
+    expect((await originalsRetention(h.env, at(RAW_RETENTION_DAYS + 5))).cleared_files).toBe(0);
+    expect(await stored()).toBe(2);
+    h.db.raw.exec("UPDATE digest_items SET digest_id = 'dig_x' WHERE urgent = 1");
+    expect((await originalsRetention(h.env, at(RAW_RETENTION_DAYS + 5))).cleared_files).toBe(2);
+  });
+
   it("NAMED STOP: with no studio email nothing is warned or cleared, and the light says why", async () => {
     const { h, stored } = await studio({ FAKE_SERVICES: "0", PRACTICE: ["resend"] });
     const r = await originalsRetention(h.env, at(RAW_RETENTION_DAYS + 200));

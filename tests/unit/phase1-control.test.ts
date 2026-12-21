@@ -382,6 +382,7 @@ describe("one email a day (emailDigest)", () => {
 
   it("notices wait for the day's digest; one digest goes out at her hour, only on days with news", async () => {
     env = makeEnv(only("emailDigest"));
+    expect((await call("PATCH", "/api/settings", { digest_days: "daily" })).status).toBe(200);
     // 7am Central on a Tuesday: before the default 8am digest hour.
     const early = Date.parse("2026-12-15T13:00:00.000Z");
     const late = Date.parse("2026-12-15T15:00:00.000Z");
