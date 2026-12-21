@@ -103,7 +103,7 @@ export interface HomeYoutubeCard {
 }
 
 export type HomeNotice =
-  | { key: string; kind: "profile" | "brief" }
+  | { key: string; kind: "profile" | "brief" | "connect_storage" }
   | { key: string; kind: "storage"; light: "yellow" | "red"; line: string }
   | ({ kind: "clearing" } & ClearingSoon)
   | { key: string; kind: "youtube"; card: HomeYoutubeCard };
