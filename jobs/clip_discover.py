@@ -37,6 +37,7 @@ from common import Job, _http, log, run  # noqa: E402
 
 READ_TOP = 20  # campaigns the model reads per run, best paying first
 BATCH = 5  # campaigns per model call: a small free model answers five reliably, twenty it does not (bench 21 Dec 2026)
+READ_SECONDS = 720  # no new batch starts after this: the rest stay "not read yet" and what was read is still reported
 PAUSE_S = 1.0  # between page reads (polite)
 _URL = re.compile(r"https://[^\s\"'<>)\]]+")
 
@@ -156,13 +157,17 @@ def read_batch(spec: dict[str, Any], batch: list[dict[str, Any]], ask: Callable[
     return {str(r.get("id")): r for r in A.first_json(text)["campaigns"]}
 
 
-def read_with_model(spec: dict[str, Any], facts: list[dict[str, Any]], ask: Callable[..., tuple[str | None, str]] = A.ask_openrouter) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+def read_with_model(spec: dict[str, Any], facts: list[dict[str, Any]], ask: Callable[..., tuple[str | None, str]] = A.ask_openrouter, clock: Callable[[], float] = time.monotonic) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     """(reading per campaign id, campaigns not read yet). A campaign the model skipped, or whose batch no
     model answered, is NOT READ: it is never counted as read and never dropped (retried later the same day)."""
     reading: dict[str, dict[str, Any]] = {}
     unread: list[dict[str, Any]] = []
+    started = clock()
     for i in range(0, len(facts), BATCH):
         batch = facts[i : i + BATCH]
+        if clock() - started >= READ_SECONDS:
+            unread.extend(batch)
+            continue
         got = read_batch(spec, batch, ask)
         if got is None:
             unread.extend(batch)
