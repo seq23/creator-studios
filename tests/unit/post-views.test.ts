@@ -6,6 +6,7 @@ import { readPostViews, sentPostsView, MAX_PAGES } from "@worker/lib/postViews";
 import { budgetLow, interpretMetrics, needsRead } from "@worker/domain/postViews";
 import { classifyBufferFailure, parseRateLimit, FakeBuffer, resetFakeBuffer, setFakeSent, fakeSentReads } from "@worker/services/buffer";
 import { loadObservations } from "@worker/jobs/metrics";
+import { loadMemory } from "@worker/domain/studioMemory";
 import { saveConnection } from "@worker/lib/connections";
 import type { Env } from "@worker/env";
 import { Hono } from "hono";
@@ -159,6 +160,12 @@ describe("the daily read (real client, real lane, real schema)", () => {
     await readPostViews(env, { now: later(48) });
     expect(views("pst_tt")).toMatchObject({ views: 650, likes: 31, read_at: later(48).toISOString() }); // likes this read lacked: last good kept
   });
+  it("a later read that has other numbers but no views keeps the views already read (each number keeps its last good value)", async () => {
+    await readPostViews(env, { now: NOW });
+    answer = () => ({ body: page([edge("buf_tt", [m("views", 0), m("reactions", 40), m("comments", 9)]), edge("buf_ig", null, { channelId: "ch_ig" })]) });
+    await readPostViews(env, { now: later(24) });
+    expect(views("pst_tt")).toMatchObject({ state: "numbers", views: 480, likes: 40, comments: 9, read_at: later(24).toISOString() });
+  });
   it("a post missing from a complete list is 'not found' (deleted or never sent), never zero, and keeps numbers it had", async () => {
     answer = () => ({ body: page([edge("buf_tt", [m("views", 480)])]) });
     await readPostViews(env, { now: NOW });
@@ -181,7 +188,8 @@ describe("the daily read (real client, real lane, real schema)", () => {
   it("never pages past the cap, and an unfinished list never marks a post 'not found'", async () => {
     answer = (n) => ({ body: page([edge(`other_${n}`, [m("views", 1)])], `cur${n}`) });
     const st = await readPostViews(env, { now: NOW });
-    expect(requests).toHaveLength(MAX_PAGES);
+    expect(requests).toHaveLength(4); // the studio's share of Buffer's call limit: never more than 4 a day
+    expect(MAX_PAGES).toBe(4);
     expect(st).toMatchObject({ ok: true, pages: MAX_PAGES });
     expect(views("pst_tt")).toBeUndefined();
   });
@@ -260,6 +268,18 @@ describe("the learning step reads only real numbers", () => {
   it("a platform_videos row from a sign-in keeps counting as before", async () => {
     raw.exec("INSERT INTO platform_videos (id, platform, external_id, posted_at, views, source, captured_at) VALUES ('pv1', 'youtube', 'x', '2026-12-10T10:00:00.000Z', 0, 'api', '2026-12-11T00:00:00.000Z')");
     expect((await loadObservations(env)).map((o) => o.views)).toEqual([0]);
+  });
+});
+
+describe("the cutter's memory counts the views Buffer gave", () => {
+  it("a clip's read views count toward its shape; unknown and impressions add nothing", async () => {
+    raw.exec(`UPDATE clips SET shape = 'montage', reviewed_at = '${new Date().toISOString()}'`);
+    const day = () => new Date();
+    const total = async () => (await loadMemory(env)).shapes.montage?.views;
+    await readPostViews(env, { now: day() });
+    expect(await total()).toBe(480);
+    raw.exec("UPDATE post_views SET views = 900, views_basis = 'impressions' WHERE post_id = 'pst_tt'");
+    expect(await total()).toBe(0);
   });
 });
 
