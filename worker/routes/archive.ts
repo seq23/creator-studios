@@ -20,8 +20,7 @@ import { log } from "../lib/log";
 import { measureStorage, storageHealth, storageReport } from "../lib/storage";
 import { FILES, HOST_STORAGE, STORAGE, TIDY } from "../domain/tidy";
 import { saveConnection } from "../lib/connections";
-import { decryptSecret } from "../lib/crypto";
-import { readOwnStorage, type OwnStorageSaved } from "../lib/practice";
+import { savedOwnStorage, type OwnStorageSaved } from "../lib/practice";
 import { ownStorageConfig, probeFiles, S3Files, type OwnStorageFields } from "../services/s3files";
 
 export const archive = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -56,13 +55,6 @@ archive.post("/storage/own/test", requireOwner, async (c) => {
   return r.ok ? c.json({ ok: true, line: "Connected: a test file was written, read back and deleted." }) : c.json({ ok: false, error: r.error }, 422);
 });
 
-/** What is saved now (current + the buckets she used before); empty when nothing is. */
-async function savedStorage(env: Env): Promise<OwnStorageSaved> {
-  const row = await env.DB.prepare("SELECT secret_enc FROM connections WHERE service = 'storage'").first<{ secret_enc: string | null }>();
-  if (!row?.secret_enc) return { current: null, previous: [] };
-  return readOwnStorage(await decryptSecret(env.SECRETS_KEY, row.secret_enc));
-}
-
 const same = (a: OwnStorageFields, b: OwnStorageFields) => a.endpoint === b.endpoint && a.bucket === b.bucket;
 
 /** A bucket she leaves stays readable (her old files still open): it joins previous once. */
@@ -78,7 +70,7 @@ archive.post("/storage/own", requireOwner, async (c) => {
   const at = nowIso();
   let saved: OwnStorageSaved;
   try {
-    saved = await savedStorage(c.env);
+    saved = await savedOwnStorage(c.env);
   } catch {
     return fail(c, 409, "Your saved storage settings could not be read, so nothing was changed. Try again in a minute.", "own-storage");
   }
@@ -92,7 +84,7 @@ archive.post("/storage/own", requireOwner, async (c) => {
 archive.post("/storage/own/remove", requireOwner, async (c) => {
   let saved: OwnStorageSaved;
   try {
-    saved = await savedStorage(c.env);
+    saved = await savedOwnStorage(c.env);
   } catch {
     return fail(c, 409, "Your saved storage settings could not be read, so nothing was changed. Try again in a minute.", "own-storage");
   }
