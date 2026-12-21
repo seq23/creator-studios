@@ -129,16 +129,13 @@ describe("the clips studio a studio links to comes from the registry, never by h
     for (const s of studios.filter((x: { slug: string }) => x.slug !== "sample1")) expect(vars(s.slug).CLIPS_STUDIO_URL).toBe("");
   });
 
-  it("the upgrades: clipsLink on for Porch & Party, clipBusiness on for the clips studio only", () => {
+  it("the upgrades: clipsLink is off everywhere (Porch & Party runs its own Clipping since 21 Dec 2026), clipBusiness is on in every studio", () => {
     expect(UPGRADE_KEYS).toEqual(expect.arrayContaining(["clipsLink", "clipBusiness"]));
     const { studios, themes } = loadRegistry();
     const up = (slug: string) => parseUpgrades((envBlock(studios.find((s: { slug: string }) => s.slug === slug), themes) as { vars: Record<string, string> }).vars.UPGRADES);
-    expect(up("sample1").clipsLink).toBe(true);
-    expect(up("sample1").clipBusiness).toBe(false);
-    expect(up("clips").clipBusiness).toBe(true);
-    for (const slug of ["ashly", "hadiyah", "sample3", "sheila", "mercedes"]) {
-      expect(up(slug).clipsLink).toBe(false);
-      expect(up(slug).clipBusiness).toBe(false);
+    for (const slug of ["sample1", "clips", "ashly", "hadiyah", "sample3", "sheila", "mercedes"]) {
+      expect(up(slug).clipsLink, slug).toBe(false);
+      expect(up(slug).clipBusiness, slug).toBe(true);
     }
   });
 });
@@ -149,9 +146,9 @@ describe("clipsLinkFor: the link shows only with the upgrade, its own Clipping o
   it("links to the clips studio's origin", () => {
     expect(clipsLinkFor(e(on, "", "https://clips-studio.example.com/anything?x=1"))).toEqual({ clipsLink: true, clipsStudioUrl: "https://clips-studio.example.com" });
   });
-  it("no link without the upgrade, with its own Clipping on, or without a real https address", () => {
-    expect(clipsLinkFor(e("", "", "https://clips-studio.example.com"))).toEqual({});
-    expect(clipsLinkFor(e(on, CLIPPING_ON, "https://clips-studio.example.com"))).toEqual({});
+  it("never the replacing link without the upgrade or with its own Clipping on: only the address, for the one small link; nothing without a real https address", () => {
+    expect(clipsLinkFor(e("", "", "https://clips-studio.example.com"))).toEqual({ clipsStudioUrl: "https://clips-studio.example.com" });
+    expect(clipsLinkFor(e(on, CLIPPING_ON, "https://clips-studio.example.com"))).toEqual({ clipsStudioUrl: "https://clips-studio.example.com" });
     expect(clipsLinkFor(e(on, "", "http://clips-studio.example.com"))).toEqual({});
     expect(clipsLinkFor(e(on, "", "javascript:alert(1)"))).toEqual({});
     expect(clipsLinkFor(e(on, "", ""))).toEqual({});

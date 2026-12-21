@@ -33,8 +33,8 @@ function watchErrors(page: Page): string[] {
 
 async function openClipping(page: Page, phone: boolean) {
   if (phone) {
-    await page.locator(".tabbar [data-menu]").click();
-    await page.locator("#more-sheet").getByRole("link", { name: "Clipping" }).click();
+    // A bottom-bar tab in every studio, never only under More.
+    await page.locator(".tabbar").getByRole("link", { name: "Clipping" }).click();
   } else {
     await page.locator(".sidebar").getByRole("link", { name: "Clipping" }).click();
   }
@@ -136,18 +136,28 @@ test("Posts, Settings and Clipping click through; a campaign is clipped, a held 
   expect(errors).toEqual([]);
 });
 
-test("a studio without Clipping has no Clipping in the menu, and its address goes Home", async ({ page }, info) => {
+test("a studio with no Clipping set up still shows the Clipping button, and the page says so instead of going Home", async ({ page }, info) => {
   await page.route("**/api/me", async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), clipping: false } });
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  if (info.project.name === "phone") await page.locator(".tabbar [data-menu]").click();
-  await expect(page.getByRole("link", { name: "Settings" }).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Clipping" })).toHaveCount(0);
+  const nav = info.project.name === "phone" ? page.locator(".tabbar") : page.locator(".sidebar");
+  await expect(nav.getByRole("link", { name: "Clipping" })).toBeVisible();
+  await nav.getByRole("link", { name: "Clipping" }).click();
+  await expect(page).toHaveURL(/\/clipping$/);
+  await expect(page.locator("[data-clipping-not-set-up]")).toContainText("Clipping is not set up in this studio yet");
+});
+
+test("Porch & Party: its own Clipping runs and one small link opens the Clips studio", async ({ page }) => {
+  await page.route("**/api/me", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), clipsStudioUrl: "https://clips-studio.example.com" } });
+  });
   await page.goto("/clipping");
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator("[data-clips-studio-link] a")).toHaveAttribute("href", "https://clips-studio.example.com/clipping");
+  await expect(page.locator("[data-clips-link]")).toHaveCount(0);
 });
 
 test("when the money cannot be read, the money view says so and shows no figure", async ({ page }) => {

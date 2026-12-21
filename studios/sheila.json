@@ -50,7 +50,15 @@
     "place_words": [],
     "prices": false
   },
-  "_upgrades": "The rebuild's new behaviors (shared/upgrades.ts). Owner, 15 Dec 2026: every studio gets the updates together, so the general ones are on in every studio; fewerClips and clipsLink stay Porch & Party's, clipBusiness the clips studio's.",
+  "clipping": {
+    "_why": "Owner, 21 Dec 2026: Clipping in every studio (\"we can move the clipping studio and option in all of them too\"). Switched on like the other friends' studios, approve tap kept (doItForMe false, so she approves every clip); the on switch on the Clipping tab turns it off. shared/clipping.ts.",
+    "on": true,
+    "running": true,
+    "doItForMe": false,
+    "postsPerAccountPerDay": 3,
+    "scoreFloor": 60
+  },
+  "_upgrades": "The rebuild's new behaviors (shared/upgrades.ts). Owner, 15 Dec 2026: every studio gets the updates together, so the general ones are on in every studio; fewerClips stays Porch & Party's; clipBusiness (campaign by link, submissions, earnings) is on in every studio since 21 Dec 2026.",
   "upgrades": {
     "pausePosting": true,
     "bulkCalendar": true,
@@ -65,7 +73,8 @@
     "brandExamples": true,
     "longEdit": true,
     "voiceWhenChosen": true,
-    "pinnedModels": true
+    "pinnedModels": true,
+    "clipBusiness": true
   },
   "whatsNew": {
     "id": "2026-12-rebuild",

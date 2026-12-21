@@ -54,6 +54,15 @@ change or redo (worker/lib/setupWait.ts `selfSetup`, tests/unit/setup-wait.test.
   automatic fallback, never a question or a "waiting on the owner" stop. Only a secret or an
   account she alone holds may stop, and it stops as a NAMED stop (a health light + fix guide, or
   a line under "Named stops" in RUNBOOK) with the paste-ready command.
+- **Clipping is in every studio, and its button is in every studio's main nav** (owner, 21 Dec 2026:
+  "we can move the clipping studio and option in all of them too"). All seven studios have
+  `clipping.on` and the `clipBusiness` upgrade; a new studio takes `doItForMe: false` (she approves
+  every clip). The Clipping item sits in the phone's bottom bar (`TABS`) and the desktop sidebar of
+  `app/components/Shell.tsx`, with no `needs`: it shows with Clipping off or no storage, and the page
+  says what state it is in. Validator `clipping-everywhere`
+  (tests/unit/clipping-everywhere.test.ts) fails a studio without them. Porch & Party (sample1) runs
+  its own Clipping paused (`running: false`) with the `clipsLink` upgrade OFF and one small "Open your
+  Clips studio" link; the `clipsLink` code stays.
 - **Practice mode, never an error.** A service with no key runs on its stand-in, labelled on every
   screen (Shell banner) and on Setup. Keys are read from encrypted storage FIRST (Setup, AES-GCM
   in D1 with `SECRETS_KEY`), then Worker secrets (`worker/lib/practice.ts`). Guard:
