@@ -167,7 +167,7 @@ describe("which studios get pinned models", () => {
 
 describe("what a job spec carries (worker/lib/models.ts)", () => {
   it("every studio asks the named models, with the upgrade key set or not (root fix B, 21 Dec 2026)", () => {
-    const env = studio({ GEMINI_API_KEY: "AIza-test" });
+    const env = studio({ UPGRADES: ON, GEMINI_API_KEY: "AIza-test" });
     expect(pinnedModels(env)).toBe(true);
     expect(geminiKeyFor(env)).toBe("AIza-test");
     expect(aiModelsSpec(env)).toEqual({ ai_models: { pinned: true, gemini: true }, gemini_key: "AIza-test" });
@@ -181,13 +181,14 @@ describe("what a job spec carries (worker/lib/models.ts)", () => {
     expect(workerModels(studio({ UPGRADES: ON }))).toEqual(OPENROUTER_PINNED.words);
   });
 
-  it("integration: a signed spec request gets the models and key whether the upgrade key is set or not", async () => {
+  it("integration: a signed spec request gets the named models always, and the Gemini key only with the upgrade on", async () => {
     const on = await specOf(studio({ UPGRADES: ON, GEMINI_API_KEY: "AIza-test" }));
     expect(on.ai_models).toEqual({ pinned: true, gemini: true });
     expect(on.gemini_key).toBe("AIza-test");
     expect(on.type).toBe("research");
     const off = await specOf(studio({ GEMINI_API_KEY: "AIza-test" }));
-    expect(off.ai_models).toEqual({ pinned: true, gemini: true });
+    expect(off.ai_models).toEqual({ pinned: true, gemini: false }); // a key without the upgrade never sends text to Gemini
+    expect(off.gemini_key).toBeUndefined();
     expect(off.type).toBe("research");
   });
 });

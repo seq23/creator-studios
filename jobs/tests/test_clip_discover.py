@@ -124,6 +124,21 @@ class Discover(unittest.TestCase):
         self.assertEqual(len(r["campaigns"]), 12)
         self.assertEqual(r["unread"], 0)
 
+    def test_a_slow_day_stops_starting_batches_and_reports_what_was_read(self):
+        asked = []
+
+        def answer(key, payload_for, models, kind, usable=None):
+            got = json.loads(payload_for("m")["messages"][1]["content"])["campaigns"]
+            asked.append(len(got))
+            return json.dumps({"campaigns": [{"id": c["id"]} for c in got]}), "m"
+
+        facts = [{"external_id": f"c{i}", "name": "n", "rules_text": "t"} for i in range(12)]
+        ticks = iter([0, 0, D.READ_SECONDS, D.READ_SECONDS])
+        reading, unread = D.read_with_model({}, facts, answer, clock=lambda: next(ticks))
+        self.assertEqual(asked, [5])
+        self.assertEqual(len(reading), 5)
+        self.assertEqual([f["external_id"] for f in unread], [f"c{i}" for i in range(5, 12)])
+
     def test_a_batch_no_model_answers_is_unread_not_dropped_and_the_others_are_kept(self):
         calls = []
 

@@ -31,8 +31,13 @@ describe("the per-studio flag", () => {
     expect(parseClipping("{nope")).toEqual(CLIPPING_OFF);
     expect(parseClipping('{"on":false,"running":true}')).toEqual(CLIPPING_OFF);
   });
-  it("Porch & Party Studio, Sheila and Mercedes have no Clipping (unchanged)", () => {
-    for (const slug of ["sample1", "sheila", "mercedes"]) expect(cfgOf(slug).on, slug).toBe(false);
+  it("every studio has Clipping since 21 Dec 2026; Porch & Party's is paused, with the approve tap kept", () => {
+    for (const slug of ["sample1", "sheila", "mercedes"]) {
+      const c = cfgOf(slug);
+      expect(c.on, slug).toBe(true);
+      expect(c.doItForMe, slug).toBe(false);
+    }
+    expect(cfgOf("sample1").running).toBe(false);
   });
   it("Hadiyah and the sample studios have it, with the approve tap kept", () => {
     for (const slug of ["hadiyah", "ashly", "sample3"]) {

@@ -138,18 +138,22 @@ export async function requireOwner(c: C, next: Next) {
 /** The signed-in person as the app sees them (GET /api/me, and /api/auth/me in code mode). */
 /**
  * Clipping from the main studio (rebuild phase 5): with upgrade clipsLink, this studio's own Clipping
- * off and a clips studio named in its registry (an https address), the Clipping item links there.
- * Otherwise nothing. Pure.
+ * off and a clips studio named in its registry (an https address), the Clipping item links there
+ * (clipsLink: true plus the address). Otherwise, when a clips studio is named, only its address comes
+ * back, for the one small "Open your Clips studio" link (Porch & Party: its own Clipping runs, 21 Dec
+ * 2026) and never a replacement for the page. Nothing named, or not https: nothing. Pure.
  */
 export function clipsLinkFor(env: Pick<Env, "UPGRADES" | "CLIPPING" | "CLIPS_STUDIO_URL">): { clipsLink?: true; clipsStudioUrl?: string } {
-  if (!parseUpgrades(env.UPGRADES).clipsLink || parseClipping(env.CLIPPING).on) return {};
+  let origin: string;
   try {
     const u = new URL(env.CLIPS_STUDIO_URL ?? "");
     if (u.protocol !== "https:") return {};
-    return { clipsLink: true, clipsStudioUrl: u.origin };
+    origin = u.origin;
   } catch {
     return {};
   }
+  if (!parseUpgrades(env.UPGRADES).clipsLink || parseClipping(env.CLIPPING).on) return { clipsStudioUrl: origin };
+  return { clipsLink: true, clipsStudioUrl: origin };
 }
 
 export async function meFor(env: Env, user: SessionUser): Promise<Me> {

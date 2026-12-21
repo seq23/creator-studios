@@ -19,7 +19,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     environment: reviewed-main
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45  # reading stops starting batches at 12 minutes; the rest is one slow batch on the CPU model
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

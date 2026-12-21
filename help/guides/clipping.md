@@ -13,9 +13,11 @@ Clipping pays you per 1,000 views for short clips cut from other creators' long 
 ![Step 1](/help/screenshots/clipping-1.png)
 <!-- target: [data-switch="running"] -->
 
-Open **Clipping** from the menu. **Clipping on** is the master switch: while it is off, nothing is found, cut or posted.
+Tap **Clipping** (the scissors, in the bar at the bottom on a phone, in the side menu on a computer). **Clipping on** is the master switch: while it is off, nothing is found, cut or posted.
 
-In a studio whose clipping runs in a clips studio of its own, **Clipping** opens a card with **Open the clips studio**. The **Clipping on** switch is at the top of that studio's Clipping page.
+In a studio whose clipping runs in a clips studio of its own, **Clipping** opens a card with **Open the clips studio**. The **Clipping on** switch is at the top of that studio's Clipping page. Porch & Party cuts its own clips and keeps a small **Open your Clips studio** link under the Refresh button.
+
+If Clipping is not switched on in a studio's setup, the button is still there and the page says so.
 
 ## Choose Do it for me
 
