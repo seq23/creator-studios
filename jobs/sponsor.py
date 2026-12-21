@@ -39,7 +39,6 @@ import ai as A  # noqa: E402
 from brand_finder import NOT_BRANDS, find_contacts, host, is_social, root_url  # noqa: E402
 from common import Job, Web, log, run  # noqa: E402
 
-MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free")
 MAX_QUERIES = 6
 PER_QUERY = 6
 CONTACT_LOOKUPS = 8
@@ -222,7 +221,7 @@ def main(job: Job, spec: dict[str, Any]) -> dict[str, Any]:
     key = keys.get("openrouter") or None
 
     def ask_model(payload: dict[str, Any]) -> str | None:
-        text, _m = A.ask_openrouter(key, lambda model: {**payload, "model": model}, [MODEL], "text")
+        text, _m = A.ask_openrouter(key, lambda model: {**payload, "model": model}, A.models_for("text"), "text")
         return text
 
     out = research(spec, web, ask_model, job.progress)

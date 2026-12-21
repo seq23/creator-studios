@@ -292,17 +292,22 @@ class QuotaTest(unittest.TestCase):
         return f
 
     def test_a_round_of_429s_stops_further_model_calls(self):
+        from unittest import mock
+
+        mock.patch.object(self.A.time, "sleep", lambda *_: None).start()
+        self.addCleanup(mock.patch.stopall)
         calls = []
         self.A.openrouter_content = self._raise(calls)
         img = Path(__file__)
         self.assertEqual(V.ask_vision("k", "s", "t", img, "vision"), (None, ""))
         first = len(calls)
-        self.assertEqual(first, 2)  # two models at most, no pause-and-retry round
+        n = len(self.A.MODELS["openrouter"]["frames"])
+        self.assertEqual(first, n)  # each named model once, no pause-and-retry round
         self.assertTrue(V.QUOTA_OUT["out"])
         self.assertEqual(V.ask_vision("k", "s", "t", img, "critic"), (None, ""))
         self.assertEqual(len(calls), first)  # no call once the quota is out
-        self.assertEqual(self.A.CALLS_BY["openrouter"], 2)
-        self.assertEqual(self.A.CALLS_BY["openrouter_failed"], 2)
+        self.assertEqual(self.A.CALLS_BY["openrouter"], n)
+        self.assertEqual(self.A.CALLS_BY["openrouter_failed"], n)
 
     def test_the_daily_quota_message_trips_at_once(self):
         calls = []

@@ -105,7 +105,7 @@ class OpenRouterDeadlineTest(unittest.TestCase):
     def test_timeout_falls_through_to_cloudflare_instead_of_hanging(self) -> None:
         cloud_calls: list[tuple] = []
 
-        def fake_cloud(messages, max_tokens, kind):
+        def fake_cloud(messages, max_tokens, kind, model):
             cloud_calls.append((kind, max_tokens))
             return '{"campaigns":[]}', ""
 
@@ -119,7 +119,7 @@ class OpenRouterDeadlineTest(unittest.TestCase):
                     timeout=0.2,
                     cloud=fake_cloud,
                 )
-        self.assertEqual((text, model), ('{"campaigns":[]}', A.CLOUDFLARE_TAG))
+        self.assertEqual((text, model), ('{"campaigns":[]}', "cloudflare:gpt-oss-120b"))
         self.assertEqual(cloud_calls, [("clip_discover", 2400)])
 
 

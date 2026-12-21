@@ -162,8 +162,9 @@ async function applyResult(env: Env, _jobId: string, _refId: string | null, resu
 
   const read = typeof r.read_count === "number" && r.read_count >= 0 ? Math.floor(r.read_count) : 0;
   const dropped = (typeof r.dropped_no_rights === "number" && r.dropped_no_rights >= 0 ? Math.floor(r.dropped_no_rights) : 0) + refusedHere;
-  await env.DB.prepare("INSERT INTO clip_discovery_runs (id, read_count, kept, dropped_no_rights, stops) VALUES (?, ?, ?, ?, ?)")
-    .bind(newId("cdr"), read, clean.length, dropped, JSON.stringify(stops))
+  const unread = typeof r.unread === "number" && r.unread >= 0 ? Math.min(Math.floor(r.unread), 500) : 0;
+  await env.DB.prepare("INSERT INTO clip_discovery_runs (id, read_count, kept, dropped_no_rights, stops, unread) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(newId("cdr"), read, clean.length, dropped, JSON.stringify(stops), unread)
     .run();
   await rerank(env);
   const hard = stops.find((s) => s.stop !== "NOTHING_FOUND");

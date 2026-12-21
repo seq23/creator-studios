@@ -4,9 +4,13 @@
 // without one Gemini is skipped and the pinned OpenRouter and Workers AI models answer.
 import type { Env } from "../env";
 import { OPENROUTER_PINNED } from "@shared/models";
-import { upgradesFor } from "./upgrades";
 
-export const pinnedModels = (env: Env): boolean => upgradesFor(env).pinnedModels;
+/**
+ * The named free models are for EVERY studio (root fix B, 21 Dec 2026): openrouter/free served a 1.7B model
+ * that ran out of tokens with no answer. The pinnedModels upgrade key stays in the registry, but nothing
+ * switches the chain off any more.
+ */
+export const pinnedModels = (_env: Env): boolean => true;
 
 /** The studio's Gemini key, only with the upgrade on and a key set. */
 export function geminiKeyFor(env: Env): string | null {

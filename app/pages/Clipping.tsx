@@ -40,7 +40,7 @@ interface Home {
   doItForMe: boolean;
   doItForMeChosen: boolean;
   campaigns: Campaign[];
-  discovery: { ran_at: string; read_count: number; kept: number; dropped_no_rights: number; stops: { source: string; stop: string; note: string }[] } | null;
+  discovery: { ran_at: string; read_count: number; kept: number; dropped_no_rights: number; unread?: number; stops: { source: string; stop: string; note: string }[] } | null;
 }
 
 type View = "campaigns" | "clips" | "submit" | "money";
@@ -198,6 +198,7 @@ function DiscoveryLine({ d }: { d: Home }) {
       <p className="hint">
         Last looked {ago(r.ran_at)}: {r.kept} kept of {r.read_count} read{r.dropped_no_rights ? `, ${r.dropped_no_rights} left out with no written clip rights` : ""}.
       </p>
+      {r.unread ? <p className="hint" data-unread>{r.unread} {r.unread === 1 ? "campaign is" : "campaigns are"} not read yet. They are kept, not dropped, and tried again by themselves.</p> : null}
       {r.stops.map((s) => (
         <Notice key={`${s.source}-${s.stop}`} tone="warn">
           {s.note || s.stop} {fixFor(s.stop).fix}

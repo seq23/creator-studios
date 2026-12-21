@@ -27,14 +27,16 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# One run a day per studio: one model call, two at most.
-os.environ.setdefault("OPENROUTER_JOB_BUDGET", "2")
+# One run a day per studio (plus the Refresh button and up to three retries the same day): small batches,
+# each asked of the named free models in turn. A model that is gone is skipped for the whole job, so four
+# batches rarely cost more than ten calls; sixteen is the cap.
+os.environ.setdefault("OPENROUTER_JOB_BUDGET", "16")
 
 import ai as A  # noqa: E402
 from common import Job, _http, log, run  # noqa: E402
 
-MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free")
 READ_TOP = 20  # campaigns the model reads per run, best paying first
+BATCH = 5  # campaigns per model call: a small free model answers five reliably, twenty it does not (bench 21 Dec 2026)
 PAUSE_S = 1.0  # between page reads (polite)
 _URL = re.compile(r"https://[^\s\"'<>)\]]+")
 
@@ -134,17 +136,40 @@ SYSTEM = (
 )
 
 
-def read_with_model(spec: dict[str, Any], facts: list[dict[str, Any]], ask: Callable[..., tuple[str | None, str]] = A.ask_openrouter) -> dict[str, dict[str, Any]] | None:
-    """The model's reading per campaign id, or None when no free model answered."""
+def read_batch(spec: dict[str, Any], batch: list[dict[str, Any]], ask: Callable[..., tuple[str | None, str]] = A.ask_openrouter) -> dict[str, dict[str, Any]] | None:
+    """The model's reading of one small batch, per campaign id, or None when no model gave an answer that
+    checks out: JSON, a campaigns list, every entry a campaign of THIS batch, at least one answered."""
     niche = spec.get("niche") or {}
-    items = [{"id": f["external_id"], "name": f["name"], "text": f["rules_text"][:900]} for f in facts]
+    ids = {f["external_id"] for f in batch}
+    items = [{"id": f["external_id"], "name": f["name"], "text": f["rules_text"][:900]} for f in batch]
     user = json.dumps({"niche": niche, "campaigns": items}, ensure_ascii=False)
-    payload = {"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], "max_tokens": 2400, "temperature": 0}
-    text, _model = ask(spec.get("llm_key"), lambda model: {**payload, "model": model}, [MODEL], "clip_discover")
-    data = A.first_json(text)
-    if not data or not isinstance(data.get("campaigns"), list):
+    payload = {"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], "max_tokens": 1500, "temperature": 0}
+
+    def usable(text: str) -> bool:
+        data = A.first_json(text)
+        rows = data.get("campaigns") if data else None
+        return isinstance(rows, list) and bool(rows) and all(isinstance(r, dict) and str(r.get("id")) in ids for r in rows)
+
+    text, _model = ask(spec.get("llm_key"), lambda model: {**payload, "model": model}, A.models_for("clip_discover"), "clip_discover", usable=usable)
+    if not text or not usable(text):
         return None
-    return {str(r.get("id")): r for r in data["campaigns"] if isinstance(r, dict)}
+    return {str(r.get("id")): r for r in A.first_json(text)["campaigns"]}
+
+
+def read_with_model(spec: dict[str, Any], facts: list[dict[str, Any]], ask: Callable[..., tuple[str | None, str]] = A.ask_openrouter) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """(reading per campaign id, campaigns not read yet). A campaign the model skipped, or whose batch no
+    model answered, is NOT READ: it is never counted as read and never dropped (retried later the same day)."""
+    reading: dict[str, dict[str, Any]] = {}
+    unread: list[dict[str, Any]] = []
+    for i in range(0, len(facts), BATCH):
+        batch = facts[i : i + BATCH]
+        got = read_batch(spec, batch, ask)
+        if got is None:
+            unread.extend(batch)
+            continue
+        reading.update(got)
+        unread.extend(f for f in batch if f["external_id"] not in got)
+    return reading, unread
 
 
 def judge(facts: list[dict[str, Any]], reading: dict[str, dict[str, Any]], grant: str, terms_url: str, campaign_base: str) -> tuple[list[dict[str, Any]], int]:
@@ -207,14 +232,18 @@ def discover(spec: dict[str, Any], get: Callable[[str], tuple[int, str]] = lambd
     out["seen_ids"] = [f["external_id"] for f in facts]
     open_.sort(key=worth_reading, reverse=True)
     top = open_[:READ_TOP]
-    reading = read_with_model(spec, top, ask)
-    if reading is None:
-        out["dropped_no_rights"] = len(top)
-        return stop("MODEL_UNAVAILABLE", "No free model could read the campaigns today, so none was kept. It tries again at the next refresh.")
-    kept, dropped = judge(top, reading, m["grant"], m["termsUrl"], origin + m["campaignPath"])
+    reading, unread = read_with_model(spec, top, ask)
+    out["unread"] = len(unread)
+    out["unread_ids"] = [f["external_id"] for f in unread]
+    if unread and not reading:
+        return stop("MODEL_UNAVAILABLE", "No free model could read the campaigns just now, so none was kept and none was thrown away. They are kept and tried again later.")
+    read_facts = [f for f in top if f["external_id"] in reading]
+    kept, dropped = judge(read_facts, reading, m["grant"], m["termsUrl"], origin + m["campaignPath"])
     out["campaigns"], out["dropped_no_rights"] = kept, dropped
-    log("clip_discover.done", read=len(cards), open=len(open_), kept=len(kept), dropped=dropped)
-    if not kept:
+    log("clip_discover.done", read=len(cards), open=len(open_), kept=len(kept), dropped=dropped, unread=len(unread))
+    if unread:
+        out["stops"].append({"source": m["marketplace"], "stop": "SOME_UNREAD", "note": f"{len(unread)} campaign(s) could not be read by a free model yet. They are kept and tried again later."})
+    if not kept and not unread:
         stop("NOTHING_FOUND", "Campaigns were read, but none showed footage to clip with its link in its own text.")
     return out
 

@@ -7,6 +7,7 @@ import { getConnectionSecret, getOpenRouterFallback } from "../lib/connections";
 import { vendorStatusError } from "../lib/vendorStatus";
 import { log } from "../lib/log";
 import { workerModels } from "../lib/models";
+import { isMandatoryReasoning } from "@shared/models";
 
 export const FREE_MODEL = "openrouter/free";
 
@@ -113,6 +114,9 @@ class RealLlm implements LlmClient {
             { role: "user", content: input.user },
           ],
           ...(input.json ? { response_format: { type: "json_object" } } : {}),
+          // A free reasoning model spends max_tokens on thought and ends with no answer (bench 21 Dec 2026):
+          // a named model is told not to think; the free router and the always-thinking ones are left alone.
+          ...(model !== FREE_MODEL && !isMandatoryReasoning(model) ? { reasoning: { effort: "none" } } : {}),
         }),
       });
       if (res.status === 429) {

@@ -20,6 +20,8 @@ import {
   hasDisclosure,
   clipsLeftToday,
   withDisclosure,
+  UNREAD_RETRIES_PER_DAY,
+  UNREAD_RETRY_GAP_HOURS,
   type CampaignFacts,
   type ClippingConfig,
   type ClipStop,
@@ -314,12 +316,13 @@ export async function clippingHome(env: Env, now = Date.now()) {
   const { results } = await env.DB.prepare(
     "SELECT * FROM clip_campaigns WHERE status IN ('found', 'clipping', 'paused') ORDER BY expected_per_day DESC, created_at DESC LIMIT 50",
   ).all<CampaignRow>();
-  const lastRun = await env.DB.prepare("SELECT ran_at, read_count, kept, dropped_no_rights, stops FROM clip_discovery_runs ORDER BY ran_at DESC LIMIT 1").first<{
+  const lastRun = await env.DB.prepare("SELECT ran_at, read_count, kept, dropped_no_rights, stops, unread FROM clip_discovery_runs ORDER BY ran_at DESC LIMIT 1").first<{
     ran_at: string;
     read_count: number;
     kept: number;
     dropped_no_rights: number;
     stops: string;
+    unread: number;
   }>();
   return {
     on: cfg.on,
@@ -353,6 +356,30 @@ export async function startDiscovery(env: Env): Promise<{ ok: true; started: boo
   const r = await dispatchJob(env, "clip_discover", null);
   if (!r.dispatched) return { ok: false, reason: `Finding campaigns could not start (${r.error ?? "unknown"}). It tries again tomorrow.` };
   return { ok: true, started: true, note: "Looking for campaigns now. The list updates in a few minutes." };
+}
+
+/**
+ * Hourly lane: a run that left campaigns "not read yet" (no free model answered) is tried again later the
+ * same day, at most UNREAD_RETRIES_PER_DAY times and UNREAD_RETRY_GAP_HOURS apart. Never while the switch is
+ * off, never when the last run read everything, and never on a day with no run yet (the daily lane starts it).
+ */
+export async function retryUnreadDiscovery(env: Env, now = Date.now()): Promise<boolean> {
+  if (!clippingConfig(env).on || !(await clippingRuns(env))) return false;
+  const last = await env.DB.prepare("SELECT ran_at, unread FROM clip_discovery_runs ORDER BY ran_at DESC LIMIT 1").first<{ ran_at: string; unread: number }>();
+  if (!last || !(last.unread > 0)) return false;
+  const ranAt = Date.parse(last.ran_at);
+  if (!Number.isFinite(ranAt) || now - ranAt < UNREAD_RETRY_GAP_HOURS * 3_600_000) return false;
+  const tz = env.AUDIENCE_TIMEZONE || "America/New_York";
+  const ld = (ms: number) => localDate(new Date(ms).toISOString(), tz);
+  const day = ld(now);
+  const { results } = await env.DB.prepare("SELECT ran_at FROM clip_discovery_runs WHERE ran_at >= ? ORDER BY ran_at ASC").bind(new Date(now - 24 * 3_600_000).toISOString()).all<{ ran_at: string }>();
+  const today = results.filter((x) => ld(Date.parse(x.ran_at)) === day);
+  // The first run of the day is not a retry; the retries are the runs after it.
+  if (today.length - 1 >= UNREAD_RETRIES_PER_DAY) return false;
+  if (ld(ranAt) !== day) return false;
+  const r = await startDiscovery(env);
+  log.info("clipping.unread_retry", { started: r.ok && r.started });
+  return r.ok && r.started;
 }
 
 /** Daily lane: re-score by the clock, then refresh the list (only while the switch is on). */

@@ -64,18 +64,18 @@ OPENROUTER_JOB_BUDGET = int(os.environ.get("OPENROUTER_JOB_BUDGET", "40"))
 # so the hook writer and the critic got none and lines of speech shipped as hooks, unchecked). The
 # picker has its rules fallback; the hooks and the words check have no other source.
 WORDS_RESERVE = int(os.environ.get("OPENROUTER_WORDS_RESERVE", "10"))
-LOCAL_VLM = os.environ.get("LOCAL_VLM_MODEL", "Qwen/Qwen2-VL-2B-Instruct")
 # About 1,000 picture tokens: a grid stays readable and a CPU answer takes a minute or two.
 LOCAL_MAX_PIXELS = 1024 * 28 * 28
 LOCAL_MAX_NEW_TOKENS = 1100
 # Its own cache folder (the workflows keep it between runs with actions/cache, key vlm-<model>).
 VLM_CACHE = os.environ.get("VLM_CACHE", str(Path.home() / ".cache" / "vlm"))
 
-CALLS_BY: dict[str, int] = {"gemini": 0, "gemini_failed": 0, "openrouter": 0, "openrouter_failed": 0, "cloudflare": 0, "cloudflare_failed": 0, "local_vlm": 0, "local_vlm_failed": 0}
-STATE = {"quota_out": False, "cloudflare_out": False, "gemini_out": False}
+CALLS_BY: dict[str, int] = {"gemini": 0, "gemini_failed": 0, "openrouter": 0, "openrouter_failed": 0, "cloudflare": 0, "cloudflare_failed": 0, "local_vlm": 0, "local_vlm_failed": 0, "local_text": 0, "local_text_failed": 0}
+STATE: dict[str, Any] = {"quota_out": False, "cloudflare_out": False, "gemini_out": False, "dead": set()}
 
 # The pinned list of free AI per job, shared with the Worker (shared/models.json).
 MODELS: dict[str, Any] = json.loads((Path(__file__).resolve().parent.parent / "shared" / "models.json").read_text())
+LOCAL_VLM = os.environ.get("LOCAL_VLM_MODEL", MODELS["local"]["frames"])
 # A Gemini answer that says the key or the place cannot be served (bad key, not allowed where the job
 # runs, the free limit for now): no more Gemini calls this job; the pinned ladder carries on.
 GEMINI_STOP = (400, 401, 403, 404, 429)
@@ -87,9 +87,13 @@ def reset() -> None:
     STATE["quota_out"] = False
     STATE["cloudflare_out"] = False
     STATE["gemini_out"] = False
+    STATE["dead"] = set()
+    _TEXT.clear()
 
 
 def pinned() -> bool:
+    """The upgrade (pinnedModels): Gemini Flash first for a studio with its own free key. The named
+    free chain below is for every studio, upgrade or not (root fix B, 21 Dec 2026)."""
     return AI_MODELS.get("pinned") is True
 
 
@@ -98,14 +102,48 @@ def job_of(kind: str) -> str:
     return "frames" if MODELS["kinds"].get(kind) == "frames" else "words"
 
 
-def models_for(kind: str, models: list[str]) -> list[str]:
-    """The OpenRouter models a call asks: the pinned list for its job with the upgrade on, else the caller's."""
-    return list(MODELS["openrouter"][job_of(kind)]) if pinned() else list(models)
+def models_for(kind: str, models: list[str] | None = None) -> list[str]:
+    """The OpenRouter models a call asks: shared/models.json's list for its kind of work. The
+    caller's own list is ignored: no model name is typed anywhere but that one file."""
+    return list(MODELS["openrouter"][job_of(kind)])
 
 
-def cloudflare_model(kind: str) -> str | None:
-    """The pinned Workers AI model for a call, or None (the Worker's default model)."""
-    return MODELS["cloudflare"][job_of(kind)] if pinned() else None
+def cloudflare_model(kind: str) -> str:
+    """The named Workers AI model for a call (shared/models.json)."""
+    return MODELS["cloudflare"][job_of(kind)]
+
+
+def tuned(model: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """The request body for one OpenRouter model. Reasoning models spend max_tokens on their thinking
+    and can end with no answer at all (21 Dec 2026: finish=length, no JSON): a model that may turn
+    thinking off is sent reasoning effort none, one that cannot gets a large token floor."""
+    body = dict(payload)
+    cfg = MODELS["reasoning"]
+    if model in cfg["mandatory"]:
+        body["max_tokens"] = max(int(body.get("max_tokens") or 0), int(cfg["mandatoryTokenFloor"]))
+        body.pop("reasoning", None)
+    elif model != "openrouter/free" and "reasoning" not in body:
+        body["reasoning"] = {"effort": "none"}
+    return body
+
+
+def provider_why(code: Any, body: str) -> dict[str, Any]:
+    """What a refused call says, safe to log: the HTTP code's plain class and the provider's own short
+    message (never our prompt, never a key). The 21 Dec run only said "code 400"."""
+    why = {400: "bad_request", 401: "key_refused", 402: "no_credit", 403: "forbidden", 404: "model_gone", 408: "timeout", 429: "busy"}.get(code, "server" if isinstance(code, int) and code >= 500 else "failed")
+    out: dict[str, Any] = {"why": why}
+    try:
+        err = (json.loads(body or "{}") or {}).get("error") or {}
+        if isinstance(err, dict):
+            msg = str(err.get("message") or "")[:100]
+            who = str((err.get("metadata") or {}).get("provider_name") or "")[:40]
+            if msg:
+                out["detail"] = re.sub(r"(sk-[A-Za-z0-9_-]{6,}|Bearer\s+\S+)", "***", msg)
+            if who:
+                out["provider"] = who
+    except (ValueError, AttributeError):
+        pass
+    return out
 
 
 def ask_gemini(payload_for: Callable[[str], dict[str, Any]], kind: str, usable: Any = json_object_in, timeout: float = 150, call: Any = None) -> tuple[str | None, str]:
@@ -150,15 +188,19 @@ def _error_code(e: Exception) -> Any:
 def ask_openrouter(key: str | None, payload_for: Callable[[str], dict[str, Any]], models: list[str], kind: str, usable: Any = json_object_in, timeout: float = 150, ask: Any = None, cloud: Any = None, reserve: int = 0, gemini: Any = None) -> tuple[str | None, str]:
     """One answer: OpenRouter's free models first, then Cloudflare Workers AI within the studio's free
     share. Returns (text, model) or (None, ""). `reserve`: calls this caller leaves for later steps.
-    A pinned studio (upgrade pinnedModels) asks Gemini Flash first when it has a key, and the pinned
-    OpenRouter and Workers AI models for the call's kind of work instead of `models`."""
+    Every studio asks the named models for the call's kind of work (shared/models.json), never `models`;
+    a pinned studio (upgrade pinnedModels) with its own key asks Gemini Flash first. When all of them
+    fail and TEXT_LOCAL=1 (the GitHub runner), an open model on the runner's CPU answers last."""
     content, model = ask_gemini(payload_for, kind, usable, timeout, gemini)
     if content is not None:
         return content, model
     content, model = _ask_openrouter_only(key, payload_for, models_for(kind, models), kind, usable, timeout, ask, reserve)
     if content is not None:
         return content, model
-    return ask_cloudflare(payload_for(CLOUDFLARE_TAG), kind, usable, cloud)
+    content, model = ask_cloudflare(payload_for(CLOUDFLARE_TAG), kind, usable, cloud)
+    if content is not None:
+        return content, model
+    return ask_local_text(payload_for(LOCAL_TAG), kind, usable)
 
 
 CLOUDFLARE_TAG = "cloudflare:mistral-small-3.1"
@@ -174,13 +216,10 @@ def ask_cloudflare(payload: dict[str, Any], kind: str, usable: Any = json_object
     call = cloud or free_ai
     pin = cloudflare_model(kind)
     CALLS_BY["cloudflare"] += 1
-    if pin:
-        content, why = call(payload.get("messages") or [], int(payload.get("max_tokens") or 900), kind, pin)
-    else:
-        content, why = call(payload.get("messages") or [], int(payload.get("max_tokens") or 900), kind)
+    content, why = call(payload.get("messages") or [], int(payload.get("max_tokens") or 900), kind, pin)
     if content and (not usable or usable(content)):
         log("ai.call", provider="cloudflare", kind=kind, ok=True)
-        return content, (f"cloudflare:{pin.split('/')[-1]}" if pin else CLOUDFLARE_TAG)
+        return content, f"cloudflare:{pin.split('/')[-1]}"
     CALLS_BY["cloudflare_failed"] += 1
     log("ai.call", provider="cloudflare", kind=kind, ok=False, why=why or "unusable")
     if why in ("budget_out", "no_share", "no_job", "unreachable"):
@@ -196,7 +235,7 @@ def _ask_openrouter_only(key: str | None, payload_for: Callable[[str], dict[str,
     if not key or STATE["quota_out"]:
         return None, ""
     codes: list[Any] = []
-    tries = list(models[:2])
+    tries = [m for m in models if m not in STATE["dead"]]
     while tries:
         model = tries.pop(0)
         if openrouter_left() <= max(0, reserve):
@@ -204,7 +243,7 @@ def _ask_openrouter_only(key: str | None, payload_for: Callable[[str], dict[str,
             return None, ""
         CALLS_BY["openrouter"] += 1
         try:
-            content, _raw = ask(openrouter_key(key), payload_for(model), timeout=timeout, usable=usable)
+            content, _raw = ask(openrouter_key(key), tuned(model, payload_for(model)), timeout=timeout, usable=usable)
             if usable and not usable(content or ""):
                 raise ValueError("no json")
             return content, model
@@ -218,7 +257,7 @@ def _ask_openrouter_only(key: str | None, payload_for: Callable[[str], dict[str,
                     body = e.read().decode("utf-8", "replace")[:400] if e.fp else ""
                 except Exception:  # noqa: BLE001
                     body = ""
-            log("ai.call", provider="openrouter", kind=kind, ok=False, code=code)
+            log("ai.call", provider="openrouter", kind=kind, ok=False, code=code, model=model.split("/")[-1].removesuffix(":free")[:40], **provider_why(code, body))
             # Host-first studio: a refused or used-up first key moves the job to her own key (backup),
             # which asks the same models again before the daily breaker or Workers AI.
             if key_refused(code, body) and switch_openrouter_key(f"http_{code}"):
@@ -229,11 +268,17 @@ def _ask_openrouter_only(key: str | None, payload_for: Callable[[str], dict[str,
                 STATE["quota_out"] = True
                 log("ai.quota_out", provider="openrouter", kind=kind, why="daily")
                 return None, ""
-            time.sleep(2)
+            # A model that is gone or refuses our request (404, 400, a server error) will do so again:
+            # skip it for the rest of the job. A busy one (429) or a poor answer may be fine next call.
+            if isinstance(code, int) and code != 429 and code != 408:
+                STATE["dead"].add(model)
+            if code == 429:
+                time.sleep(1)
     # No answer from any model tried: a host-first job asks them again on the backup key first.
     if codes and switch_openrouter_key("no_answer"):
+        STATE["dead"].clear()  # her key is a fresh ask: a model the host key's account was refused may answer here
         return _ask_openrouter_only(key, payload_for, models, kind, usable, timeout, ask, reserve)
-    if codes and all(c == 429 for c in codes):
+    if len(codes) >= 3 and all(c == 429 for c in codes):
         STATE["quota_out"] = True
         log("ai.quota_out", provider="openrouter", kind=kind, why="every_model_busy")
     return None, ""
@@ -303,6 +348,78 @@ def ask_local_vlm(system: str, text: str, image: Path, kind: str, max_tokens: in
         CALLS_BY["local_vlm_failed"] += 1
         log("ai.call", provider="local_vlm", kind=kind, ok=False, error=type(e).__name__)
         return None
+
+
+# ---------------------------------------------------------------- the local text model (the floor)
+
+LOCAL_TAG = "local:text"
+LOCAL_TEXT = os.environ.get("LOCAL_TEXT_MODEL", MODELS["local"]["words"])
+LOCAL_TEXT_NEW_TOKENS = 1200
+LOCAL_TEXT_SECONDS = 420  # one answer's own clock: a slow CPU gives up on that batch, not the job
+_TEXT: dict[str, Any] = {}
+
+
+def _local_text() -> Any:
+    """(model, tokenizer) or None. Installed and loaded once per job, only where TEXT_LOCAL=1: an open
+    model on the runner's CPU (no account, no quota), the answer of last resort."""
+    if "ready" in _TEXT:
+        return _TEXT["ready"]
+    _TEXT["ready"] = None
+    if os.environ.get("TEXT_LOCAL") != "1":
+        return None
+    pip = [sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check"]
+    try:
+        try:
+            __import__("torch")
+        except Exception:  # noqa: BLE001
+            subprocess.run([*pip, "torch", "--index-url", "https://download.pytorch.org/whl/cpu"], capture_output=True, timeout=900, check=True)
+        subprocess.run([*pip, "transformers>=4.45,<5", "accelerate"], capture_output=True, timeout=600, check=True)
+        import importlib
+
+        importlib.invalidate_caches()
+        import torch  # type: ignore
+        from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
+
+        torch.set_num_threads(max(1, os.cpu_count() or 2))
+        model = AutoModelForCausalLM.from_pretrained(LOCAL_TEXT, torch_dtype=torch.float32, device_map="cpu", cache_dir=VLM_CACHE)
+        _TEXT["ready"] = (model, AutoTokenizer.from_pretrained(LOCAL_TEXT, cache_dir=VLM_CACHE))
+        log("ai.local_ready", provider="local_text", ok=True)
+    except Exception as e:  # noqa: BLE001
+        log("ai.local_ready", provider="local_text", ok=False, error=type(e).__name__, detail=str(e)[:160])
+    return _TEXT["ready"]
+
+
+def ask_local_text(payload: dict[str, Any], kind: str, usable: Any = json_object_in, generate: Any = None) -> tuple[str | None, str]:
+    """The same chat payload answered by the open model on this machine's CPU. (text, "local:...") or
+    (None, ""): never an exception, never a guess (the caller's `usable` check still decides)."""
+    if job_of(kind) != "words":
+        return None, ""
+    loaded = None if generate else _local_text()
+    if loaded is None and not generate:
+        return None, ""
+    CALLS_BY["local_text"] += 1
+    t0 = time.time()
+    try:
+        messages = [{"role": m.get("role", "user"), "content": m.get("content") if isinstance(m.get("content"), str) else json.dumps(m.get("content"))} for m in payload.get("messages") or []]
+        limit = min(int(payload.get("max_tokens") or LOCAL_TEXT_NEW_TOKENS), LOCAL_TEXT_NEW_TOKENS)
+        if generate:
+            answer = generate(messages, limit)
+        else:
+            import torch  # type: ignore
+
+            model, tok = loaded
+            ids = tok.apply_chat_template(messages, add_generation_prompt=True, return_tensors="pt", return_dict=True)
+            with torch.inference_mode():
+                out = model.generate(**ids, max_new_tokens=limit, do_sample=False, max_time=LOCAL_TEXT_SECONDS)
+            answer = tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)
+        if not answer or (usable and not usable(answer)):
+            raise ValueError("unusable")
+        log("ai.call", provider="local_text", kind=kind, ok=True, seconds=round(time.time() - t0, 1))
+        return answer, "local:" + LOCAL_TEXT.split("/")[-1]
+    except Exception as e:  # noqa: BLE001
+        CALLS_BY["local_text_failed"] += 1
+        log("ai.call", provider="local_text", kind=kind, ok=False, error=type(e).__name__)
+        return None, ""
 
 
 def first_json(text: str | None) -> dict[str, Any] | None:

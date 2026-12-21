@@ -27,6 +27,9 @@ def http(code: int, body: bytes = b"") -> urllib.error.HTTPError:
     return urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(body))
 
 
+FIRST = A.MODELS["openrouter"]["words"][0]
+
+
 class KeyOrderTest(unittest.TestCase):
     def setUp(self) -> None:
         A.reset()
@@ -54,7 +57,7 @@ class KeyOrderTest(unittest.TestCase):
         seen, cloud = [], []
         ask = self.ask_by_key({"sk-host": http(429, DAILY), "sk-hers": '{"ok":1}'}, seen)
         out = A.ask_openrouter("sk-host", payload, ["m1", "m2"], "text", ask=ask, cloud=lambda *a: cloud.append(a) or ("x", ""))
-        self.assertEqual(out, ('{"ok":1}', "m1"))
+        self.assertEqual(out, ('{"ok":1}', FIRST))
         self.assertEqual(seen, ["sk-host", "sk-hers"])
         self.assertEqual(cloud, [])
         self.assertFalse(A.STATE["quota_out"])
@@ -68,7 +71,7 @@ class KeyOrderTest(unittest.TestCase):
             C.set_openrouter_fallback("sk-hers")
             seen = []
             ask = self.ask_by_key({"sk-host": http(code), "sk-hers": '{"ok":1}'}, seen)
-            self.assertEqual(A.ask_openrouter("sk-host", payload, ["m1"], "text", ask=ask), ('{"ok":1}', "m1"), code)
+            self.assertEqual(A.ask_openrouter("sk-host", payload, ["m1"], "text", ask=ask), ('{"ok":1}', FIRST), code)
             self.assertEqual(seen, ["sk-host", "sk-hers"], code)
 
     def test_no_answer_from_every_model_on_the_host_key_asks_her_key_then_workers_ai(self):
@@ -76,8 +79,9 @@ class KeyOrderTest(unittest.TestCase):
         seen, cloud = [], []
         ask = self.ask_by_key({"sk-host": http(500), "sk-hers": http(500)}, seen)
         out = A.ask_openrouter("sk-host", payload, ["m1", "m2"], "text", ask=ask, cloud=lambda *a: cloud.append(a) or ('{"c":1}', ""))
-        self.assertEqual(out, ('{"c":1}', A.CLOUDFLARE_TAG))
-        self.assertEqual(seen, ["sk-host", "sk-host", "sk-hers", "sk-hers"])
+        self.assertEqual(out, ('{"c":1}', "cloudflare:gpt-oss-120b"))
+        n = len(A.MODELS["openrouter"]["words"])
+        self.assertEqual(seen, ["sk-host"] * n + ["sk-hers"] * n)  # every named model on each key, none skipped as dead on her key
         self.assertEqual(len(cloud), 1)
 
     def test_without_a_backup_key_nothing_changes(self):

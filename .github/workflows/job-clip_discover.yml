@@ -19,23 +19,36 @@ jobs:
     if: github.ref == 'refs/heads/main'
     environment: reviewed-main
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: "Local text model cache (jobs/ai.py, the last free answer when every named model fails)"
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/vlm
+          key: vlm-text-qwen2-5-1-5b-v1
       - name: Run
         run: python3 jobs/clip_discover.py
         env:
+          TEXT_LOCAL: "1"  # the answer of last resort: an open text model on this runner's CPU (jobs/ai.py ask_local_text)
           JOB_ID: ${{ github.event.client_payload.job_id }}
           JOB_NONCE: ${{ github.event.client_payload.nonce }}
           JOB_TS: ${{ github.event.client_payload.ts }}
           JOB_SIG: ${{ github.event.client_payload.sig }}
           WORKER_URL: ${{ github.event.client_payload.worker_url }}
           RUN_ID: ${{ github.run_id }}
-          OPENROUTER_JOB_BUDGET: "2"
+          OPENROUTER_JOB_BUDGET: "16"
           # Which studio started this job: it picks that studio's shared secret (JOB_SHARED_SECRET_<SLUG>, or
           # JOB_SHARED_SECRET in a studio's own job repository). Keys come only through that Worker's signed spec.
           JOB_STUDIO: ${{ github.event.client_payload.studio }}
           JOB_SHARED_SECRET: ${{ secrets[format('JOB_SHARED_SECRET_{0}', github.event.client_payload.studio)] || secrets.JOB_SHARED_SECRET }}
+      - name: "Keep the local text model for the next run"
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/vlm
+          key: vlm-text-qwen2-5-1-5b-v1
+        continue-on-error: true
