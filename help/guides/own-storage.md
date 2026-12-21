@@ -41,9 +41,7 @@ In Backblaze open **Application Keys**, **Add a New Application Key**, choose yo
 
 Tap **Add my own storage** if the boxes are not open yet. Paste the Endpoint, bucket name, keyID and applicationKey, then **Test connection**: the studio writes a small test file, reads it back and deletes it, and says what to fix if it cannot. Then **Save**. New uploads, clips and voice overs go to your bucket from then on.
 
-## Move the files you had before
-
-If files from before are still on the old storage, **Move my files** appears under the storage box. It copies each one to your storage, reads it back to check it matches, and shows how many are done. Nothing is deleted from the old storage, and the studio carries on with it by itself each day. If a file cannot be copied, it says so and **Try again** is there.
+**Move the files you had before.** If files from before are still on the old storage, **Move my files** appears under the storage box. It copies each one to your storage, reads it back to check it matches, and shows how many are done. Nothing is deleted from the old storage, and the studio carries on with it by itself each day. If a file cannot be copied, it says so and **Try again** is there.
 
 ## Did this work?
 
