@@ -6,7 +6,8 @@
 #   light  an 11 minute NASA question-and-answer video (public domain mark): the weekly run, the PR run,
 #          and the "a 10+ minute video can stay long" proof.
 #   big    a 50 minute, 4.2 GB, 4096x2160 NASA video: "a long upload turns into finished clips" at the
-#          size that used to fill the runner. Dispatch only (`gh workflow run selftest-longvideo.yml -f size=big`).
+#          size that used to fill the runner. Dispatch (`gh workflow run selftest-longvideo.yml -f size=big`) or
+#          a pull request labelled `longvideo-big`; never the weekly run.
 #
 # The weekly run turns the "Clip cutting" light red when it fails (worker/lib/cuttingProof.ts), except when
 # the footage could not be fetched: that step is named "Fetch the footage" and a failure there is unknown.
@@ -16,6 +17,7 @@ on:
   schedule:
     - cron: "17 6 * * 2"   # Tuesdays 06:17 UTC, the light size only
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - jobs/cut.py
       - jobs/looks.py
@@ -81,7 +83,8 @@ jobs:
           retention-days: 30
 
   big:
-    if: github.event_name == 'workflow_dispatch' && inputs.size != 'light'
+    # dispatch only works once this file is on main, so a pull request asks for the big size with the label `longvideo-big`
+    if: (github.event_name == 'workflow_dispatch' && inputs.size != 'light') || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'longvideo-big'))
     runs-on: ubuntu-latest
     timeout-minutes: 240    # fault detector, never a budget
     env:
