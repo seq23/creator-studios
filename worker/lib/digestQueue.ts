@@ -6,8 +6,10 @@ import type { Env } from "../env";
 import { newId } from "./ids";
 import { parseUpgrades } from "@shared/upgrades";
 
-/** Kinds that mean posting stopped: grouped into one email per hour at most, never held for the day. */
+/** Kinds that mean posting stopped: they lead the day's digest (never a second email). */
 export const URGENT_KINDS = new Set(["posting_problem", "connection_needs_you"]);
+/** Nudges: they ride a day that has real news but never make one, and a stale one is expired unsent. */
+export const NUDGE_KINDS = new Set(["time_to_dump", "niche_note"]);
 /** Kinds that always go on their own. */
 const OWN_KINDS = new Set(["login_code", "digest", "posting_stopped"]);
 

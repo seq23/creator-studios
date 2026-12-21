@@ -56,7 +56,7 @@ Plays your own song quietly under clips. It turns on when you add a song under *
 
 Change the address under **Emails go to** and tap **Save**.
 
-When your studio has it, **One email a day** puts everything in one email, only on days with news, at the hour you pick. Sign-in codes and "posting stopped" still come at once, at most one an hour. Under **Posting**, **Posting on** stops every post at once when you turn it off, and **Hashtags you allow** is the only list of hashtags that ever goes out.
+When your studio has it, **One email a day** puts everything in one email, only on days with news, at the hour you pick. Sign-in codes come at once, and so does anything you ask for with a button. "Posting stopped" leads that day's email, never an email of its own. A reminder like "Time to dump" only rides along on a day that has real news. Under **Posting**, **Posting on** stops every post at once when you turn it off, and **Hashtags you allow** is the only list of hashtags that ever goes out.
 
 ## Add a helper
 

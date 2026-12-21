@@ -15,7 +15,7 @@ export const UPGRADE_KEYS = [
   "postCheck",
   /** Season end dates, posted-before record and one clip per video per platform per 14 days. */
   "smartFill",
-  /** One digest email on days with news; only login codes and "posting stopped" go on their own. */
+  /** One digest email on days with news; only login codes and sends she asked for go on their own ("posting stopped" leads the digest). */
   "emailDigest",
   /** Lanes by content type: a Lanes screen with each lane's queue, rules and stats (shared/lanes.ts). */
   "lanes",

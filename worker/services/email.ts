@@ -62,16 +62,39 @@ async function sendReal(env: Env, mail: OutgoingEmail): Promise<EmailResult> {
   return { ok: true, providerId: data.id ?? null, error: null };
 }
 
+/** Resend's message with every address, key and long token taken out, short enough to show. Pure. */
+export function scrubRefusal(message: string): string {
+  return message
+    .replace(/[^\s<>()"',;]+@[^\s<>()"',;]+/g, "[address]")
+    .replace(/\bre_[A-Za-z0-9_]+/g, "[key]")
+    .replace(/[A-Za-z0-9_-]{24,}/g, "[token]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+}
+
 /**
- * Resend's refusal in plain words. The common one on a new account: test mode delivers only to
- * the Resend account's own address until a sending domain is verified and used as `from`.
- * Never echoes Resend's message (it names the account's address).
+ * Resend's refusal in plain words. The common ones: test mode (delivers only to the Resend account's
+ * own address until a sending domain is verified) and a key tied to a domain that is not verified
+ * (HTTP 400, found 21 Dec 2026 on two studios; Resend's legacy error has a `message` and no `name`).
+ * Anything else keeps Resend's own error `name` and its message with every address, key and long
+ * token scrubbed out, so a refusal is never just "answered 400" (Resend errors doc: name + message).
  */
 export function resendRefusal(status: number, body: string): string {
+  let name = "";
+  let message = "";
+  try {
+    const j = JSON.parse(body) as { name?: unknown; message?: unknown };
+    if (typeof j.name === "string" && /^[a-z_]{1,40}$/.test(j.name)) name = j.name;
+    if (typeof j.message === "string") message = scrubRefusal(j.message);
+  } catch {
+    // not JSON: nothing of Resend's own words to keep
+  }
   if (status === 401) return "Resend says this key is not valid.";
   if (status === 403 && /only send testing emails|verify a domain/i.test(body)) return "Resend is in test mode: it only delivers to the Resend account's own address until a sending domain is verified.";
   if (status === 429) return "Resend says we sent too many emails; it will work again shortly.";
-  return `Resend answered ${status}`;
+  if (/domain/i.test(message) && /not verified|unverified/i.test(message)) return "Resend says this studio's key belongs to a domain that is not verified. Make a new Resend key on a verified domain and replace the studio's RESEND_API_KEY.";
+  return `Resend answered ${status}${name ? ` (${name})` : ""}${message ? `: ${message}` : ""}`;
 }
 
 /**
