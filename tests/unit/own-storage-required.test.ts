@@ -146,6 +146,13 @@ describe("the deploy does not mind the files still on the host", () => {
   });
 });
 
+describe("the Storage screen never says Filling up when nothing is connected", () => {
+  it("heading at place none is Needs attention, not the light's word", () => {
+    const src = readFileSync("app/components/StorageSection.tsx", "utf8");
+    expect(src).toContain('d.place === "none" ? "Needs attention"');
+  });
+});
+
 function harnessless(place: "own" | "host" | "none"): Env {
   return { FILES_PLACE: place, HOST_STORAGE_GB: "0" } as unknown as Env;
 }

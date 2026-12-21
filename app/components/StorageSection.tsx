@@ -74,7 +74,7 @@ export function StorageSection({ owner }: { owner: boolean }) {
         <Card>
           <div className="storage-head">
             <Dot light={d.light} />
-            <strong>{d.limit_bytes > 0 && d.used_bytes >= d.limit_bytes ? "Full" : WORD[d.light]}</strong>
+            <strong>{d.place === "none" ? "Needs attention" : d.limit_bytes > 0 && d.used_bytes >= d.limit_bytes ? "Full" : WORD[d.light]}</strong>
             <span className="nums">{d.line}</span>
           </div>
           <div className={`meter storage-meter ${d.light === "green" ? "ok" : d.light === "yellow" ? "warn" : "bad"}`} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`Storage ${pct}% used`}>
