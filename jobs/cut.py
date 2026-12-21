@@ -29,6 +29,7 @@ jobs/selftest_cut.py regenerates from a real local run.
 """
 from __future__ import annotations
 
+import atexit
 import json
 import math
 import os
@@ -856,6 +857,13 @@ FACE_MODEL = Path(os.environ.get("FACE_MODEL_PATH", str(WORK / "blaze_face_short
 _DETECTOR: Any = None
 
 
+def _close_detector(det: Any) -> None:
+    try:
+        det.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def face_detector(available: bool) -> Any:
     """MediaPipe Tasks face detector (the legacy mp.solutions API is gone from 0.10.2x+).
     The short-range model suits phone selfie footage. None when anything is missing."""
@@ -874,7 +882,9 @@ def face_detector(available: bool) -> Any:
                 FACE_MODEL.write_bytes(res.read())
         _stage = "create"
         opts = vision.FaceDetectorOptions(base_options=BaseOptions(model_asset_path=str(FACE_MODEL)), min_detection_confidence=0.5)
-        _DETECTOR = (mp, vision.FaceDetector.create_from_options(opts))
+        det = vision.FaceDetector.create_from_options(opts)
+        atexit.register(_close_detector, det)  # closed before the interpreter tears down: no __del__ traceback
+        _DETECTOR = (mp, det)
     except Exception as e:  # noqa: BLE001
         missing = re.search(r"lib[\w.+-]+\.so[\d.]*", str(e))  # a system library name, never content
         log("face.detector.unavailable", err=type(e).__name__, where=_stage, lib=missing.group(0) if missing else None)

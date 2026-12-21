@@ -38,7 +38,10 @@ SYNC_SECONDS = 12.0     # how much of the clip's start is laid against the origi
 SYNC_TOLERANCE_S = 0.2  # the best match may be this far from the stated time (the rhythm is read at 10 a second)
 SYNC_MIN_CORRELATION = 0.3
 MOTION_FPS = 10
+LOUD_FPS = 50           # sound loudness read 50 times a second
+SYNC_MIN_LOUD = 0.5     # the clip's sound must match the original's this well where it says it starts
 MOTION_SIDE = 24
+SYNC_MIN_PART_S = 6.0   # a part shorter than this is not read
 
 
 class Stages:
@@ -90,6 +93,51 @@ def motion(path: Path, start: float, seconds: float) -> list[float]:
     return [sum(abs(x - y) for x, y in zip(a, b)) / (side * side) for a, b in zip(frames, frames[1:])]
 
 
+def loudness(path: Path, start: float, seconds: float) -> list[float]:
+    """The sound's loudness 50 times a second (RMS of 20 ms): the same for a clip and for the original it
+    was cut from, whatever was done to the picture."""
+    import array
+
+    p = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{max(0.0, start):.3f}", "-t", f"{seconds:.3f}", "-i", str(path), "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, timeout=900)
+    if p.returncode != 0:
+        return []
+    a = array.array("h")
+    a.frombytes(p.stdout[: len(p.stdout) // 2 * 2])
+    h = 8000 // LOUD_FPS
+    return [(sum(x * x for x in a[i:i + h]) / h) ** 0.5 for i in range(0, len(a) - h + 1, h)]
+
+
+def checkable_stretch(parts: list[list[float]]) -> tuple[float, float, float] | None:
+    """(seconds into the clip, seconds into the original, seconds to read) for the longest part, or None when
+    no part is long enough to read (SYNC_MIN_PART_S). The parts play one after another."""
+    at, best = 0.0, None
+    for s, e in parts:
+        if e - s >= SYNC_MIN_PART_S and (best is None or e - s > best[2] + 0.001):
+            best = (round(at, 3), float(s), min(SYNC_SECONDS, e - s - 0.5))
+        at += e - s
+    return best
+
+
+def where_in_original(clip: Path, original: Path, near: float, seconds: float = SYNC_SECONDS, wide: bool = False, clip_at: float = 0.0) -> dict[str, float | bool]:
+    """Where the clip's first `seconds` of sound sits in the original: the best match within SYNC_SPAN_S of
+    `near`, or (wide) anywhere in it. Returns the time, how well it matches there and at `near`."""
+    mine = loudness(clip, clip_at, seconds)
+    if len(mine) < LOUD_FPS * 3:
+        return {"found": False, "at_s": near, "match": -1.0, "match_at_near": -1.0}
+    lead = near if wide else min(SYNC_SPAN_S, max(0.0, near))
+    base = 0.0 if wide else near - lead
+    theirs = loudness(original, base, (float(cut.probe(original)["duration"]) if wide else lead + seconds + SYNC_SPAN_S))
+    best_i, best, at_near = 0, -1.0, -1.0
+    near_i = int(round((near - base) * LOUD_FPS))
+    for i in range(0, len(theirs) - len(mine) + 1):
+        c = correlation(mine, theirs[i:i + len(mine)])
+        if i == near_i:
+            at_near = c
+        if c > best:
+            best_i, best = i, c
+    return {"found": best > 0, "at_s": round(base + best_i / LOUD_FPS, 2), "match": round(best, 2), "match_at_near": round(at_near, 2)}
+
+
 def correlation(a: list[float], b: list[float]) -> float:
     n = min(len(a), len(b))
     if n < 10:
@@ -102,12 +150,12 @@ def correlation(a: list[float], b: list[float]) -> float:
     return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (va * vb) ** 0.5
 
 
-def sync_check(clip: Path, original: Path, source_start: float, seconds: float = SYNC_SECONDS) -> dict[str, float | bool]:
+def sync_check(clip: Path, original: Path, source_start: float, seconds: float = SYNC_SECONDS, clip_at: float = 0.0) -> dict[str, float | bool]:
     """Is the clip the stretch of the original it says it is? The clip's motion rhythm over its first
     `seconds` is laid against the original's from source_start - SYNC_SPAN_S to + SYNC_SPAN_S; the stated
     time must be the best match (within SYNC_TOLERANCE_S) and a real one. A face-cropped, zoomed, captioned
     clip is not pixel-equal to the original, but it moves when the original moves."""
-    mine = motion(clip, 0.0, seconds)
+    mine = motion(clip, clip_at, seconds)
     lead = min(SYNC_SPAN_S, max(0.0, source_start))
     theirs = motion(original, source_start - lead, lead + seconds + SYNC_SPAN_S)
     if len(mine) < 10 or len(theirs) < len(mine):
@@ -128,11 +176,11 @@ def sync_check(clip: Path, original: Path, source_start: float, seconds: float =
     return {"ok": ok, "best_offset_s": round(best_off, 2), "d_stated": round(stated, 2), "d_best": round(best, 2)}
 
 
-def side_by_side(clip: Path, original: Path, source_start: float, dst: Path, hold: float = 1.0) -> None:
+def side_by_side(clip: Path, original: Path, source_start: float, dst: Path, hold: float = 1.0, clip_at: float = 0.0) -> None:
     """One sample frame: the clip at `hold` s (left) beside the original at the time it says it came from."""
     work = dst.parent
     a, b = work / f"{dst.stem}_a.jpg", work / f"{dst.stem}_b.jpg"
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{hold:.2f}", "-i", str(clip), "-frames:v", "1", "-vf", "scale=-2:540", str(a)], capture_output=True, timeout=120)
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{clip_at + hold:.2f}", "-i", str(clip), "-frames:v", "1", "-vf", "scale=-2:540", str(a)], capture_output=True, timeout=120)
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{source_start + hold:.2f}", "-i", str(original), "-frames:v", "1", "-vf", "scale=-2:540", str(b)], capture_output=True, timeout=300)
     if a.exists() and b.exists():
         subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(a), "-i", str(b), "-filter_complex", "hstack=inputs=2", str(dst)], capture_output=True, timeout=120)
@@ -142,7 +190,7 @@ def side_by_side(clip: Path, original: Path, source_start: float, dst: Path, hol
 
 def markdown(r: dict) -> str:
     rows = "\n".join(f"| {k} | {v} s |" for k, v in r["stage_seconds"].items())
-    sync = "\n".join(f"| clip {i} | from {x['source_start_s']} s | best match {x['best_offset_s']:+.1f} s | {'in step' if x['ok'] else 'OUT OF STEP'} |" for i, x in enumerate(r["sync"]))
+    sync = "\n".join(f"| clip {i} | its part from {x['source_start_s']} s of the original, {x['clip_at_s']} s in | sound found {x['best_offset_s']:+.1f} s from that, best match {x['best_offset_s']:+.1f} s | {'in step' if x['ok'] else 'OUT OF STEP'} |" for i, x in enumerate(r["sync"]))
     clips = ", ".join(f"{c['recipe']} {c['seconds']} s" for c in r["clips"]) or "none"
     bad = "\n".join(f"- {p}" for p in r["problems"]) or "none"
     return (
@@ -236,21 +284,39 @@ def main() -> int:
         ci = cut.probe(mp4)
         if (ci["width"], ci["height"]) != (cut.OUT_W, cut.OUT_H) or not ci["has_audio"]:
             problems.append("a clip is not 1080x1920 with sound")
-        if len(sync) < SYNC_CLIPS and len(c.get("parts") or []) == 1:  # one unbroken stretch: it starts where parts[0] says
-            start = float(c["parts"][0][0])
-            res = sync_check(mp4, footage, start)
-            res["source_start_s"] = round(start, 1)
+        stretch = checkable_stretch(c.get("parts") or [])
+        if len(sync) < SYNC_CLIPS and stretch is not None:
+            # A clip is often a flash of its payoff, the story, then the payoff (parts[0] is not where its story starts):
+            # the check reads the longest unbroken stretch, `clip_at` seconds into the clip, from `start` in the original.
+            clip_at, start, seconds = stretch
+            # 1. Is the clip's SOUND from the stretch it says it is? (sound is not changed by a crop or zoom)
+            at = where_in_original(mp4, footage, start, seconds, clip_at=clip_at)
+            if at["match_at_near"] < SYNC_MIN_LOUD or abs(at["at_s"] - start) > SYNC_TOLERANCE_S:
+                at = {**where_in_original(mp4, footage, start, seconds, wide=True, clip_at=clip_at), "wide": True}
+            res = {"ok": True, "source_start_s": round(start, 1), "clip_at_s": round(clip_at, 2), "sound_at_s": at["at_s"], "sound_match": at["match"], "recipe": c["recipe"], "parts": c["parts"]}
+            if at["match"] < SYNC_MIN_LOUD:
+                res["ok"] = False
+                problems.append(f"clip {n}: its sound could not be found in the original (best match {at['match']})")
+            elif abs(at["at_s"] - start) > SYNC_TOLERANCE_S:
+                res["ok"] = False
+                problems.append(f"clip {n} says this stretch is from {start:.1f}s of the original but its sound is from {at['at_s']:.1f}s")
+            # 2. Is the PICTURE in step with that sound? Its motion rhythm is laid against the original's where the sound is from.
+            if (c.get("layout") or "") != "pip":
+                mv = sync_check(mp4, footage, at["at_s"] if at["match"] >= SYNC_MIN_LOUD else start, seconds, clip_at=clip_at)
+                res.update({"picture_ok": mv["ok"], "picture_offset_s": mv["best_offset_s"], "picture_match": mv["d_stated"]})
+                if not mv["ok"]:
+                    res["ok"] = False
+                    problems.append(f"clip {n}: its picture is out of step with its sound (best at {mv['best_offset_s']:+.1f}s)")
+            res["best_offset_s"] = round(at["at_s"] - start, 2)
             sync.append(res)
-            if not res["ok"]:
-                problems.append(f"clip {n} is out of step with the original (best at {res['best_offset_s']:+.1f}s)")
-            side_by_side(mp4, footage, start, out / "frames" / f"clip{n}_vs_original.jpg")
+            side_by_side(mp4, footage, at["at_s"], out / "frames" / f"clip{n}_vs_original.jpg", clip_at=clip_at)
     if clips and not sync:
         problems.append("no clip could be checked for sync (none is one unbroken stretch of the original)")
     report = {
         "footage_gb": round(size / 2**30, 2), "footage_minutes": round(info["duration"] / 60, 1), "footage_size": f"{info['width']}x{info['height']}",
         "source": arg("--source"), "licence": arg("--licence"), "fetch_seconds": float(arg("--fetch-seconds", "0") or 0),
         "stage_seconds": stages.seconds(), "link_seconds": round(download_s, 1), "total_seconds": round(total_s, 1),
-        "peak_extra_disk_gb": round(peak / 2**30, 2), "clips": [{"recipe": c["recipe"], "seconds": round(cut.probe(r2 / c["r2_key"])["duration"], 1) if (r2 / c["r2_key"]).exists() else 0} for c in clips],
+        "peak_extra_disk_gb": round(peak / 2**30, 2), "clips": [{"recipe": c["recipe"], "start_s": c["start_s"], "end_s": c["end_s"], "parts": c["parts"], "layout": c["layout"], "seconds": round(cut.probe(r2 / c["r2_key"])["duration"], 1) if (r2 / c["r2_key"]).exists() else 0} for c in clips],
         "sync": sync, "failed": failure, "problems": problems, "whisper": heavy.get("whisper"), "transcript": (result.get("engine") or {}).get("transcript"),
     }
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

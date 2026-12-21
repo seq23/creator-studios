@@ -290,6 +290,51 @@ class TheCutterMakesWindowsSafely(unittest.TestCase):
         self.assertEqual(src.path, bad.path, "a clip still names the video it came from")
 
 
+    def test_a_clip_that_opens_on_a_flash_is_read_where_its_story_is(self) -> None:
+        """Real clips open on a 1 s flash of their payoff, then the story, then the payoff again, so parts[0] is NOT
+        where the story starts (the first long-video run read it as if it were and called three good clips out of
+        step). The check reads the longest part at the right place in the clip, by its sound and its picture, and
+        is RED when the clip's sound is not from where it says."""
+        original = self.tmp / "o.mp4"
+        hashed = "gt(st(0,sin(floor(T*2)*12.9898)*43758.5453)-floor(ld(0)),0.5)"
+        loud = "gt(st(0,sin(floor(t*5)*78.233)*43758.5453)-floor(ld(0)),0.5)"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "lavfi", "-i", f"nullsrc=size=320x180:rate=30:duration=60,geq=lum='if({hashed},random(1)*255,40)':cb=128:cr=128",
+                        "-f", "lavfi", "-i", f"aevalsrc='sin(2*PI*440*t)*(0.1+0.8*{loud})':d=60:s=16000", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(original)], check=True, timeout=180)
+        clip = self.tmp / "c.mp4"
+        parts = [[1.0, 2.2], [20.0, 36.0], [1.0, 4.0]]
+        inputs: list[str] = []
+        chains = []
+        for i, (a, b) in enumerate(parts):
+            inputs += ["-ss", str(a), "-t", str(b - a), "-i", str(original)]
+            chains.append(f"[{i}:v]crop=iw*0.6:ih*0.7:iw*0.1:ih*0.1,scale=180:320,fps=30,setpts=PTS-STARTPTS[v{i}];[{i}:a]aresample=48000,asetpts=PTS-STARTPTS[a{i}]")
+        graph = ";".join(chains) + ";" + "".join(f"[v{i}][a{i}]" for i in range(len(parts))) + f"concat=n={len(parts)}:v=1:a=1[v][a]"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(clip)], check=True, timeout=120)
+        clip_at, start, seconds = LV.checkable_stretch(parts)
+        self.assertEqual((1.2, 20.0), (clip_at, start), "the longest part, and how far into the clip it is")
+        good = LV.where_in_original(clip, original, start, seconds, clip_at=clip_at)
+        self.assertAlmostEqual(20.0, good["at_s"], delta=LV.SYNC_TOLERANCE_S, msg=str(good))
+        self.assertGreaterEqual(good["match"], LV.SYNC_MIN_LOUD)
+        self.assertTrue(LV.sync_check(clip, original, good["at_s"], seconds, clip_at=clip_at)["ok"], "the picture is in step with that sound")
+        for wrong in (23.0, 17.0, 20.6):  # said to be from somewhere else: the sound is where it is, not where it is said
+            said = LV.where_in_original(clip, original, wrong, seconds, clip_at=clip_at)
+            self.assertGreater(abs(said["at_s"] - wrong), LV.SYNC_TOLERANCE_S, f"a stated start {wrong - 20.0:+.1f} s off must be caught: {said}")
+        # the first run's mistake, kept red: read from the start of the clip, the flash is laid against the story's place
+        old = LV.where_in_original(clip, original, 1.0, seconds)
+        self.assertLess(old["match_at_near"], LV.SYNC_MIN_LOUD, "reading parts[0] as the clip's start does not match, which is why it was wrong")
+
+    def test_a_clip_with_no_part_long_enough_to_read_is_not_read(self) -> None:
+        self.assertIsNone(LV.checkable_stretch([[1.0, 2.2], [5.0, 9.0]]))
+        self.assertEqual((0.0, 5.0, 12.0), LV.checkable_stretch([[5.0, 20.0]]))
+
+
+    def test_the_face_detector_is_closed_before_the_job_exits_and_a_failed_close_is_harmless(self) -> None:
+        """An unclosed MediaPipe FaceDetector printed a __del__ traceback at exit on every run."""
+        det = mock.Mock()
+        C._close_detector(det)
+        det.close.assert_called_once_with()
+        C._close_detector(mock.Mock(**{"close.side_effect": RuntimeError("already closed")}))  # no raise
+
+
 class FailuresHaveNamesAndPlainCauses(unittest.TestCase):
     def test_a_full_disk_is_named_whatever_way_it_arrives(self) -> None:
         self.assertTrue(CM.disk_full(OSError(errno.ENOSPC, "No space left on device")))

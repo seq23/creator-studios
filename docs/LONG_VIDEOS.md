@@ -29,8 +29,13 @@ verify first.
 
 Real footage from NASA (public domain): an 11-minute video on every weekly run and on every PR that touches the
 cut; the 50-minute, 4 GB, 4096x2160 "Earth in 4K" run on a PR labelled `longvideo-big` or on dispatch.
-Each run records timings, peak disk, the sync check of every clip against the original (a clip said to start
-2 s late fails it) and side-by-side sample frames in the step summary and artifacts. It reads no key and
+Each run records timings, peak disk, the sync check of the first three clips against the original and side-by-side
+sample frames. The check reads each clip's longest part (a clip often opens on a 1 s flash of its payoff, so
+`parts[0]` is not where its story starts; reading it as the start called three good clips out of step on the
+first run): the clip's SOUND must be found in the original at the time the part says (within 0.2 s), and its
+PICTURE's motion rhythm must agree with that sound (a picture-in-picture layout is judged by its sound alone). The big file is fetched in 8
+parts side by side, a quiet connection dropped and resumed, the whole fetch ended after 90 minutes with a plain
+line (.github/scripts/fetch-footage.sh; one connection took over an hour for 4 GB). Frames in the step summary and artifacts. It reads no key and
 posts nothing. The Tuesday 06:17 Central run (cron `17 6 * * 2`) feeds the **Clip cutting** light
 (worker/lib/cuttingProof.ts): a failed run turns it red, a run that never reached the footage (the download
 failed) stays unknown, never green and never red; a pass older than 15 days is unknown.
