@@ -3,6 +3,8 @@
 // themselves are pure, in worker/domain/voiceEngine.ts; the vendor calls are in
 // worker/services/elevenlabs.ts. Nothing here ever stops a narration: every failure falls back
 // to the built-in voice and says so.
+import { storageHold } from "./storage";
+import { OwnStorageNeeded } from "../services/s3files";
 import type { Env } from "../env";
 import { chooseEngine, ELEVEN_HEALTH, elevenLabsLight, mp3Duration, readPreference, shouldClone, type ElevenFailure, type ElevenLightInput, type ElevenPlan, type EngineChoice, type EngineInputs } from "../domain/voiceEngine";
 import { getElevenLabs } from "../services/elevenlabs";
@@ -135,6 +137,8 @@ export async function dropPremiumVoice(env: Env, why: string): Promise<void> {
 
 /** A premium narration: text to speech in her cloned voice, straight into storage. */
 export async function premiumNarrate(env: Env, narrationId: string, script: string, voiceId: string): Promise<{ ok: true; bytes: number; duration: number | null } | { ok: false; failure: ElevenFailure }> {
+  // Nowhere to save it: refuse BEFORE the paid text-to-speech call, never after.
+  if (storageHold(env)) throw new OwnStorageNeeded();
   const client = await getElevenLabs(env);
   if (!client) return { ok: false, failure: "auth" };
   const r = await client.tts(voiceId, script);

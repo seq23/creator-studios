@@ -103,7 +103,7 @@ export interface HomeYoutubeCard {
 }
 
 export type HomeNotice =
-  | { key: string; kind: "profile" | "brief" }
+  | { key: string; kind: "profile" | "brief" | "connect_storage" }
   | { key: string; kind: "storage"; light: "yellow" | "red"; line: string }
   | ({ kind: "clearing" } & ClearingSoon)
   | { key: string; kind: "youtube"; card: HomeYoutubeCard };
@@ -167,6 +167,20 @@ export interface StorageKindView {
   bytes: number;
   count: number;
   rule: string;
+}
+
+/** Move my files: how far the copy to her own storage is (worker/lib/moveFiles.ts). */
+export interface MoveView {
+  state: "not_started" | "working" | "done" | "stuck";
+  total: number;
+  verified: number;
+  left: number;
+  failed: number;
+  gone: number;
+  bytes_total: number;
+  bytes_verified: number;
+  error: string | null;
+  old_copies_untouched: true;
 }
 
 export interface StorageView {

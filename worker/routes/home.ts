@@ -18,7 +18,7 @@ import { foldHealth } from "@shared/health";
 import { chooseEngine, homeVoiceCard } from "../domain/voiceEngine";
 import { premiumState } from "../lib/premiumVoice";
 import { fullVideoCards } from "../lib/fullVideo";
-import { clipFileAction } from "../domain/tidy";
+import { clipFileAction, filesPlace } from "../domain/tidy";
 import { log } from "../lib/log";
 import { readyEstimate } from "@shared/making";
 import { PROFILE_IN_USE } from "../lib/profileInUse";
@@ -55,6 +55,11 @@ export async function clearingSoon(env: Env, now = new Date()): Promise<Clearing
   }
   if (!drafts || !first) return null;
   return { key: `clearing:${first.slice(0, 10)}:${drafts}`, drafts, first_on: first, bytes };
+}
+
+/** Home's "Connect your storage" step: shown only while no storage is connected AND the saved settings were read fine. */
+export function connectStorageNotice(env: Pick<Env, "FILES_PLACE" | "HOST_STORAGE_GB" | "FILES_UNSURE">): HomeNotice | null {
+  return filesPlace(env) === "none" && env.FILES_UNSURE !== "1" ? { key: "notice:connect-storage", kind: "connect_storage" } : null;
 }
 
 /**
@@ -121,6 +126,9 @@ home.get("/", async (c) => {
   const soon = await clearingSoon(c.env);
   const cards = (await fullVideoCards(c.env)).map((y) => ({ ...y, key: `yt:${y.kind}:${y.clip_id}` }));
   const notices: HomeNotice[] = [];
+  // Own storage (owner, 21 Dec 2026): until this studio connects its own, one calm step sits first. It is never hidden by a
+  // dismissal (nothing new can be added until it is done), and it says nothing when the saved settings could not be read.
+  const connectStorage = connectStorageNotice(c.env);
   // Only while the studio knows nothing about her: a profile she drafted is put to use by itself.
   if (!profileLocked && !(await db.prepare("SELECT 1 AS x FROM brand_profile LIMIT 1").first())) notices.push({ key: "notice:profile", kind: "profile" });
   if (storage?.light === "red") notices.push({ key: "notice:storage:red", kind: "storage", light: "red", line: storage.note });
@@ -159,7 +167,7 @@ home.get("/", async (c) => {
     thisWeek: { posted: counts.postedThisWeek, toGo: counts.toGo, plannedThrough: counts.plannedThrough, tz: s.audience_timezone, perPlatform },
     waiting: { clips: waitingClips, clipsThisWeek: waitingNew, dumpsCutting: cutting, making: await makingNow(db) },
     health: capSection(foldHealth(health), HOME_CAPS.health),
-    notices: capSection(shown(notices), HOME_CAPS.notices),
+    notices: capSection([...(connectStorage ? [connectStorage] : []), ...shown(notices)], HOME_CAPS.notices),
     followups: capSection(shown(due), HOME_CAPS.followups),
     recentDumps: { items: recent.map((r) => ({ ...r, key: `dump:${r.id}:${r.status}`, progress: parseJson(r.progress, null) })), total: recentTotal },
     voice,

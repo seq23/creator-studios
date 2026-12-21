@@ -312,7 +312,7 @@ export function Dump() {
           {storage.data?.place === "none" ? (
             <Notice tone="warn">
               <span data-needs-own-storage>
-                Your studio keeps your files in your own storage, and none is added yet. <Link to="/settings#own-storage">Add your own storage</Link> (Cloudflare R2 is free up to 10 GB), then come back to upload.
+                Your studio keeps your files in your own storage, and none is added yet. <Link to="/settings#own-storage">Add your own storage</Link> (free Backblaze B2, about 10 minutes), then come back to upload.
               </span>
             </Notice>
           ) : null}

@@ -17,6 +17,7 @@
 //   PATCH  /api/voice/narrations/:id      attach to a clip (or detach)
 //   DELETE /api/voice/narrations/:id
 //   GET    /api/voice/narrations/:id/audio   stream the file (logged-in only, never public)
+import { storageHold } from "../lib/storage";
 import { readStudioRules } from "../lib/studioRules";
 import { chosenCtas } from "@shared/studioRules";
 import { Hono } from "hono";
@@ -228,6 +229,8 @@ voice.post("/narrations", async (c) => {
   const script = (body?.script ?? "").trim();
   if (script.length < 10) return fail(c, 422, "Write a sentence or two first, or tap Draft with AI.", "record-your-voice");
   if (script.length > MAX_SCRIPT) return fail(c, 422, "Keep the script under about 2 minutes (1,500 characters).", "record-your-voice");
+  const held = storageHold(c.env);
+  if (held) return fail(c, 409, held, "own-storage");
   const v = await voiceRow(c.env);
   if (!v.sample_r2_key || !v.consent_at) return fail(c, 409, "Save your voice first (steps 1 to 4 above).", "record-your-voice");
   const id = newId("nar");

@@ -58,10 +58,10 @@ paste-ready command, and nothing else waits on it (the feature runs in practice 
    email nothing there is cleared. The host's shared storage never pauses (its originals clear on the
    day, with the 3-day email when there is one). Fix: Setup → Email (or the host's `RESEND_API_KEY`
    file + `npm run studio:secrets <slug>`).
-7. **No storage yet (Hadiyah)** (light "Storage", yellow, guide `own-storage`). Her studio has no
-   share of the host's storage (owner, 21 Nov 2026), so uploads wait for her own bucket. Only she
-   can make it (her Cloudflare account): Settings → Storage → Use your own storage walks her through
-   free R2. Nothing for the host to run.
+7. **No storage yet** (every studio since 21 Dec 2026; light "Storage", yellow, guide `own-storage`). No
+   studio has a share of the host's storage, so uploads, clips, voice overs and photo posts wait for the
+   owner's own bucket. Only she can make it (her own account): Settings → Storage walks her through free
+   Backblaze B2 with no card, then **Move my files** copies the old files. Nothing for the host to run.
 8. **Shared storage full** (light "Storage", red, guide `own-storage`): the daily lane cleared every
    original already cut and is still over 90% of the studio's `hostStorageGb`. Uploads past the share
    are refused with a pointer to Use your own storage; the creator adds hers, or the share in

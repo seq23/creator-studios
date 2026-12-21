@@ -75,6 +75,23 @@ Evidence was read from the Sheila repo's docs, the secret NAMES bound on the `sh
 | ElevenLabs, connected editors | **Hadiyah's own** | Pasted in Sheila's app (Settings → Connect accounts) |
 | Instagram sign-in app (`META_APP_*`) | Not set (as Sheila); Setup if she wants it | No `META_APP_*` secret on `sheilastudio` |
 
+## Storage: every studio connects its own (owner, 21 Dec 2026)
+
+Owner, 21 Dec 2026: "all studios should have to connect their own storage too. i dont want them on my
+storage cloudflare anymore". Every registry entry now has `hostStorageGb: 0`, so no studio writes a new
+file to the host's storage. Until the owner connects hers (**Settings → Storage**, free Backblaze B2, no
+card; numbered steps on the screen and in `help/guides/own-storage.md`), anything that would make a file
+is refused or held with one plain line pointing there: uploads, clips and cuts, voice overs (including the
+premium voice, before any paid call), photo posts, thumbnails, media kit, briefs and brand documents
+(`OwnStorageNeeded` → 409 `own-storage`; job dispatch in `worker/services/github.ts` `FILE_JOBS`; the
+holds in `worker/lib/storage.ts` `storageHold`). Home shows one calm "Connect your storage" step until
+done. Files already on the host stay readable (own, then host, then older buckets), the normal clear-out
+is no faster, and nothing is deleted when storage is connected or disconnected. **Move my files**
+(`worker/lib/moveFiles.ts`, table `file_moves`, routes `/api/archive/storage/move*`) copies each old file
+to hers in steps, reads every part back and compares its SHA-256 before it counts as moved, and never
+deletes the old copy (that is a separate, later decision). The text below is the older shared-share design,
+which still applies to any studio given a share above 0.
+
 ## Storage: the host's shared share, or the creator's own
 
 Owner, 21 Nov 2026: "keep my storage way below free max" and "it needs to rotate out often". Each
