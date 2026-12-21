@@ -24,7 +24,7 @@ interface NavItem {
   badge?: (s: ShellCounts) => string | number | undefined;
   group: "daily" | "business" | "setup";
   /** Shown only in a studio whose registry has this part (Me.clipping): its make-up, never a Settings switch. */
-  needs?: "clipping" | "lanes" | "workView" | "brandExamples" | "clipsLink";
+  needs?: "lanes" | "workView" | "brandExamples";
 }
 
 const NAV: NavItem[] = [
@@ -32,9 +32,10 @@ const NAV: NavItem[] = [
   { to: "/dump", label: "Add", icon: "dump", group: "daily" },
   { to: "/calendar", label: "Posts", icon: "calendar", group: "daily" },
   { to: "/review", label: "New posts to look at", icon: "review", badge: (s) => s.reviewCount || undefined, group: "daily" },
-  { to: "/clipping", label: "Clipping", icon: "clip", group: "daily", needs: "clipping" },
-  // The rebuild (phase 5): Clipping kept in another studio (the host's clips studio) shows as a link to it.
-  { to: "/clipping", label: "Clipping", icon: "clip", group: "daily", needs: "clipsLink" },
+  // Clipping is a main-nav button in EVERY studio, on the phone's bottom bar and the desktop sidebar,
+  // shown whether Clipping is switched on, off or has no storage yet (owner, 21 Dec 2026). No `needs`:
+  // the page itself says what state it is in. Guard: validator clipping-everywhere, tests/unit/clipping-everywhere.test.ts.
+  { to: "/clipping", label: "Clipping", icon: "clip", group: "daily" },
   // The rebuild (phase 2), only in studios that have them: each content type's queue and rules, and
   // every upload's progress with every clip and reason.
   { to: "/lanes", label: "Lanes", icon: "calendar", group: "daily", needs: "lanes" },
@@ -54,7 +55,8 @@ const NAV: NavItem[] = [
   { to: "/help", label: "Help", icon: "help", group: "setup" },
 ];
 
-const TABS = ["/", "/dump", "/calendar"];
+// The phone's bottom bar. Clipping stays here, never only under More (validator clipping-everywhere).
+const TABS = ["/", "/dump", "/calendar", "/clipping"];
 
 export interface ShellCounts {
   reviewCount: number;

@@ -4,7 +4,7 @@
 // switch. Phone first: one column, 44 px targets. Money never shows 0 or $0 for a number not read or
 // not known (shared/clippingView.ts).
 import { useState } from "react";
-import { Navigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { ESTIMATE_LABEL, fixFor } from "@shared/clipping";
 import { heldWords, owedWords, usd, postWords, rateWords, rightsWords, roomWords, totalWords, viewsWords, type ClipCard, type StatCampaign } from "@shared/clippingView";
 import { get, post } from "../lib/api";
@@ -53,8 +53,25 @@ type View = "campaigns" | "clips" | "submit" | "money";
 export function Clipping() {
   const { me } = useApp();
   if (me?.clipsLink && me.clipsStudioUrl) return <ClippingLink url={me.clipsStudioUrl} />;
-  if (me && !me.clipping) return <Navigate to="/" replace />;
+  if (me && !me.clipping) return <ClippingNotSetUp />;
   return <ClippingTab />;
+}
+
+/**
+ * The Clipping button is in every studio's main nav (owner, 21 Dec 2026), so a studio whose registry
+ * has no Clipping yet shows this card instead of sending her Home: the button never goes nowhere.
+ */
+function ClippingNotSetUp() {
+  return (
+    <div className="page clipping" data-clipping-not-set-up>
+      <PageHead title="Clipping" lede="Paid campaigns that let you clip, the clips cut for them, and what they have earned." />
+      <section className="card">
+        <h2 className="card-title">Clipping is not set up in this studio yet</h2>
+        <p>Nothing is found, cut or posted here. Clipping is switched on in the studio's setup, not here, and this page fills in once it is.</p>
+      </section>
+      <HelpButton guide="clipping" />
+    </div>
+  );
 }
 
 function ClippingLink({ url }: { url: string }) {
@@ -139,6 +156,15 @@ function ClippingTab() {
           {busy === "refresh" ? "Looking…" : "Refresh"}
         </button>
       </PageHead>
+
+      {/* Porch & Party only (registry clipsStudio, upgrade clipsLink off): its own Clipping runs here, and the host's clips studio is one small link away. */}
+      {me?.clipsStudioUrl && !me.clipsLink ? (
+        <p className="hint" data-clips-studio-link>
+          <a href={`${me.clipsStudioUrl}/clipping`} target="_blank" rel="noreferrer">
+            Open your Clips studio
+          </a>
+        </p>
+      ) : null}
 
       {home.loading && !d ? <Skeleton blocks={2} /> : null}
       {home.error ? <Notice tone="bad">{home.error instanceof Error ? home.error.message : "Clipping could not load."} Pull down to try again.</Notice> : null}

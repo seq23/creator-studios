@@ -94,10 +94,17 @@
       "Nothing you chose in Settings changed."
     ]
   },
-  "_upgrades": "The rebuild's new behaviors, each its own switch (shared/upgrades.ts). Owner, 15 Dec 2026: every studio gets the updates together; fewerClips and clipsLink are Porch & Party's own.",
-  "_clipsStudio": "Clipping from the main studio (rebuild phase 5, 15 Dec 2026): the Clipping item links to the host's clips studio, where its on switch lives. Needs upgrade clipsLink; the address comes from studios/clips.json's hostname (scripts/studio.mjs withClipsStudio).",
+  "clipping": {
+    "_why": "Owner, 21 Dec 2026: Clipping in every studio, Porch & Party's own (the host's clips studio stays one small link away). running false: Porch & Party is paused, so nothing is found, cut or posted until she taps the switch on its Clipping tab; approve tap kept (doItForMe false). shared/clipping.ts.",
+    "on": true,
+    "running": false,
+    "doItForMe": false,
+    "scoreFloor": 60
+  },
+  "_upgrades": "The rebuild's new behaviors, each its own switch (shared/upgrades.ts). Owner, 15 Dec 2026: every studio gets the updates together; fewerClips is Porch & Party's own (clipsLink is off since 21 Dec 2026); clipBusiness is on in every studio.",
+  "_clipsStudio": "Clipping from the main studio (rebuild phase 5, 15 Dec 2026): the Clipping item could link to the host's clips studio, where its on switch lived (upgrade clipsLink, left OFF since 21 Dec 2026: Porch & Party now has its own Clipping, and the Clipping page shows one small \"Open your Clips studio\" link from this address); the address comes from studios/clips.json's hostname (scripts/studio.mjs withClipsStudio).",
   "clipsStudio": "clips",
-  "upgrades": { "pausePosting": true, "bulkCalendar": true, "postCheck": true, "smartFill": true, "emailDigest": true, "lanes": true, "workView": true, "keepPartly": true, "calendarQueue": true, "liveFeedback": true, "brandExamples": true, "longEdit": true, "voiceWhenChosen": true, "fewerClips": true, "clipsLink": true, "pinnedModels": true },
+  "upgrades": { "pausePosting": true, "bulkCalendar": true, "postCheck": true, "smartFill": true, "emailDigest": true, "lanes": true, "workView": true, "keepPartly": true, "calendarQueue": true, "liveFeedback": true, "brandExamples": true, "longEdit": true, "voiceWhenChosen": true, "fewerClips": true, "pinnedModels": true, "clipBusiness": true },
   "sponsorKind": "event",
   "_sponsorKind": "Get it sponsored (23 Oct 2026): a business, so the Brand deals card reads \"Get an event sponsored\" (shared/sponsored.ts).",
   "aiBudget": 2500,
