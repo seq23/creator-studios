@@ -14,7 +14,7 @@ describe("what a long upload is told before it is sent", () => {
     expect(c.line).toMatch(/47 min/);
     expect(c.line).toMatch(/short clips/);
     expect(c.line).toMatch(/whole original/);
-    expect(c.line).toMatch(/A full video for YouTube/);
+    expect(c.switchTo).toEqual({ door: "youtube", label: "Post it whole on YouTube instead" });
     expect(c.limits).toBeNull();
   });
   it("the full-video door says it stays long, undoable, and shows the posting limits", () => {
@@ -23,6 +23,7 @@ describe("what a long upload is told before it is sent", () => {
     expect(c.line).toMatch(/undo/);
     expect(c.limits).toMatch(/3 minutes or less/);
     expect(c.limits).toMatch(/Buffer/);
+    expect(c.switchTo.door).toBe("new");
     expect(c.limits).not.toMatch(/verified/); // 11 min is under YouTube's 15 minute limit
   });
   it("the 15 minute verification note appears only above 15 minutes (boundary)", () => {

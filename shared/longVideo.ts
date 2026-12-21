@@ -6,8 +6,8 @@
 //    original is kept either way (worker/lib/fullVideo.ts retention) and a trim is a plan, never a cut
 //    of the file (jobs/longedit.py), so it can be undone.
 //  - Posting limits: Buffer posts a vertical video of 3 minutes or less to YouTube as a Short; a longer or
-//    landscape one is a guided upload in YouTube Studio, because YouTube lets apps post Shorts only
-//    (FULL_VIDEO door text, introspected 26 Sep 2026; developers.buffer.com).
+//    landscape one is an upload you do yourself (guides/post-a-full-video.md), unless the studio has its own YouTube connection
+//    (guides/connect-youtube-full-videos.md); Buffer posts only Shorts to YouTube (developers.buffer.com).
 //  - YouTube's own rule (support.google.com/youtube/answer/71673): a channel that has not verified its phone
 //    number can upload videos up to 15 minutes; longer needs the verification at youtube.com/verify.
 export const LONG_MINUTES = 10;
@@ -21,6 +21,8 @@ export interface LongChoice {
   line: string;
   /** What YouTube and Buffer will and will not do with a video this long, plain words. */
   limits: string | null;
+  /** The one-tap switch to the other way to handle this video (the door picker sits under "More options", so the note carries it). */
+  switchTo: { door: "new" | "youtube"; label: string };
 }
 
 export function minutesLabel(seconds: number): string {
@@ -37,12 +39,14 @@ export function longChoice(longestSeconds: number | null, door: DumpDoor): LongC
     const verify = minutes > YOUTUBE_UNVERIFIED_MAX_MINUTES ? ` YouTube only accepts a video over ${YOUTUBE_UNVERIFIED_MAX_MINUTES} minutes from a channel whose phone number is verified (youtube.com/verify).` : "";
     return {
       line: `This video runs ${len}. It stays long: posted whole, never cut up. Your whole original is kept untouched, and you can undo any trim.`,
-      limits: `At ${BUFFER_SHORT_MAX_MINUTES} minutes or less and vertical it posts through Buffer. Longer or landscape, you upload it yourself in two taps, because YouTube only lets apps post Shorts.${verify}`,
+      switchTo: { door: "new", label: "Cut it into short clips instead" },
+      limits: `At ${BUFFER_SHORT_MAX_MINUTES} minutes or less and vertical it posts through Buffer. Longer or landscape, it goes up through your own YouTube connection if you have set one up; if not, you upload it yourself after you approve it, because Buffer only posts Shorts to YouTube.${verify}`,
     };
   }
   if (door === "recycle") return null;
   return {
-    line: `This video runs ${len}. We cut it into short clips and keep your whole original untouched. To post it whole on YouTube instead, pick "A full video for YouTube" above.`,
+    line: `This video runs ${len}. We cut it into short clips and keep your whole original untouched.`,
     limits: null,
+    switchTo: { door: "youtube", label: "Post it whole on YouTube instead" },
   };
 }
