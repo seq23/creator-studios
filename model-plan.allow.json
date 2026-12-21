@@ -9,6 +9,10 @@
     { "glob": "tests/unit/engine-plan.test.ts", "group": "D", "reason": "unit test fixtures naming the image model the engine plans with, not a caller" },
     { "glob": "shared/models.json", "group": "B", "reason": "the pinned free model table each studio's jobs and Worker read under the pinnedModels upgrade (rebuild phase 6): customer product runtime pending her ruling" },
     { "glob": "tests/unit/phase6-models.test.ts", "group": "D", "reason": "unit test fixtures naming the pinned models and endpoints the phase 6 tests check, not a caller" },
-    { "glob": "jobs/tests/test_pinned_models.py", "group": "D", "reason": "unit test fixtures naming the pinned models and endpoint the phase 6 job tests check against fakes, not a caller" }
+    { "glob": "jobs/tests/test_pinned_models.py", "group": "D", "reason": "unit test fixtures naming the pinned models and endpoint the phase 6 job tests check against fakes, not a caller" },
+    { "glob": "jobs/tests/test_ai_ladder.py", "group": "D", "reason": "unit test fixtures naming a model id the job tests check against fakes, not a caller" },
+    { "glob": "jobs/tests/test_free_chain.py", "group": "D", "reason": "unit test fixtures naming a model id the job tests check against fakes, not a caller" },
+    { "glob": "jobs/tests/test_openrouter_deadline.py", "group": "D", "reason": "unit test fixtures naming a model id the job tests check against fakes, not a caller" },
+    { "glob": "jobs/tests/test_openrouter_key_order.py", "group": "D", "reason": "unit test fixtures naming a model id the job tests check against fakes, not a caller" }
   ]
 }
