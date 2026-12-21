@@ -10,6 +10,7 @@
 // Every voice over is her cloned voice, i.e. AI-generated audio: narrations.ai_generated, and the
 // post is disclosed through Buffer's isAiGenerated (worker/services/buffer.ts postMetadata).
 // Auto off, or no voice yet: nothing happens, quietly (the switch says "Record your voice first").
+import { storageHold } from "./storage";
 import type { Env } from "../env";
 import { getSetting, recordEvent, setHealth } from "./db";
 import { newId } from "./ids";
@@ -228,6 +229,7 @@ export async function clipForScript(env: Env, clipId: string): Promise<TargetCli
 /** Make the voice overs for these clips and start ONE voice job run for all of them. */
 async function voiceClips(env: Env, items: { clip: TargetClip; script: string; auto: boolean; camera?: UnderVoice | null }[]): Promise<{ batch: string | null; premium: number; builtIn: number }> {
   if (!items.length) return { batch: null, premium: 0, builtIn: 0 };
+  if (storageHold(env)) return { batch: null, premium: 0, builtIn: 0 };
   const batch = newId("vb");
   // A stock voice is spoken on the job runner; the premium engine clones HER voice, so it is skipped then.
   const stock = await stockVoice(env);

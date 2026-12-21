@@ -23,7 +23,7 @@ import { log } from "./log";
 import { gbWords } from "@shared/bytes";
 import { RAW_RETENTION_DAYS, RAW_WARN_DAYS } from "@shared/constants";
 import { budgetPlan, briefArchiveDue, clipFileAction, dealArchiveDue, dumpArchiveDue, filesPlace, HOST_STORAGE, STORAGE, storageLight, storageLimitBytes, TIDY, voiceArchiveDue, type BudgetCandidate, type FilesPlace } from "../domain/tidy";
-import { layersOf, mayClear, OWN_STORAGE_NEEDED_WORDS } from "../services/s3files";
+import { layersOf, mayClear, OWN_STORAGE_NEEDED_WORDS, STORAGE_UNSURE_WORDS } from "../services/s3files";
 
 export interface StorageKind {
   key: "clips_posted" | "clips_waiting" | "clips_drafts" | "clips_rejected" | "full_videos" | "raw" | "voice" | "music" | "docs" | "other";
@@ -133,14 +133,18 @@ export async function storageReport(env: Env): Promise<StorageReport> {
   const free = Math.max(0, limit - used);
   const line =
     place === "none"
-      ? "No storage yet: add your own to upload"
+      ? env.FILES_UNSURE === "1"
+        ? "Your storage settings could not be read: nothing was removed"
+        : (m?.host_bytes ?? 0) > 0
+          ? `No storage connected yet: connect yours to upload. ${gbWords(m!.host_bytes!)} from before is still here and opens as always`
+          : "No storage connected yet: connect yours to upload"
       : place === "own"
         ? `${gbWords(used)} of your free 10 GB used · ${gbWords(free)} free`
         : `${gbWords(used)} of ${gbWords(limit)} shared storage used · ${gbWords(free)} free`;
   return {
     place,
     own: place === "own" ? await ownStorageView(env) : null,
-    host_left_bytes: place === "own" ? (m?.host_bytes ?? 0) : 0,
+    host_left_bytes: place !== "host" ? (m?.host_bytes ?? 0) : 0,
     used_bytes: used,
     limit_bytes: limit,
     budget_bytes: Math.floor(limit * STORAGE.redAt),
@@ -235,9 +239,20 @@ export async function countNewFile(env: Env, bytes: number): Promise<void> {
 
 /** A job may not start writing on the host's shared storage once the studio's share is full. Null = fine. */
 export async function jobOutputRefusal(env: Env): Promise<string | null> {
+  if (filesPlace(env) === "none") return env.FILES_UNSURE === "1" ? `STORAGE_UNSURE: ${STORAGE_UNSURE_WORDS}` : `NO_STORAGE: ${OWN_STORAGE_NEEDED_WORDS}`;
   if (filesPlace(env) !== "host") return null;
   const r = await storageReport(env);
   return r.used_bytes >= r.limit_bytes ? `SHARE_FULL: ${gbWords(r.used_bytes)} of ${gbWords(r.limit_bytes)} shared storage is used` : null;
+}
+
+/**
+ * The plain words when this studio has nowhere to save a NEW file (no storage connected, or her
+ * settings could not be read), else null. Every writer that makes a file calls this first, before it
+ * spends a model call or makes a row it could not finish.
+ */
+export function storageHold(env: Env): string | null {
+  if (filesPlace(env) !== "none") return null;
+  return env.FILES_UNSURE === "1" ? STORAGE_UNSURE_WORDS : OWN_STORAGE_NEEDED_WORDS;
 }
 
 /**
@@ -249,7 +264,7 @@ export async function jobOutputRefusal(env: Env): Promise<string | null> {
 export async function uploadRefusal(env: Env, bytes: number): Promise<{ status: 409; error: string; fix_guide: string } | null> {
   const place = filesPlace(env);
   if (place === "own") return null;
-  if (place === "none") return { status: 409, error: OWN_STORAGE_NEEDED_WORDS, fix_guide: "own-storage" };
+  if (place === "none") return { status: 409, error: env.FILES_UNSURE === "1" ? STORAGE_UNSURE_WORDS : OWN_STORAGE_NEEDED_WORDS, fix_guide: "own-storage" };
   const r = await storageReport(env);
   const dayAgo = new Date(Date.now() - 86400_000).toISOString();
   const inFlight = await env.DB.prepare(
@@ -416,8 +431,8 @@ export async function enforceBudget(env: Env, now = new Date()): Promise<{ clear
 /** The Storage light from the full report: yellow at 70%, red at 90% (the budget could not get under it). */
 export async function storageHealth(env: Env): Promise<StorageReport> {
   const r = await storageReport(env);
-  if (r.place === "none") {
-    await setHealth(env.DB, "Storage", "yellow", "No storage yet. Add your own in Settings → Storage to upload videos and photos", "own-storage");
+  if (r.place === "none" && env.FILES_UNSURE !== "1") {
+    await setHealth(env.DB, "Storage", "yellow", `No storage connected yet. Connect yours in Settings → Storage to upload videos and photos${r.host_left_bytes > 0 ? "; your files from before still open" : ""}`, "own-storage");
     return r;
   }
   if (env.FILES_UNSURE === "1") {
