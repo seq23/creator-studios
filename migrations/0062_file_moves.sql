@@ -9,6 +9,7 @@ CREATE TABLE file_moves (
   state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'copying', 'verifying', 'verified', 'failed', 'gone')),
   content_type TEXT,
   upload_id TEXT,
+  host_etag TEXT,                      -- the old copy's etag when its copy began: a change mid-copy starts the file over
   parts TEXT NOT NULL DEFAULT '[]',   -- JSON [{n, etag, sha}] copied so far
   verify_n INTEGER NOT NULL DEFAULT 0, -- parts read back and matched so far
   lease_until TEXT,                    -- one worker at a time per file

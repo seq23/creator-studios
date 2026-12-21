@@ -14,6 +14,7 @@ import { recheckElevenLabs } from "../lib/premiumVoice";
 import { fullVideoRetention } from "../lib/fullVideo";
 import { clipFileRules, enforceBudget, measureStorage, storageHealth, tidyDaily } from "../lib/storage";
 import { CLIP_RETENTION_AFTER_POST_DAYS, TIME_TO_DUMP_REPEAT_DAYS } from "@shared/constants";
+import { continueMove } from "../lib/moveFiles";
 import { originalsRetention, RETENTION_LIGHT } from "../lib/retention";
 
 export async function dailyMaintenance(env: Env): Promise<void> {
@@ -33,6 +34,8 @@ export async function dailyMaintenance(env: Env): Promise<void> {
   await clipFileRules(env);
   await enforceBudget(env);
   await storageHealth(env);
+  // A "Move my files" she started carries on by itself, a few files a day at least; it never starts one.
+  await continueMove(env).catch((e) => log.error("move.daily_failed", { err: e instanceof Error ? e.name : "error" }));
   await tidyDaily(env);
   // Email + job runner + clip cutting lights exist from the first day, before any hourly run.
   await serviceHealthRows(env);

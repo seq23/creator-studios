@@ -5,6 +5,9 @@
 //   POST /api/archive/:kind/:id          kind: dump | deal | brief | voice
 //   POST /api/archive/:kind/:id/restore
 //   GET  /api/archive/storage            the meter (worker/lib/storage.ts storageReport)
+//   GET  /api/archive/storage/move       Move my files: how far it is (worker/lib/moveFiles.ts)
+//   POST /api/archive/storage/move/start list the old storage and queue every file (owner)
+//   POST /api/archive/storage/move/step  copy and check the next files (owner; nothing is deleted)
 //   POST /api/archive/storage/measure    list the bucket now, then the meter
 //   PATCH /api/archive/tidy              { on: boolean }
 //   POST /api/archive/storage/own/test   Use your own storage: Test connection (write, read, delete a probe; nothing saved)
@@ -17,6 +20,7 @@ import { recordEvent, setSetting } from "../lib/db";
 import { fail, readJson } from "../lib/http";
 import { nowIso } from "../lib/ids";
 import { log } from "../lib/log";
+import { currentTarget, moveView, startMove, stepMove } from "../lib/moveFiles";
 import { measureStorage, storageHealth, storageReport } from "../lib/storage";
 import { FILES, HOST_STORAGE, STORAGE, TIDY } from "../domain/tidy";
 import { saveConnection } from "../lib/connections";
@@ -93,6 +97,22 @@ archive.post("/storage/own/remove", requireOwner, async (c) => {
   await recordEvent(c.env.DB, "storage.own_removed", null, {}, c.get("user").email);
   log.info("storage.own_removed");
   return c.json({ ok: true });
+});
+
+// Move my files: copy what is still on the old storage into hers, checking every file. Owner only. The
+// list, the sizes and the target all come from the Worker, never from the browser. Nothing here deletes.
+archive.get("/storage/move", requireOwner, async (c) => c.json(await moveView(c.env)));
+archive.post("/storage/move/start", requireOwner, async (c) => {
+  const target = await currentTarget(c.env);
+  if (!target) return c.json(await moveView(c.env, "Connect your storage first (Settings → Storage), then move your files."), 409);
+  const v = await startMove(c.env, target);
+  await recordEvent(c.env.DB, "storage.move_started", null, { files: v.total }, c.get("user").email);
+  return c.json(v);
+});
+archive.post("/storage/move/step", requireOwner, async (c) => {
+  const target = await currentTarget(c.env);
+  if (!target) return c.json(await moveView(c.env, "Connect your storage first (Settings → Storage), then move your files."), 409);
+  return c.json(await stepMove(c.env, target));
 });
 
 archive.post("/storage/measure", async (c) => {

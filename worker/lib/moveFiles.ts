@@ -39,7 +39,7 @@ export interface MoveView {
   old_copies_untouched: true;
 }
 
-type Row = { key: string; size_bytes: number; state: string; content_type: string | null; upload_id: string | null; parts: string; verify_n: number };
+type Row = { key: string; size_bytes: number; state: string; content_type: string | null; upload_id: string | null; host_etag: string | null; parts: string; verify_n: number };
 type PartRec = { n: number; etag: string; sha: string };
 
 function buckets(env: Env): { host: R2Bucket; own: R2Bucket } | null {
@@ -134,14 +134,14 @@ export async function startMove(env: Env, target: string): Promise<MoveView> {
   // Anything queued that the old storage no longer holds was cleared by the normal clear-out: not moved, not failed.
   const rows = await env.DB.prepare("SELECT key FROM file_moves WHERE state IN ('pending','copying','verifying','failed')").all<{ key: string }>();
   for (const r of rows.results) if (!found.has(r.key)) await env.DB.prepare("UPDATE file_moves SET state = 'gone', error = NULL, updated_at = ? WHERE key = ?").bind(at, r.key).run();
-  await env.DB.prepare("UPDATE file_moves SET state = 'pending', error = NULL, upload_id = NULL, parts = '[]', verify_n = 0, lease_until = NULL, updated_at = ? WHERE state = 'failed'").bind(at).run();
+  await env.DB.prepare("UPDATE file_moves SET state = 'pending', error = NULL, upload_id = NULL, host_etag = NULL, parts = '[]', verify_n = 0, lease_until = NULL, updated_at = ? WHERE state = 'failed'").bind(at).run();
   log.info("move.started", { files: found.size });
   return moveView(env);
 }
 
 async function claim(env: Env): Promise<Row | null> {
   const now = nowIso();
-  const row = await env.DB.prepare("SELECT key, size_bytes, state, content_type, upload_id, parts, verify_n FROM file_moves WHERE state IN ('pending','copying','verifying') AND (lease_until IS NULL OR lease_until < ?) ORDER BY updated_at LIMIT 1")
+  const row = await env.DB.prepare("SELECT key, size_bytes, state, content_type, upload_id, host_etag, parts, verify_n FROM file_moves WHERE state IN ('pending','copying','verifying') AND (lease_until IS NULL OR lease_until < ?) ORDER BY updated_at LIMIT 1")
     .bind(now)
     .first<Row>();
   if (!row) return null;
@@ -166,14 +166,17 @@ async function work(env: Env, b: { host: R2Bucket; own: R2Bucket }, row: Row, bu
   let size = head.size;
   let parts: PartRec[] = JSON.parse(row.parts || "[]");
   let uploadId = row.upload_id;
-  if (size !== row.size_bytes && (parts.length || uploadId)) {
+  const etag = head.etag ?? null;
+  const changed = size !== row.size_bytes || (!!row.host_etag && !!etag && row.host_etag !== etag);
+  if (changed && (parts.length || uploadId)) {
     // changed on the old storage while we were copying: start this file again
     if (uploadId) await b.own.resumeMultipartUpload(key, uploadId).abort().catch(() => undefined);
     parts = [];
     uploadId = null;
-    await env.DB.prepare("UPDATE file_moves SET state = 'pending', upload_id = NULL, parts = '[]', verify_n = 0, size_bytes = ? WHERE key = ?").bind(size, key).run();
-  } else if (size !== row.size_bytes) {
-    await env.DB.prepare("UPDATE file_moves SET size_bytes = ? WHERE key = ?").bind(size, key).run();
+    await env.DB.prepare("UPDATE file_moves SET state = 'pending', upload_id = NULL, parts = '[]', verify_n = 0, size_bytes = ?, host_etag = ? WHERE key = ?").bind(size, etag, key).run();
+    row = { ...row, state: "pending", verify_n: 0 };
+  } else {
+    await env.DB.prepare("UPDATE file_moves SET size_bytes = ?, host_etag = COALESCE(host_etag, ?) WHERE key = ?").bind(size, etag, key).run();
   }
   const contentType = head.httpMetadata?.contentType ?? row.content_type ?? undefined;
   let used = 0;
