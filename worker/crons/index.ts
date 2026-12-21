@@ -17,6 +17,7 @@ import { monthlyNicheRefresh } from "../lib/niche";
 import { pollEditorJobs } from "../lib/editorJobs";
 import { dailyBrandRefresh } from "./deals";
 import { dailyClipping, retryUnreadDiscovery } from "../lib/clipping";
+import { readPostViews } from "../lib/postViews";
 import { refreshPublicStats } from "../lib/publicStats";
 import { youtubeDirectSync } from "../lib/youtubeDirect";
 import { photoPostsTick, photoStopLights } from "../lib/photoPosts";
@@ -104,6 +105,8 @@ export async function runCron(env: Env, cron: string): Promise<void> {
       await dailyBrandRefresh(env);
       // Clipping: re-score by the clock and find campaigns (only while its switch is on; worker/lib/clipping.ts).
       await dailyClipping(env).catch(() => log.warn("cron.clipping_failed"));
+      // View counts for what went out through Buffer, read once a day (worker/lib/postViews.ts).
+      await readPostViews(env).catch(() => log.warn("cron.post_views_failed"));
     } else if (lane === "weekly") {
       await weekly(env);
       await weeklyBriefAdjust(env);
