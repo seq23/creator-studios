@@ -38,7 +38,7 @@ On lets the research search more of the web. It's free either way.
 <!-- route: /settings -->
 <!-- target: label.switch:has-text("Weekly recap email") -->
 
-Every Monday: last week's posts, what worked and your follow-ups. When your studio sends one email a day, this rides in Monday's email instead of coming on its own.
+Every Monday: last week's posts, what worked and your follow-ups. When your studio puts its emails together, this rides in Monday's email instead of coming on its own.
 
 ## Music bed
 
@@ -56,7 +56,7 @@ Plays your own song quietly under clips. It turns on when you add a song under *
 
 Change the address under **Emails go to** and tap **Save**.
 
-When your studio has it, **One email a day** puts everything in one email, only on days with news, at the hour you pick. Sign-in codes come at once, and so does anything you ask for with a button. "Posting stopped" leads that day's email, never an email of its own. A reminder like "Time to dump" only rides along on a day that has real news. Under **Posting**, **Posting on** stops every post at once when you turn it off, and **Hashtags you allow** is the only list of hashtags that ever goes out.
+When your studio has it, **One email a week** puts everything in one Monday email, only when there is news, at the hour you pick. Between Mondays you only get an email when something really needs you: a post that did not go out, an account that needs reconnecting so posts can go out, or the last reminder before original files are cleared. Sign-in codes come at once, and so does anything you ask for with a button. Rather hear every day? Pick **Each day**. Under **Posting**, **Posting on** stops every post at once when you turn it off, and **Hashtags you allow** is the only list of hashtags that ever goes out.
 
 ## Add a helper
 

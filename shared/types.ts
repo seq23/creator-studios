@@ -267,7 +267,7 @@ export interface SettingsShape {
   posting_on: boolean;
   /** The brand's approved hashtags (upgrades.postCheck). Empty = any tag that is not generic. */
   approved_hashtags: string[];
-  /** The one digest email (upgrades.emailDigest): the local hour it goes, and every day or Mondays only. */
+  /** The one digest email (upgrades.emailDigest): the local hour it goes, and Mondays (the default) or every day. */
   digest_hour: number;
   digest_days: "daily" | "monday";
   /** Long YouTube videos (upgrades.longEdit): edited or whole, and whether a hook starts them. */

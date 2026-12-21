@@ -6,7 +6,7 @@ import type { Env } from "../env";
 import { newId } from "./ids";
 import { parseUpgrades } from "@shared/upgrades";
 
-/** Kinds that mean posting stopped: they lead the day's digest (never a second email). */
+/** Kinds that mean posting stopped: they lead the digest, and on a weekly studio they are the reason to write before Monday. A mail may say otherwise (`urgent`). */
 export const URGENT_KINDS = new Set(["posting_problem", "connection_needs_you"]);
 /** Nudges: they ride a day that has real news but never make one, and a stale one is expired unsent. */
 export const NUDGE_KINDS = new Set(["time_to_dump", "niche_note"]);
@@ -20,6 +20,8 @@ export interface QueueableMail {
   text: string;
   refId?: string | null;
   requested?: boolean;
+  /** Needs her before the next weekly digest; when unset, URGENT_KINDS decides. */
+  urgent?: boolean;
 }
 
 /**
@@ -34,7 +36,7 @@ export async function queueForDigest(env: Env, mail: QueueableMail): Promise<str
   // The body without its first line (the title, which is the subject again).
   const body = mail.text.replace(/\r/g, "").split("\n").slice(1).join("\n").trim().slice(0, 4000);
   await env.DB.prepare("INSERT INTO digest_items (id, kind, urgent, subject, body, ref_id) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(id, mail.kind, URGENT_KINDS.has(mail.kind) ? 1 : 0, mail.subject.slice(0, 200), body, mail.refId ?? null)
+    .bind(id, mail.kind, (mail.urgent ?? URGENT_KINDS.has(mail.kind)) ? 1 : 0, mail.subject.slice(0, 200), body, mail.refId ?? null)
     .run();
   for (const to of mail.to) {
     await env.DB.prepare("INSERT INTO emails_sent (id, kind, to_email, subject, ref_id, provider_id) VALUES (?, ?, ?, ?, ?, ?)")
