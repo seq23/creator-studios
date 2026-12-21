@@ -30,6 +30,7 @@ import { readSettings } from "./settings";
 import { csvEntries, isZip, listZip, looksLikeXlsx, readZipEntry } from "../lib/unzip";
 import { publicStatsView, refreshInstagramPublic, refreshPublicStats, refreshYouTubePublic, saveInstagramManual, parseChannelInput } from "../lib/publicStats";
 import { readJson } from "../lib/http";
+import { sentPostsView } from "../lib/postViews";
 
 export const stats = new Hono<{ Bindings: Env; Variables: Vars }>();
 stats.use("*", requireUser);
@@ -72,6 +73,7 @@ stats.get("/", async (c) => {
   return c.json({
     accounts,
     topClips,
+    sent: await sentPostsView(c.env),
     bestTimes,
     bestRecipes,
     learning,

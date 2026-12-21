@@ -2,7 +2,7 @@
 title: "Read your Stats: what's working"
 group: everyday
 screen: stats
-last_checked: 2026-09-26
+last_checked: 2026-12-21
 keywords: stats, views, followers, best time to post, top videos, analytics, what's working, numbers
 ---
 
@@ -19,6 +19,8 @@ Followers and average views for each app, with the date and where each came from
 <!-- target: section:has(#top-h) -->
 
 Your best videos by views. Tap one to open it.
+
+Just above, **What you posted** lists every clip and photo post that went out through Buffer, with its views and the time we last read it. Buffer is read once a day, so a post shows “No views reported yet” for its first day or so. Buffer shows 0 when a network hasn’t shared a number, so we never show that as 0. If Buffer can’t be read, the list says so and keeps the last numbers it had.
 
 ## Best times
 

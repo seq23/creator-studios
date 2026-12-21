@@ -84,3 +84,24 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Letter F: what you posted, with the numbers read back from Buffer. */
+.stats-sent-row {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.stats-sent-num {
+  min-width: 0;
+  max-width: 100%;
+  text-align: right;
+  gap: 2px;
+}
+@media (max-width: 480px) {
+  .stats-sent-row .grow {
+    flex-basis: 100%;
+  }
+  .stats-sent-num {
+    align-items: flex-start;
+    text-align: left;
+  }
+}

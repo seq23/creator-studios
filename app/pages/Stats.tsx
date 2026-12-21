@@ -25,6 +25,8 @@ interface StatsData {
   connections: { service: string; status: string; last_ok_at: string | null; meta: Record<string, unknown> }[];
   job: { id: string; status: string; safe_error: string | null; created_at: string } | null;
   recapOn: boolean;
+  /** What went out through Buffer and the numbers read back from it once a day (letter F). */
+  sent?: SentData;
   public: {
     youtube: { state: string; checked_at: string; subscribers?: number; views?: number; videos?: number; read?: number } | null;
     youtubeChannel: { id: string; title: string; handle: string | null; source: "buffer" | "typed" | "search" } | null;
@@ -34,6 +36,39 @@ interface StatsData {
     instagramReminder: boolean;
   };
 }
+
+interface SentPost {
+  kind: "clip" | "photo";
+  id: string;
+  platform: string;
+  title: string;
+  url: string | null;
+  sent_at: string;
+  state: "numbers" | "no_numbers_yet" | "not_found" | "unread";
+  views: number | null;
+  views_basis: "views" | "impressions" | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  read_at: string | null;
+}
+interface SentData {
+  posts: SentPost[];
+  status: { ok: boolean; kind: string | null; at: string; ok_at: string | null } | null;
+}
+
+const SENT_PLATFORM: Record<string, string> = { ...PLATFORM_LABEL, facebook: "Facebook", pinterest: "Pinterest" };
+
+/** Why the daily read could not check, in plain words. A failure never shows as zero views. */
+const SENT_FAIL: Record<string, string> = {
+  no_access: "Your Buffer key can’t read view counts. Make a new key in Buffer’s API settings that includes insights access and paste it under More → Connections.",
+  bad_key: "Buffer refused the key we have, so we couldn’t check your views. Paste a fresh key under More → Connections.",
+  rate_limited: "Buffer asked us to slow down, so we couldn’t check your views. We’ll try again tomorrow.",
+  low_budget: "We skipped today’s check so Buffer has room to send your posts. We’ll look again in a few days.",
+  not_ready: "We’re still getting your Buffer channels ready, so we couldn’t check your views yet.",
+  unavailable: "Buffer didn’t answer, so we couldn’t check your views. We’ll try again tomorrow.",
+};
 
 /** What the YouTube card says about the public numbers, in plain words. */
 const YT_STATE: Record<string, string> = {
@@ -49,6 +84,88 @@ const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const hour = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "am" : "pm"}`;
 const num = (n: number) => n.toLocaleString();
 const SERVICE: Record<Platform, string> = { instagram: "meta", youtube: "google", tiktok: "tiktok" };
+
+/** Every post that went out through Buffer, with the numbers read back once a day. Unknown is never shown as 0. */
+function SentSection({ sent }: { sent: SentData | undefined }) {
+  if (!sent) return null;
+  const st = sent.status;
+  const failed = st && !st.ok ? (SENT_FAIL[st.kind ?? ""] ?? SENT_FAIL.unavailable) : null;
+  return (
+    <section className="section" aria-labelledby="sent-h">
+      <h2 id="sent-h">What you posted</h2>
+      {failed ? (
+        <Notice tone="warn">
+          <span data-views-status={st?.kind ?? "failed"}>
+            <strong>Couldn’t check your views {ago(st?.at)}.</strong> {failed}
+            {st?.ok_at ? ` The numbers below are from ${ago(st.ok_at)}.` : ""}
+          </span>
+        </Notice>
+      ) : null}
+      {sent.posts.length === 0 ? (
+        <p className="soft" data-sent-empty>
+          No posts yet. Clips and photo posts you send through Buffer show here, with their numbers, from the day after they go out.
+        </p>
+      ) : (
+        <Card className="flat">
+          <ul className="list stats-top" data-sent-list>
+            {sent.posts.map((p) => (
+              <li key={`${p.kind}-${p.id}`} className="list-row stats-sent-row">
+                <div className="grow">
+                  <div className="title stats-ellipsis">{p.title || (p.kind === "clip" ? "Untitled video" : "Photo post")}</div>
+                  <div className="meta">
+                    {SENT_PLATFORM[p.platform] ?? p.platform} · {p.kind === "clip" ? "video" : "photos"} · {fmtDate(p.sent_at)}
+                  </div>
+                </div>
+                <SentNumbers p={p} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      <p className="hint">
+        Numbers come from Buffer, read once a day. Buffer shows 0 when a network hasn’t shared a number, so we say “no views reported yet” instead of 0.
+        {st?.ok_at ? ` Last checked ${ago(st.ok_at)}.` : ""}
+      </p>
+    </section>
+  );
+}
+
+function SentNumbers({ p }: { p: SentPost }) {
+  if (p.state === "unread") {
+    return (
+      <div className="stats-views stats-sent-num" data-state="unread">
+        <span className="meta">Not read yet</span>
+      </div>
+    );
+  }
+  if (p.state === "not_found") {
+    return (
+      <div className="stats-views stats-sent-num" data-state="not_found">
+        <span className="meta">Not found in Buffer</span>
+        <span className="meta">checked {ago(p.read_at)}</span>
+      </div>
+    );
+  }
+  if (p.state === "no_numbers_yet" || p.views === null) {
+    const extra = [p.likes !== null ? `${num(p.likes)} likes` : null, p.comments !== null ? `${num(p.comments)} comments` : null].filter(Boolean).join(" · ");
+    return (
+      <div className="stats-views stats-sent-num" data-state="no_numbers_yet">
+        <span className="meta">No views reported yet</span>
+        {extra ? <span className="meta nums">{extra}</span> : null}
+        <span className="meta">read {ago(p.read_at)}</span>
+      </div>
+    );
+  }
+  const extra = [p.likes !== null ? `${num(p.likes)} likes` : null, p.comments !== null ? `${num(p.comments)} comments` : null, p.shares !== null ? `${num(p.shares)} shares` : null, p.saves !== null ? `${num(p.saves)} saves` : null].filter(Boolean).join(" · ");
+  return (
+    <div className="stats-views stats-sent-num" data-state="numbers">
+      <strong className="nums">{num(p.views)}</strong>
+      <span className="meta">{p.views_basis === "impressions" ? "impressions" : "views"}</span>
+      {extra ? <span className="meta nums">{extra}</span> : null}
+      <span className="meta">read {ago(p.read_at)}</span>
+    </div>
+  );
+}
 
 export function Stats() {
   const toast = useToast();
@@ -195,6 +312,8 @@ export function Stats() {
               </div>
             </Card>
           </section>
+
+          <SentSection sent={data.sent} />
 
           <div className="stats-split">
             <section className="section" aria-labelledby="top-h">
