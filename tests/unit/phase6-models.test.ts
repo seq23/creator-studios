@@ -105,7 +105,7 @@ describe("the pinned model table (shared/models.json)", () => {
       }
       expect(allowedCloudflareModel(CLOUDFLARE_PINNED[job]), job).toBe(CLOUDFLARE_PINNED[job]);
     }
-    expect(OPENROUTER_PINNED.frames[0]).toBe("google/gemma-4-26b-a4b-it:free");
+    expect(OPENROUTER_PINNED.frames[0]).toBe("nvidia/nemotron-3.5-super-vl:free"); // bench 21 Dec 2026: answered every batch
     expect(CLOUDFLARE_PINNED).toEqual({ words: "@cf/openai/gpt-oss-120b", frames: "@cf/google/gemma-4-26b-a4b-it" });
   });
 
@@ -129,7 +129,7 @@ describe("the pinned model table (shared/models.json)", () => {
   it("the jobs read the same file (jobs/ai.py), and no job still names a model outside its ladder for a pinned studio", () => {
     const ai = readFileSync(path.join(root, "jobs/ai.py"), "utf8");
     expect(ai).toContain('"shared" / "models.json"');
-    expect(ai).toMatch(/def models_for\(kind: str, models: list\[str\]\)/);
+    expect(ai).toMatch(/def models_for\(kind: str, models/);
   });
 });
 
@@ -166,12 +166,12 @@ describe("which studios get pinned models", () => {
 });
 
 describe("what a job spec carries (worker/lib/models.ts)", () => {
-  it("nothing with the upgrade off, even when a Gemini key is set", () => {
-    const env = studio({ GEMINI_API_KEY: "AIza-test" });
-    expect(pinnedModels(env)).toBe(false);
-    expect(geminiKeyFor(env)).toBeNull();
-    expect(aiModelsSpec(env)).toEqual({});
-    expect(workerModels(env)).toBeNull();
+  it("every studio asks the named models, with the upgrade key set or not (root fix B, 21 Dec 2026)", () => {
+    const env = studio({ UPGRADES: ON, GEMINI_API_KEY: "AIza-test" });
+    expect(pinnedModels(env)).toBe(true);
+    expect(geminiKeyFor(env)).toBe("AIza-test");
+    expect(aiModelsSpec(env)).toEqual({ ai_models: { pinned: true, gemini: true }, gemini_key: "AIza-test" });
+    expect(workerModels(env)).toEqual(OPENROUTER_PINNED.words);
   });
 
   it("the pinned flag alone without a key (Gemini skipped), and the key only when set", () => {
@@ -181,14 +181,14 @@ describe("what a job spec carries (worker/lib/models.ts)", () => {
     expect(workerModels(studio({ UPGRADES: ON }))).toEqual(OPENROUTER_PINNED.words);
   });
 
-  it("integration: a signed spec request gets the models and key with the upgrade on, and the spec is unchanged with it off", async () => {
+  it("integration: a signed spec request gets the named models always, and the Gemini key only with the upgrade on", async () => {
     const on = await specOf(studio({ UPGRADES: ON, GEMINI_API_KEY: "AIza-test" }));
     expect(on.ai_models).toEqual({ pinned: true, gemini: true });
     expect(on.gemini_key).toBe("AIza-test");
     expect(on.type).toBe("research");
     const off = await specOf(studio({ GEMINI_API_KEY: "AIza-test" }));
-    expect("ai_models" in off).toBe(false);
-    expect("gemini_key" in off).toBe(false);
+    expect(off.ai_models).toEqual({ pinned: true, gemini: false }); // a key without the upgrade never sends text to Gemini
+    expect(off.gemini_key).toBeUndefined();
     expect(off.type).toBe("research");
   });
 });
@@ -222,7 +222,7 @@ describe("Workers AI with a pinned model (worker/lib/freeAi.ts)", () => {
     expect(seen).toEqual(["@cf/openai/gpt-oss-120b", FREE_AI_MODEL]);
   });
 
-  it("integration: the job's model is honored only for a pinned studio and only from the allowlist", async () => {
+  it("integration: the job's model is honored for every studio and only from the allowlist", async () => {
     const run = async (upgrades: string | undefined, model: string) => {
       const seen: string[] = [];
       const ai = { run: async (m: string) => (seen.push(m), { response: "{\"ok\":1}" }) };
@@ -233,7 +233,7 @@ describe("Workers AI with a pinned model (worker/lib/freeAi.ts)", () => {
     expect(await run(ON, "@cf/openai/gpt-oss-120b")).toBe("@cf/openai/gpt-oss-120b");
     expect(await run(ON, "@cf/google/gemma-4-26b-a4b-it")).toBe("@cf/google/gemma-4-26b-a4b-it");
     expect(await run(ON, "@cf/evil/model")).toBe(FREE_AI_MODEL);
-    expect(await run(undefined, "@cf/openai/gpt-oss-120b")).toBe(FREE_AI_MODEL);
+    expect(await run(undefined, "@cf/openai/gpt-oss-120b")).toBe("@cf/openai/gpt-oss-120b");
   });
 });
 
@@ -244,12 +244,13 @@ describe("the Worker's own AI writing (worker/services/openrouter.ts)", () => {
     expect([0, 1, 2].map((a) => modelFor(["a", "b"], a))).toEqual(["a", "b", "a"]);
   });
 
-  it("integration: a pinned studio asks its first pinned model; any other studio still asks openrouter/free", async () => {
+  it("integration: every studio asks its first named model, told not to think; the free router is only the fallback when no list is given", async () => {
     const pinned = await getLlm(await hydrate(studio({ UPGRADES: ON })));
     expect((await pinned.complete({ system: "s", user: "u", json: true })).ok).toBe(true);
     expect(bodies[0]!.model).toBe(OPENROUTER_PINNED.words[0]);
+    expect(bodies[0]!.reasoning).toEqual({ effort: "none" });
     const old = await getLlm(await hydrate(studio()));
     expect((await old.complete({ system: "s", user: "u", json: true })).ok).toBe(true);
-    expect(bodies[1]!.model).toBe(FREE_MODEL);
+    expect(bodies[1]!.model).toBe(OPENROUTER_PINNED.words[0]);
   });
 });

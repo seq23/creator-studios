@@ -40,7 +40,7 @@ class Pages:
         return (200, v) if v is not None else (404, "")
 
 
-def honest(key, payload_for, models, kind):
+def honest(key, payload_for, models, kind, usable=None):
     items = json.loads(payload_for("m")["messages"][1]["content"])["campaigns"]
     out = []
     for it in items:
@@ -90,9 +90,11 @@ class Discover(unittest.TestCase):
         r = run(Pages(), ask=lambda *a, **k: (None, ""))
         self.assertEqual(r["campaigns"], [])
         self.assertEqual([s["stop"] for s in r["stops"]], ["MODEL_UNAVAILABLE"])
+        # 21 Dec 2026: an outage threw every campaign away as "no rights". Now they are not read yet, none dropped.
+        self.assertEqual((r["dropped_no_rights"], r["unread"], sorted(r["unread_ids"])), (0, 2, ["c1", "c2"]))
 
     def test_an_invented_quote_or_link_is_dropped(self):
-        def liar(key, payload_for, models, kind):
+        def liar(key, payload_for, models, kind, usable=None):
             items = json.loads(payload_for("m")["messages"][1]["content"])["campaigns"]
             return json.dumps({"campaigns": [{"id": it["id"], "footage_quote": "The brand grants full rights to clip", "source_url": "https://www.youtube.com/@goodshow"} for it in items]}), "free"
 
@@ -100,11 +102,79 @@ class Discover(unittest.TestCase):
         self.assertEqual(r["campaigns"], [])
         self.assertEqual([s["stop"] for s in r["stops"]], ["NOTHING_FOUND"])
 
-        def wrong_link(key, payload_for, models, kind):
+        def wrong_link(key, payload_for, models, kind, usable=None):
             items = json.loads(payload_for("m")["messages"][1]["content"])["campaigns"]
             return json.dumps({"campaigns": [{"id": it["id"], "footage_quote": "Get paid to clip the podcast", "source_url": "https://evil.test/v"} for it in items]}), "free"
 
         self.assertEqual(run(Pages(), ask=wrong_link)["campaigns"], [])
+
+    def many(self, n):
+        cards = [card(i, f"Get paid to clip the podcast. Clip from here: https://www.youtube.com/@show{i}", rate=1.0 + i / 100) for i in range(1, n + 1)]
+        return Pages(**{"https://cr.test/c/discover": listing(cards)})
+
+    def test_twelve_campaigns_are_asked_in_batches_of_five_and_each_answer_is_checked(self):
+        sizes = []
+
+        def counting(key, payload_for, models, kind, usable=None):
+            sizes.append(len(json.loads(payload_for("m")["messages"][1]["content"])["campaigns"]))
+            return honest(key, payload_for, models, kind, usable)
+
+        r = run(self.many(12), ask=counting)
+        self.assertEqual(sizes, [5, 5, 2])
+        self.assertEqual(len(r["campaigns"]), 12)
+        self.assertEqual(r["unread"], 0)
+
+    def test_a_slow_day_stops_starting_batches_and_reports_what_was_read(self):
+        asked = []
+
+        def answer(key, payload_for, models, kind, usable=None):
+            got = json.loads(payload_for("m")["messages"][1]["content"])["campaigns"]
+            asked.append(len(got))
+            return json.dumps({"campaigns": [{"id": c["id"]} for c in got]}), "m"
+
+        facts = [{"external_id": f"c{i}", "name": "n", "rules_text": "t"} for i in range(12)]
+        ticks = iter([0, 0, D.READ_SECONDS, D.READ_SECONDS])
+        reading, unread = D.read_with_model({}, facts, answer, clock=lambda: next(ticks))
+        self.assertEqual(asked, [5])
+        self.assertEqual(len(reading), 5)
+        self.assertEqual([f["external_id"] for f in unread], [f"c{i}" for i in range(5, 12)])
+
+    def test_a_batch_no_model_answers_is_unread_not_dropped_and_the_others_are_kept(self):
+        calls = []
+
+        def second_fails(key, payload_for, models, kind, usable=None):
+            calls.append(1)
+            return (None, "") if len(calls) == 2 else honest(key, payload_for, models, kind, usable)
+
+        r = run(self.many(12), ask=second_fails)
+        self.assertEqual(len(r["campaigns"]), 7)
+        self.assertEqual((r["unread"], r["dropped_no_rights"]), (5, 0))
+        self.assertEqual(len(r["unread_ids"]), 5)
+        self.assertEqual([s["stop"] for s in r["stops"]], ["SOME_UNREAD"])
+        self.assertTrue(set(r["unread_ids"]).isdisjoint(c["external_id"] for c in r["campaigns"]))
+
+    def test_a_campaign_the_model_skipped_is_unread(self):
+        def skips_last(key, payload_for, models, kind, usable=None):
+            data = json.loads(honest(key, payload_for, models, kind)[0])
+            data["campaigns"] = data["campaigns"][:-1]
+            return json.dumps(data), "free"
+
+        r = run(self.many(5), ask=skips_last)
+        self.assertEqual((len(r["campaigns"]), r["unread"], r["dropped_no_rights"]), (4, 1, 0))
+
+    def test_the_check_refuses_an_answer_about_other_campaigns_or_none(self):
+        seen = {}
+
+        def probe(key, payload_for, models, kind, usable=None):
+            seen["usable"] = usable
+            return None, ""
+
+        run(self.many(3), ask=probe)
+        ok = seen["usable"]
+        self.assertTrue(ok('{"campaigns":[{"id":"c1"}]}'))
+        self.assertFalse(ok('{"campaigns":[{"id":"zzz"}]}'))
+        self.assertFalse(ok('{"campaigns":[]}'))
+        self.assertFalse(ok("not json"))
 
     def test_an_unreadable_list_is_a_stop(self):
         r = run(Pages(**{"https://cr.test/c/discover": "<html>blocked</html>"}))
@@ -114,9 +184,9 @@ class Discover(unittest.TestCase):
         p = Pages()
         seen = []
 
-        def spy(key, payload_for, models, kind):
+        def spy(key, payload_for, models, kind, usable=None):
             seen.extend(it["id"] for it in json.loads(payload_for("m")["messages"][1]["content"])["campaigns"])
-            return honest(key, payload_for, models, kind)
+            return honest(key, payload_for, models, kind, usable)
 
         run(p, ask=spy)
         self.assertEqual(sorted(seen), ["c1", "c2"])

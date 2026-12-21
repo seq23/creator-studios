@@ -73,15 +73,19 @@ class SpecTest(PinnedBase):
 
 
 class OffTest(PinnedBase):
-    def test_without_the_upgrade_the_old_ladder_is_unchanged(self):
-        rec = Recorder([None, None])
+    def test_every_studio_asks_the_named_models_never_the_typed_one(self):
+        """21 Dec 2026: the 'openrouter/free' router was answered by a 1.7B model with no JSON. Whatever
+        list a caller still types, the shared table decides, for a studio with or without the upgrade."""
+        rec = Recorder([None] * 20)
         cloud_args = []
         gem = []
+        A.time.sleep = lambda s: None  # type: ignore[attr-defined]
         out = A.ask_openrouter("k", payload, ["openrouter/free"], "text", usable=lambda s: bool(s), ask=rec, cloud=lambda *a: cloud_args.append(a) or ('{"a":1}', ""), gemini=lambda *a, **k: gem.append(a) or "{}")
-        self.assertEqual(rec.models, ["openrouter/free"])
+        self.assertEqual(rec.models, TABLE["openrouter"]["words"])
+        self.assertNotIn("openrouter/free", rec.models)
         self.assertEqual(gem, [])
-        self.assertEqual(len(cloud_args[0]), 3)  # no model asked of the Worker
-        self.assertEqual(out, ('{"a":1}', A.CLOUDFLARE_TAG))
+        self.assertEqual(cloud_args[0][3], "@cf/openai/gpt-oss-120b")  # the Workers AI model is named for every studio too
+        self.assertEqual(out, ('{"a":1}', "cloudflare:gpt-oss-120b"))
         self.assertEqual(A.CALLS_BY["gemini"], 0)
 
     def test_a_gemini_key_without_the_upgrade_is_never_used(self):
@@ -107,9 +111,9 @@ class PinnedTest(PinnedBase):
     def test_frames_use_the_frames_ladder(self):
         C.set_ai_models({"ai_models": {"pinned": True}})
         rec = Recorder(['{"shots":[]}'])
-        out = A.ask_openrouter("k", payload, ["nvidia/nemotron-3.5-super-vl:free"], "vision", ask=rec)
-        self.assertEqual(rec.models, ["google/gemma-4-26b-a4b-it:free"])
-        self.assertEqual(out[1], "google/gemma-4-26b-a4b-it:free")
+        out = A.ask_openrouter("k", payload, ["whatever:free"], "vision", ask=rec)
+        self.assertEqual(rec.models, [TABLE["openrouter"]["frames"][0]])
+        self.assertEqual(out[1], TABLE["openrouter"]["frames"][0])
         self.assertEqual(A.cloudflare_model("critic"), "@cf/google/gemma-4-26b-a4b-it")
 
     def test_with_a_key_gemini_answers_first_and_openrouter_is_not_touched(self):

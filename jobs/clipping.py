@@ -47,7 +47,6 @@ import protect as PR  # noqa: E402
 import see as V  # noqa: E402
 from common import WORK, Job, log, run, upload_output  # noqa: E402
 
-MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free")
 MAX_SOURCE_S = 3 * 3600
 MAX_SOURCE_BYTES = 3 * 1024**3
 DEFAULT_MIN_S, DEFAULT_MAX_S = 15.0, 60.0
@@ -226,7 +225,7 @@ def ask_moments(spec: dict[str, Any], part: list[Sentence], want: int, lo: float
     notes = str(spec.get("owner_notes") or "")[:6000]  # her notes from the sent-out email (worker/lib/clipNotes.ts)
     user = f"Campaign rules:\n{str(camp.get('rules_text') or '')[:2000]}\n\n{notes + chr(10) + chr(10) if notes else ''}Pick up to {want} clips.\n\nTranscript:\n{lines}"
     payload = {"messages": [{"role": "system", "content": MOMENT_SYSTEM.format(lo=int(lo), hi=int(hi))}, {"role": "user", "content": user}], "max_tokens": 2400, "temperature": 0.2}
-    text, _model = ask(spec.get("llm_key"), lambda model: {**payload, "model": model}, [MODEL], "clip_moments")
+    text, _model = ask(spec.get("llm_key"), lambda model: {**payload, "model": model}, A.models_for("clip_moments"), "clip_moments")
     data = A.first_json(text)
     if not data or not isinstance(data.get("clips"), list):
         return None

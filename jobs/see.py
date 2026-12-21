@@ -44,10 +44,7 @@ HAZARDS = ("face", "house_number", "street_sign", "plate", "written_name")
 UNSURE = "unsure"
 # Under this the model's answer for a shot is not trusted: the shot is "unsure" (never guessed).
 CONFIDENCE_FLOOR = 0.5
-# Free vision models, best first (checked 22 Oct 2026 on openrouter.ai/api/v1/models: free, image
-# input). "openrouter/free" routes a picture to whichever free vision model is up. A 429 / error
-# moves on to the next; VISION_MODELS (comma list) overrides for a run.
-VISION_MODELS = ["nvidia/nemotron-3.5-super-vl:free", "openrouter/free", "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"]
+# The free vision models are named once, in shared/models.json (jobs/ai.py models_for, "frames").
 
 # Calls made to the free models in this job, by kind (reported in the result's engine; the plan
 # budgets 1,000 a day across every studio).
@@ -185,8 +182,7 @@ def image_part(path: Path) -> dict[str, Any]:
 # ---------------------------------------------------------------- the vision model
 
 def vision_models() -> list[str]:
-    env = [m.strip() for m in os.environ.get("VISION_MODELS", "").split(",") if m.strip()]
-    return env or list(VISION_MODELS)
+    return A.models_for("vision")
 
 
 def provider_tag(model: str) -> str:

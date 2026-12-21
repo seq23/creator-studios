@@ -16,3 +16,7 @@ export const jobOfKind = (kind: string): ModelJob => ((table.kinds as Record<str
 
 /** A Workers AI model from the allowlist, or null (the caller keeps its default). */
 export const allowedCloudflareModel = (model: unknown): string | null => (typeof model === "string" && Object.hasOwn(NEURON_RATES, model) ? model : null);
+
+/** Models that think whether asked or not (they refuse "effort none"); every other model is told not to think, so max_tokens is spent on the answer. */
+export const REASONING_MANDATORY: readonly string[] = table.reasoning.mandatory;
+export const isMandatoryReasoning = (model: string): boolean => REASONING_MANDATORY.includes(model);

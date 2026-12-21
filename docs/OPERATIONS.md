@@ -4,8 +4,20 @@ Gotchas moved here from assistant memory on 31 Oct 2026. The rules are in `CLAUD
 list and setup are in `README.md`.
 
 ## Free AI capacity
-- Model calls run on free capacity only. Two free sources are laddered: the studio's free
-  OpenRouter key, then **Workers AI** through the Worker's AI binding.
+- Model calls run on free capacity only, in ONE order for every studio and every job (clip finding,
+  clip making, cutting, long edits; root fix B, 21 Dec 2026): the studio's own Gemini key when it has
+  one, then the **named** OpenRouter free models in `shared/models.json` (never `openrouter/free`: it
+  served a 1.7B model that ran out of tokens thinking and answered nothing), then **Workers AI**
+  through the Worker's AI binding, then an open text model on the GitHub runner's CPU
+  (`TEXT_LOCAL=1`, `jobs/ai.py ask_local_text`; no account, no quota, slow). The list lives only in
+  `shared/models.json`: change a model there, nowhere else. Reasoning models are told not to think
+  (`reasoning.effort none`) so `max_tokens` goes to the answer; the always-thinking ones get a 12,000
+  token floor. A model that answers 400/404/5xx once is skipped for the rest of that job, and the log
+  line says why (`detail`).
+- **Campaign discovery reads 5 campaigns at a time** and checks every answer. A campaign no model
+  could read is kept as "not read yet" (`clip_discovery_runs.unread`), shown on the Clipping tab and
+  tried again by the hourly lane at most 3 times a day, 2 hours apart
+  (`worker/lib/clipping.ts retryUnreadDiscovery`). It is never dropped.
 - **A free-tier OpenRouter key is 50 requests/day**, shared by cut, critic and golden-set jobs; one
   footage dump has needed ~45. Batch calls and lean on the second free source rather than buying
   credits. (An account that once bought $10 of credit gets 1,000/day; a studio's own key may not.)

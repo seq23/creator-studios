@@ -34,7 +34,6 @@ import see as V  # noqa: E402
 from common import WORK, Job, download_input, log, run  # noqa: E402
 from fullvideo import probe, transcript  # noqa: E402
 
-MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free")
 SCENE = 0.3
 FIRST = 2.0
 # The section's lines, in this order (the Brand Profile shows them as she can edit them).
@@ -216,7 +215,7 @@ def main(job: Job, spec: dict[str, Any]) -> dict[str, Any]:
             {"role": "user", "content": json.dumps({"videos": stats, "shot_sheets_saw": seen[:30], "first_two_seconds": look, "first_words": first_words[:10], "her_voice": str((spec.get("profile") or {}).get("voice", ""))[:400]})},
         ],
     }
-    answer, _model = A.ask_openrouter(key, lambda m: {**payload, "model": m}, [MODEL], "text")
+    answer, _model = A.ask_openrouter(key, lambda m: {**payload, "model": m}, A.models_for("text"), "text")
     lines = ai_lines(answer)
     by = "ai" if lines else "rules"
     measured = rules_lines(stats, look)

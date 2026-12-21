@@ -69,7 +69,7 @@ DEFAULT_RECIPES = {
     "montage": {"minS": 15, "maxS": 45},
     "recycle": {"minS": 15, "maxS": 90},
 }
-OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free")
+OPENROUTER_MODEL = A.models_for("text")[0]  # a label only: jobs/ai.py asks every named free model in order
 ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 
@@ -1327,7 +1327,7 @@ def or_text(key: str | None, payload: dict[str, Any], timeout: float = 120, rese
     """A text answer from OpenRouter's free models within the job's budget (jobs/ai.py), counted
     per provider. Raises when none came (the callers fall back to their rules). The moment picker
     passes reserve=A.WORDS_RESERVE so the hook writer and the critic always have calls left."""
-    text, _m = A.ask_openrouter(key, lambda model: {**payload, "model": model}, [str(payload.get("model") or OPENROUTER_MODEL)], "text", timeout=timeout, reserve=reserve)
+    text, _m = A.ask_openrouter(key, lambda model: {**payload, "model": model}, A.models_for("text"), "text", timeout=timeout, reserve=reserve)
     if text is None:
         raise RuntimeError("no answer")
     return text

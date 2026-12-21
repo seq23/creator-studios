@@ -264,7 +264,10 @@ export const CONTENT_REWARDS = {
 } as const;
 
 /** The discovery stops the tab names (each a plain-words line, never a silent empty list). */
-export const DISCOVERY_STOPS = ["ROBOTS_DISALLOW", "LIST_UNREADABLE", "TERMS_CHANGED", "MODEL_UNAVAILABLE", "NOTHING_FOUND"] as const;
+export const DISCOVERY_STOPS = ["ROBOTS_DISALLOW", "LIST_UNREADABLE", "TERMS_CHANGED", "MODEL_UNAVAILABLE", "SOME_UNREAD", "NOTHING_FOUND"] as const;
+/** Campaigns a free model could not read are tried again, at most this many times a day, this far apart. */
+export const UNREAD_RETRIES_PER_DAY = 3;
+export const UNREAD_RETRY_GAP_HOURS = 2;
 export type DiscoveryStop = (typeof DISCOVERY_STOPS)[number];
 
 // ---------- named stops (step 4a: cut, approve, post, Do it for me) ----------
@@ -309,6 +312,7 @@ export const CLIPPING_FIX: Record<string, { guide: string; fix: string }> = {
   LIST_UNREADABLE: { guide: "clipping", fix: "Nothing to do: the list is read again at the next refresh. Tap Refresh on Clipping to try now." },
   TERMS_CHANGED: { guide: "clipping", fix: "Its campaigns are paused until its terms grant clip rights in writing again. Add a campaign by hand with its rights line meanwhile." },
   MODEL_UNAVAILABLE: { guide: "connect-openrouter", fix: "Check the AI writer (OpenRouter) on Setup; its free daily limit resets overnight." },
+  SOME_UNREAD: { guide: "clipping", fix: "Nothing to do: they are kept, not dropped, and tried again by itself later today (up to three more times)." },
   NOTHING_FOUND: { guide: "clipping", fix: "Nothing to do: no campaign with written clip rights was open. The next refresh looks again." },
   JOB_FAILED: { guide: "setup-job-runner", fix: "Check the job runner on Setup, then tap Refresh or Clip it again." },
   // cutting (worker/jobs/clip_cut.ts)
