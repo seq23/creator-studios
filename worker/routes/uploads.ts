@@ -13,7 +13,7 @@ import { newId, nowIso } from "../lib/ids";
 import { log } from "../lib/log";
 import { ACCEPTED_DOC_TYPES, ACCEPTED_VIDEO_TYPES, PAST_VIDEOS_MAX, UPLOAD_PART_SIZE } from "@shared/constants";
 import { MAX_EDIT_BYTES } from "../domain/editors";
-import { packPhotoKey, photoConfig } from "../lib/photoPosts";
+import { packPhotoKey } from "../lib/photoPosts";
 import { isPhoto, PACK_MAX_PHOTOS, PHOTO_MAX_BYTES } from "@shared/photoPosts";
 import { EXIF_SCAN_BYTES, readExif } from "@shared/exif";
 import { addFilesRefusal } from "../domain/startOver";
@@ -95,7 +95,6 @@ uploads.post("/start", async (c) => {
   }
   if (body.kind === "photo") {
     // A photo for a photo pack (Photos): only while its pack is still taking photos.
-    if (!photoConfig(c.env).on) return fail(c, 409, "Photo posts are not part of this studio yet.", "photo-posts");
     if (body.size > PHOTO_MAX_BYTES) return fail(c, 413, "That photo is over 40 MB. Send a smaller copy and try again.", "photo-posts");
     const pack = body.parentId ? await c.env.DB.prepare("SELECT status FROM photo_packs WHERE id = ?").bind(body.parentId).first<{ status: string }>() : null;
     if (!pack) return fail(c, 404, "That set of photos is gone. Start again.", "photo-posts");

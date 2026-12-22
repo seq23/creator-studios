@@ -207,12 +207,11 @@ export async function makePack(env: Env, packId: string, dispatch: (env: Env, pa
  * photo posts: each is COPIED into a new set, so the upload and the set never share a file (deleting
  * one never breaks the other), and the set is made at once. A file named "before…" and one named
  * "after…" become the before and after pair. Returns how many photos went into the set: 0 when
- * photo posts are not part of this studio, the upload has no photos, or the copy failed (the reels
+ * the upload has no photos, storage is held, or the copy failed (the reels
  * are still made). Never throws.
  */
 export async function packFromDump(env: Env, dumpId: string, dispatch: (env: Env, packId: string) => Promise<{ dispatched: boolean; error: string | null }>): Promise<number> {
   try {
-    if (!photoConfig(env).on) return 0;
     if (storageHold(env)) return 0;
     const { results } = await env.DB.prepare("SELECT file_name, mime_type, size_bytes, r2_key FROM assets WHERE dump_id = ? AND upload_status = 'uploaded' AND mime_type LIKE 'image/%' ORDER BY created_at LIMIT ?")
       .bind(dumpId, PACK_MAX_PHOTOS)
@@ -287,10 +286,27 @@ async function channelWeekLoad(env: Env, tz: string, now: number): Promise<Map<s
   return load;
 }
 
+/** The error text that marks a photo post waiting for her OK in Review (status 'waiting'). Never shown as an error. */
+export const REVIEW_HOLD = "review";
+
+/**
+ * The plan for a studio whose registry has NOT turned photo posts on (owner, 21 Dec 2026): the same
+ * pieces and days, on the channels that are connected (all three when none is yet, so the pieces
+ * still reach Review). Used only to suggest times for posts that wait for her OK; never auto-posts.
+ */
+async function reviewConfig(env: Env, base: PhotoPostsConfig): Promise<PhotoPostsConfig> {
+  const want: Social[] = ["facebook", "instagram", "tiktok"];
+  const ready: Social[] = [];
+  for (const p of want) if (await platformReady(env, p)) ready.push(p);
+  return { ...base, on: true, platforms: ready.length ? ready : want };
+}
+
 /** Plan the pack's posts (once): auto-post with a heads-up first, Skip any time before. */
 export async function schedulePack(env: Env, packId: string, now = Date.now()): Promise<number> {
-  const cfg = photoConfig(env);
-  if (!cfg.on) return 0;
+  const auto = photoConfig(env);
+  // A studio where the registry has not turned photo posts on still gets its pack: each piece waits in
+  // Review for her OK (status 'waiting', error REVIEW_HOLD). Nothing is emailed and nothing auto-posts.
+  const cfg = auto.on ? auto : await reviewConfig(env, auto);
   const already = await env.DB.prepare("SELECT COUNT(*) AS n FROM social_posts WHERE pack_id = ?").bind(packId).first<{ n: number }>();
   if (already?.n) return 0;
   const pack = await env.DB.prepare("SELECT captions FROM photo_packs WHERE id = ?").bind(packId).first<{ captions: string }>();
@@ -313,7 +329,7 @@ export async function schedulePack(env: Env, packId: string, now = Date.now()): 
   const piece = (k: ItemKind): number => Math.max(0, PACK_PLAN.findIndex((x) => x.kind === k));
   for (const p of plan) {
     const caption = captions[(order[p.platform] + piece(p.kind)) % Math.max(1, captions.length)] ?? "";
-    await env.DB.prepare("INSERT INTO social_posts (id, pack_id, item_kind, platform, caption, scheduled_at, status) VALUES (?, ?, ?, ?, ?, ?, 'scheduled')").bind(newId("spo"), packId, p.kind, p.platform, caption, p.scheduled_at).run();
+    await env.DB.prepare("INSERT INTO social_posts (id, pack_id, item_kind, platform, caption, scheduled_at, status, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(newId("spo"), packId, p.kind, p.platform, caption, p.scheduled_at, auto.on ? "scheduled" : "waiting", auto.on ? null : REVIEW_HOLD).run();
   }
   log.info("photos.planned", { posts: plan.length });
   return plan.length;
@@ -442,8 +458,34 @@ export async function unskipPost(env: Env, postId: string, now = Date.now()): Pr
   if (!p) return false;
   const cfg = photoConfig(env);
   const at = Date.parse(p.scheduled_at) > now + 3_600_000 ? p.scheduled_at : new Date(now + cfg.headsUpHours * 3_600_000).toISOString();
+  // Where photo posts are not switched on, taking back a "No thanks" puts the piece back in Review: it is never posted without her OK.
+  if (!cfg.on) {
+    await env.DB.prepare("UPDATE social_posts SET status = 'waiting', error = ?, skipped_at = NULL, heads_up_at = NULL, scheduled_at = ? WHERE id = ?").bind(REVIEW_HOLD, at, postId).run();
+    return true;
+  }
   await env.DB.prepare("UPDATE social_posts SET status = 'scheduled', skipped_at = NULL, heads_up_at = NULL, scheduled_at = ? WHERE id = ?").bind(at, postId).run();
   return true;
+}
+
+/**
+ * Her OK in Review on a photo post that waits for it (studios without auto photo posting). The post
+ * keeps its suggested day, or goes out in about ten minutes when that day has passed. The heads-up
+ * is marked as done at once, so nothing is emailed: she is the one who just said yes. Only a post
+ * that is really waiting for her OK moves; a held, failed, skipped or posted one never does.
+ */
+export async function approvePost(env: Env, postId: string, actor: string, now = Date.now()): Promise<boolean> {
+  const p = await env.DB.prepare("SELECT scheduled_at FROM social_posts WHERE id = ? AND status = 'waiting' AND error = ? AND deleted_at IS NULL").bind(postId, REVIEW_HOLD).first<{ scheduled_at: string }>();
+  if (!p) return false;
+  const soon = now + 10 * 60_000;
+  const at = Date.parse(p.scheduled_at) > soon ? p.scheduled_at : new Date(soon).toISOString();
+  const r = await env.DB.prepare("UPDATE social_posts SET status = 'scheduled', error = NULL, heads_up_at = ?, scheduled_at = ? WHERE id = ? AND status = 'waiting' AND error = ?").bind(nowIso(), at, postId, REVIEW_HOLD).run();
+  if (r.meta.changes) await recordEvent(env.DB, "photos.approve", postId, {}, actor);
+  return !!r.meta.changes;
+}
+
+/** How many photo posts wait for her OK in Review (studios without auto photo posting). */
+export async function reviewPhotoCount(db: D1Database): Promise<number> {
+  return (await db.prepare("SELECT COUNT(*) AS n FROM social_posts WHERE status = 'waiting' AND error = ? AND deleted_at IS NULL").bind(REVIEW_HOLD).first<{ n: number }>())?.n ?? 0;
 }
 
 /**
@@ -723,11 +765,13 @@ export async function replanWaiting(env: Env, now = Date.now()): Promise<number>
 /** The hourly lane: heads-ups, re-plans, then everything due. Rule 0: it always reports what it did. */
 export async function photoPostsTick(env: Env, now = Date.now()): Promise<{ headsUp: number; replanned: number; posted: number; held: number; waiting: number; failed: number }> {
   const out = { headsUp: 0, replanned: 0, posted: 0, held: 0, waiting: 0, failed: 0 };
-  if (!photoConfig(env).on) return out;
   // Posting off (Settings): nothing goes out and no heads-up is sent; posts wait in their slots.
   if (await postingPaused(env)) return out;
+  // Heads-ups belong to auto posting. Where it is not switched on, only a post she approved in
+  // Review is ever 'scheduled', and it goes out at its time with no email. A post that waited on a
+  // connection goes back on the plan in both modes (rows still waiting for her OK never match).
   out.replanned = await replanWaiting(env, now);
-  out.headsUp = await sendHeadsUp(env, now);
+  if (photoConfig(env).on) out.headsUp = await sendHeadsUp(env, now);
   const { results } = await env.DB.prepare("SELECT id, pack_id, item_kind, platform, caption, scheduled_at, status, error, posted_at, url FROM social_posts WHERE status = 'scheduled' AND scheduled_at <= ? ORDER BY scheduled_at LIMIT 12").bind(new Date(now).toISOString()).all<PostRow>();
   for (const r of results) {
     const s = await sendPost(env, r);
@@ -762,7 +806,8 @@ export function postView(r: PostRow, tz: string, cover: string | null): SocialPo
     caption: r.caption,
     scheduled_at: r.scheduled_at,
     status: r.status,
-    line: postLine({ ...r, error: r.status === "waiting" ? null : r.error }, tz, w.line),
+    line: postLine({ ...r, error: r.status === "waiting" && r.error !== REVIEW_HOLD ? null : r.error }, tz, w.line),
+    needs_ok: r.status === "waiting" && r.error === REVIEW_HOLD,
     connect: w.connect,
     url: r.url,
     cover_url: cover,
@@ -812,14 +857,27 @@ export async function packView(env: Env, packId: string, tz: string): Promise<Pa
   };
 }
 
+/** The pieces waiting for her OK, with their pictures, for Review. Newest plan first; never more than 60. */
+export async function reviewPhotoPosts(env: Env, tz: string): Promise<SocialPostView[]> {
+  const { results } = await env.DB.prepare("SELECT id, pack_id, item_kind, platform, caption, scheduled_at, status, error, posted_at, url FROM social_posts WHERE status = 'waiting' AND error = ? AND deleted_at IS NULL ORDER BY scheduled_at, platform LIMIT 60").bind(REVIEW_HOLD).all<PostRow>();
+  const out: SocialPostView[] = [];
+  for (const r of results) {
+    const it = await env.DB.prepare("SELECT cover_r2_key, images, media_token FROM pack_items WHERE pack_id = ? AND kind = ?").bind(r.pack_id, r.item_kind).first<{ cover_r2_key: string | null; images: string | null; media_token: string | null }>();
+    let cover: string | null = null;
+    if (it?.media_token) cover = it.cover_r2_key ? mediaUrl(env, it.media_token, "cover") : parseJson<string[]>(it.images, []).length ? mediaUrl(env, it.media_token, 0) : null;
+    out.push(postView(r, tz, cover));
+  }
+  return out;
+}
+
 export async function photosHome(env: Env): Promise<PhotosHome> {
   const cfg = photoConfig(env);
   const rules = contentRules(env);
   const tz = await timeZone(env);
   const ruleView = { banWords: rules.banWords, prices: priceList(rules), blockAddresses: rules.blockAddresses, blockFaces: rules.blockFaces };
-  if (!cfg.on) return { on: false, off_line: "Photo posts are not part of this studio yet. Ask your helper to switch them on.", stops: [], maker_practice: false, upcoming: [], packs: [], rules: ruleView };
   const stops: PhotosHome["stops"] = [];
-  for (const p of cfg.platforms) if (!(await platformReady(env, p))) stops.push({ platform: p, label: connectLabel(p), setup: SOCIAL_SETUP[p], why: CONNECT_WHY[p] });
+  // Where photo posts are not switched on, the stops are only listed for what is already connected nowhere: pieces wait in Review either way.
+  if (cfg.on) for (const p of cfg.platforms) if (!(await platformReady(env, p))) stops.push({ platform: p, label: connectLabel(p), setup: SOCIAL_SETUP[p], why: CONNECT_WHY[p] });
   const { results: packIds } = await env.DB.prepare("SELECT id FROM photo_packs ORDER BY created_at DESC LIMIT 20").all<{ id: string }>();
   const packs: PackView[] = [];
   for (const { id } of packIds) {
@@ -831,7 +889,7 @@ export async function photosHome(env: Env): Promise<PhotosHome> {
     // Skipped ones stay in place (with Undo) until their time passes: nothing jumps under her.
     .filter((p) => p.status === "scheduled" || p.status === "waiting" || p.status === "held" || p.status === "failed" || (p.status === "skipped" && Date.parse(p.scheduled_at) > Date.now()))
     .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
-  return { on: true, off_line: null, stops, maker_practice: !fakeServices(env) && practice(env, "github"), upcoming, packs, rules: ruleView };
+  return { on: cfg.on, off_line: null, stops, maker_practice: !fakeServices(env) && practice(env, "github"), upcoming, packs, rules: ruleView };
 }
 
 /** Health rows for the platforms she has not connected yet: the NAMED stops, with their Setup card. */

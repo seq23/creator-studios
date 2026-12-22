@@ -7,20 +7,18 @@ import { developerEmail, requireUser } from "../lib/auth";
 import { fail, readJson } from "../lib/http";
 import { dispatchJob } from "../services/github";
 import { readSettings } from "./settings";
-import { contentRules, createPack, editCaption, makePack, movePost, packView, photoConfig, photosHome, schedulePack, sendTestHeadsUp, skipPost, unskipPost } from "../lib/photoPosts";
+import { REVIEW_HOLD, approvePost, contentRules, createPack, editCaption, makePack, movePost, packView, photoConfig, photosHome, reviewPhotoPosts, schedulePack, sendTestHeadsUp, skipPost, unskipPost } from "../lib/photoPosts";
 import { textProblems } from "@shared/contentRules";
 
 export const photos = new Hono<{ Bindings: Env; Variables: Vars }>();
 photos.use("*", requireUser);
 
-const OFF = "Photo posts are not part of this studio yet. Ask your helper to switch them on.";
 const tz = async (env: Env) => (await readSettings(env).catch(() => null))?.audience_timezone || env.AUDIENCE_TIMEZONE || "America/New_York";
 
 photos.get("/", async (c) => c.json(await photosHome(c.env)));
 
 /** A new set of photos (before the files upload). */
 photos.post("/packs", async (c) => {
-  if (!photoConfig(c.env).on) return fail(c, 409, OFF, "photo-posts");
   const body = await readJson<{ note?: string; ai_edited?: boolean }>(c);
   return c.json({ id: await createPack(c.env, String(body?.note ?? ""), body?.ai_edited === true) });
 });
@@ -44,7 +42,6 @@ photos.patch("/packs/:id", async (c) => {
 
 /** "Make my posts". */
 photos.post("/packs/:id/make", async (c) => {
-  if (!photoConfig(c.env).on) return fail(c, 409, OFF, "photo-posts");
   // A new user's first photo posts wait for her niche brief (researched once); a failed one is a named stop.
   const niche = await firstUploadGate(c.env, c.get("user")?.email ?? null);
   if (niche) return fail(c, 409, niche.message, niche.fix_guide ?? "niche-brief");
@@ -85,6 +82,15 @@ photos.post("/posts/:id/skip", async (c) => {
   return c.json({ ok: true });
 });
 
+/** Photo pieces waiting for her OK in Review (studios where photo posts do not go out on their own). */
+photos.get("/review", async (c) => c.json({ posts: await reviewPhotoPosts(c.env, await tz(c.env)) }));
+
+/** Approve one piece: it joins the plan and goes out at its time, with no heads-up email. */
+photos.post("/posts/:id/approve", async (c) => {
+  if (!(await approvePost(c.env, c.req.param("id"), c.get("user").email))) return fail(c, 409, "This post is not waiting for your OK.", "photo-posts");
+  return c.json({ ok: true });
+});
+
 /** Undo a Skip. */
 photos.post("/posts/:id/unskip", async (c) => {
   if (!(await unskipPost(c.env, c.req.param("id")))) return fail(c, 409, "This post is not skipped.", "photo-posts");
@@ -94,7 +100,10 @@ photos.post("/posts/:id/unskip", async (c) => {
 /** A post that did not go out: plan it again (with a fresh heads-up). */
 photos.post("/posts/:id/retry", async (c) => {
   const cfg = photoConfig(c.env);
-  const r = await c.env.DB.prepare("UPDATE social_posts SET status = 'scheduled', error = NULL, heads_up_at = NULL, scheduled_at = ? WHERE id = ? AND status = 'failed'").bind(new Date(Date.now() + cfg.headsUpHours * 3_600_000).toISOString(), c.req.param("id")).run();
+  // Where photo posts are not on, a retry goes back to Review for her OK; it never posts on its own.
+  const r = cfg.on
+    ? await c.env.DB.prepare("UPDATE social_posts SET status = 'scheduled', error = NULL, heads_up_at = NULL, scheduled_at = ? WHERE id = ? AND status = 'failed'").bind(new Date(Date.now() + cfg.headsUpHours * 3_600_000).toISOString(), c.req.param("id")).run()
+    : await c.env.DB.prepare("UPDATE social_posts SET status = 'waiting', error = ?, heads_up_at = NULL, scheduled_at = ? WHERE id = ? AND status = 'failed'").bind(REVIEW_HOLD, new Date(Date.now() + cfg.headsUpHours * 3_600_000).toISOString(), c.req.param("id")).run();
   if (!r.meta.changes) return fail(c, 409, "This post is not waiting for a retry.", "photo-posts");
   return c.json({ ok: true });
 });

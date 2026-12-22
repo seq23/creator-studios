@@ -93,6 +93,8 @@ export interface SocialPostView {
   connect: string | null;
   url: string | null;
   cover_url: string | null;
+  /** Waits for her OK in Review (a studio where photo posts do not go out on their own). */
+  needs_ok: boolean;
 }
 
 export interface PackView {
@@ -116,8 +118,9 @@ export interface PackView {
 }
 
 export interface PhotosHome {
+  /** Photo posts go out on their own with a heads-up (the studio's registry switch). False: every piece waits in Review for her OK. */
   on: boolean;
-  /** Plain line when off for this studio. */
+  /** Kept for older screens: always null now (photo sets work in every studio). */
   off_line: string | null;
   /** Platforms that are not connected yet, as "Connect Facebook" stops. */
   stops: { platform: Social; label: string; setup: string; why: string }[];
