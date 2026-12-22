@@ -322,6 +322,10 @@ def normalize(src: Path, dst: Path, window: tuple[float, float] | None = None, p
     info = probe(src)
     if not info["has_video"] or info["duration"] <= 0:
         raise NoUsableMoments("no video stream")
+    if window and window[0] >= info["duration"]:
+        # A stretch that starts past the end has no picture to keep. Refused before ffmpeg runs: how ffmpeg
+        # fails on it changes by version (an empty file on some, exit 228 on the runner's 8.x).
+        raise NoUsableMoments("nothing to show in that stretch")
     args = ["-ss", f"{window[0]:.3f}", "-t", f"{window[1] - window[0]:.3f}", "-i", str(src)] if window else ["-i", str(src)]
     if not info["has_audio"]:
         args += ["-f", "lavfi", "-i", f"anullsrc=r={16000 if proxy else 48000}:cl={'mono' if proxy else 'stereo'}", "-shortest"]
