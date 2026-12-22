@@ -29,6 +29,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import cut  # noqa: E402
+import looks as LK  # noqa: E402
 from common import log  # noqa: E402
 from selftest_cut import CLIP_KEYS, STAGES, spec_for  # noqa: E402
 
@@ -107,15 +108,24 @@ def loudness(path: Path, start: float, seconds: float) -> list[float]:
     return [(sum(x * x for x in a[i:i + h]) / h) ** 0.5 for i in range(0, len(a) - h + 1, h)]
 
 
-def checkable_stretch(parts: list[list[float]]) -> tuple[float, float, float] | None:
+def checkable_stretch(parts: list[list[float]], clip_seconds: float | None = None) -> tuple[float, float, float] | None:
     """(seconds into the clip, seconds into the original, seconds to read) for the longest part, or None when
-    no part is long enough to read (SYNC_MIN_PART_S). The parts play one after another."""
+    no part is long enough to read (SYNC_MIN_PART_S). The parts play one after another; when the clip is
+    shorter than its parts add up to by one crossfade per join (looks.FADE, the look's `crossfade`), each part
+    starts that much earlier and its first FADE seconds are a blend, so the read starts after the blend
+    (21 Dec 2026: a hook-first clip with three joins was read 0.7 s late and called out of step)."""
+    total = sum(e - s for s, e in parts)
+    joins = max(0, len(parts) - 1)
+    faded = (clip_seconds is not None and joins > 0
+             and abs(total - clip_seconds - LK.FADE * joins) < abs(total - clip_seconds))
+    fade = LK.FADE if faded else 0.0
     at, best = 0.0, None
-    for s, e in parts:
-        if e - s >= SYNC_MIN_PART_S and (best is None or e - s > best[2] + 0.001):
-            best = (round(at, 3), float(s), min(SYNC_SECONDS, e - s - 0.5))
-        at += e - s
-    return best
+    for k, (s, e) in enumerate(parts):
+        lead = fade if k > 0 else 0.0
+        if e - s >= SYNC_MIN_PART_S and (best is None or e - s > best[3] + 0.001):
+            best = (round(at + lead, 3), float(s) + lead, min(SYNC_SECONDS, e - s - 0.5 - lead), e - s)
+        at += e - s - fade
+    return None if best is None else best[:3]
 
 
 def where_in_original(clip: Path, original: Path, near: float, seconds: float = SYNC_SECONDS, wide: bool = False, clip_at: float = 0.0) -> dict[str, float | bool]:
@@ -284,7 +294,7 @@ def main() -> int:
         ci = cut.probe(mp4)
         if (ci["width"], ci["height"]) != (cut.OUT_W, cut.OUT_H) or not ci["has_audio"]:
             problems.append("a clip is not 1080x1920 with sound")
-        stretch = checkable_stretch(c.get("parts") or [])
+        stretch = checkable_stretch(c.get("parts") or [], float(ci["duration"]))
         if len(sync) < SYNC_CLIPS and stretch is not None:
             # A clip is often a flash of its payoff, the story, then the payoff (parts[0] is not where its story starts):
             # the check reads the longest unbroken stretch, `clip_at` seconds into the clip, from `start` in the original.

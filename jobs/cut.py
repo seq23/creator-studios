@@ -862,6 +862,11 @@ def _close_detector(det: Any) -> None:
         det.close()
     except Exception:  # noqa: BLE001
         pass
+    # MediaPipe's own __del__ closes it a second time while the interpreter is shutting down and prints a
+    # TypeError traceback (CI run 50917266649: it still did after the close above); closed, it has nothing left to do.
+    cls = type(det)
+    if "__del__" in vars(cls):
+        cls.__del__ = lambda self: None  # type: ignore[method-assign]
 
 
 def face_detector(available: bool) -> Any:

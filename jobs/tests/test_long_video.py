@@ -322,6 +322,45 @@ class TheCutterMakesWindowsSafely(unittest.TestCase):
         old = LV.where_in_original(clip, original, 1.0, seconds)
         self.assertLess(old["match_at_near"], LV.SYNC_MIN_LOUD, "reading parts[0] as the clip's start does not match, which is why it was wrong")
 
+    def test_a_crossfaded_clip_is_read_where_its_story_really_is(self) -> None:
+        """A look that crossfades its parts (looks.FADE per join) plays each part FADE earlier than the parts add up
+        to. CI run 50917266649 (21 Dec 2026): a hook-first clip, three joins, was read 0.7 s late and called out of
+        step by both its sound and its picture, though it was in step. The real xfade/acrossfade clip must be read
+        in step, and the old reading (no fade) must be wrong, or the test proves nothing."""
+        original = self.tmp / "o2.mp4"
+        hashed = "gt(st(0,sin(floor(T*2)*12.9898)*43758.5453)-floor(ld(0)),0.5)"
+        loud = "gt(st(0,sin(floor(t*5)*78.233)*43758.5453)-floor(ld(0)),0.5)"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "lavfi", "-i", f"nullsrc=size=320x180:rate=30:duration=60,geq=lum='if({hashed},random(1)*255,40)':cb=128:cr=128",
+                        "-f", "lavfi", "-i", f"aevalsrc='sin(2*PI*440*t)*(0.1+0.8*{loud})':d=60:s=16000", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(original)], check=True, timeout=180)
+        parts = [[1.0, 2.2], [40.0, 43.0], [20.0, 38.0], [1.0, 4.0]]
+        fade = LV.LK.FADE
+        inputs: list[str] = []
+        chains = []
+        for i, (a, b) in enumerate(parts):
+            inputs += ["-ss", str(a), "-t", str(b - a), "-i", str(original)]
+            chains.append(f"[{i}:v]fps=30,setpts=PTS-STARTPTS[v{i}];[{i}:a]aresample=48000,asetpts=PTS-STARTPTS[a{i}]")
+        off, vprev, aprev = 0.0, "v0", "a0"
+        for k in range(1, len(parts)):
+            off += parts[k - 1][1] - parts[k - 1][0] - fade
+            chains.append(f"[{vprev}][v{k}]xfade=transition=fade:duration={fade}:offset={off:.3f}[xv{k}]")
+            chains.append(f"[{aprev}][a{k}]acrossfade=d={fade}[xa{k}]")
+            vprev, aprev = f"xv{k}", f"xa{k}"
+        clip = self.tmp / "c2.mp4"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *inputs, "-filter_complex", ";".join(chains), "-map", f"[{vprev}]", "-map", f"[{aprev}]", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(clip)], check=True, timeout=120)
+        duration = float(C.probe(clip)["duration"])
+        clip_at, start, seconds = LV.checkable_stretch(parts, duration)
+        self.assertAlmostEqual(20.0 + fade, start, places=3, msg="the read starts after the blend")
+        at = LV.where_in_original(clip, original, start, seconds, clip_at=clip_at)
+        self.assertAlmostEqual(start, at["at_s"], delta=LV.SYNC_TOLERANCE_S, msg=str(at))
+        self.assertGreaterEqual(at["match"], LV.SYNC_MIN_LOUD)
+        self.assertTrue(LV.sync_check(clip, original, at["at_s"], seconds, clip_at=clip_at)["ok"])
+        # the mistake this fixes: no clip length given, so no fade is allowed for
+        c0, s0, n0 = LV.checkable_stretch(parts)
+        old = LV.where_in_original(clip, original, s0, n0, clip_at=c0)
+        self.assertGreater(abs(old["at_s"] - s0), LV.SYNC_TOLERANCE_S, f"reading it as a plain join must be wrong: {old}")
+        # no fade when the clip is as long as its parts
+        self.assertEqual(LV.checkable_stretch(parts), LV.checkable_stretch(parts, sum(b - a for a, b in parts)))
+
     def test_a_clip_with_no_part_long_enough_to_read_is_not_read(self) -> None:
         self.assertIsNone(LV.checkable_stretch([[1.0, 2.2], [5.0, 9.0]]))
         self.assertEqual((0.0, 5.0, 12.0), LV.checkable_stretch([[5.0, 20.0]]))
@@ -333,6 +372,20 @@ class TheCutterMakesWindowsSafely(unittest.TestCase):
         C._close_detector(det)
         det.close.assert_called_once_with()
         C._close_detector(mock.Mock(**{"close.side_effect": RuntimeError("already closed")}))  # no raise
+
+        calls: list[str] = []
+
+        class Det:
+            def close(self) -> None:
+                calls.append("close")
+
+            def __del__(self) -> None:  # what MediaPipe does: closes again at shutdown, where it fails
+                calls.append("del-close")
+
+        d = Det()
+        C._close_detector(d)
+        del d
+        self.assertEqual(["close"], calls, "its own __del__ must not close it a second time")
 
 
 class FailuresHaveNamesAndPlainCauses(unittest.TestCase):
