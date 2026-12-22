@@ -194,6 +194,20 @@ describe("Buffer gets each channel its own text (the real hourly lane)", () => {
     expect(sentOf("youtube")).toMatchObject({ title: "My YouTube title", text: "My YouTube description" });
   });
 
+  it("a post Buffer reports failed is sent again with the same caption of its own, not the shared one", async () => {
+    await seed({ platformText: { tiktok: "TT AGAIN" } });
+    raw.exec("UPDATE clips SET media_token = 'failtoken'");
+    await bufferSync(env, { force: true });
+    const first = post("tiktok").buffer_post_id;
+    expect(first).toBeTruthy();
+    raw.prepare("UPDATE posts SET scheduled_at = ? WHERE id = 'pst_tiktok'").run(new Date(Date.now() - 40 * 60_000).toISOString());
+    await bufferSync(env, { force: true });
+    const second = post("tiktok").buffer_post_id;
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+    expect(sentOf("tiktok")?.text).toBe("TT AGAIN");
+  });
+
   it("a caption that fits alone but not with the post's link added is held with the reason, never cut or sent", async () => {
     await seed({ link: "https://example.com/shop", platformText: { tiktok: "x".repeat(2195) } });
     await bufferSync(env, { force: true });

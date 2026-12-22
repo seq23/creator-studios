@@ -87,6 +87,14 @@ describe("/go/<id>", () => {
     }
   });
 
+  it("an id of the wrong shape is refused even if a row somehow carries it", async () => {
+    setup();
+    raw.exec("UPDATE posts SET go_id = 'Bad-Id!!' WHERE id = 'pst_yt'");
+    const r = await visit("Bad-Id!!");
+    expect(r.status).toBe(404);
+    expect(r.headers.get("location")).toBeNull();
+  });
+
   it("never follows a link that is not an http(s) public one, even if one was written into the row some other way", async () => {
     setup("");
     for (const bad of ["javascript:alert(1)", "data:text/html,x", "http://127.0.0.1/admin", "http://169.254.169.254/latest", "https://user:pw@example.com/", "http://intranet/"]) {
