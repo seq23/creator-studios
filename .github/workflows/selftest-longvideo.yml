@@ -1,0 +1,127 @@
+# A REAL long upload through the real cut, on real freely licensed footage (jobs/selftest_longvideo.py).
+# It reads no key, talks to no Worker, touches no live studio, uploads nowhere and posts nothing:
+# the clips are copied into the run's own artifact. Split out like selftest-cut.yml so that no
+# workflow a pull request can start reads a key (scripts/validators/keys-stay-on-main.mjs).
+#
+#   light  an 11 minute NASA question-and-answer video (public domain mark): the weekly run, the PR run,
+#          and the "a 10+ minute video can stay long" proof.
+#   big    a 50 minute, 4.2 GB, 4096x2160 NASA video: "a long upload turns into finished clips" at the
+#          size that used to fill the runner. Dispatch (`gh workflow run selftest-longvideo.yml -f size=big`) or
+#          a pull request labelled `longvideo-big`; never the weekly run.
+#
+# The weekly run turns the "Clip cutting" light red when it fails (worker/lib/cuttingProof.ts), except when
+# the footage could not be fetched: that step is named "Fetch the footage" and a failure there is unknown.
+name: selftest-longvideo
+
+on:
+  schedule:
+    - cron: "17 6 * * 2"   # Tuesdays 06:17 Central, the light size only
+      timezone: America/Chicago
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - jobs/cut.py
+      - jobs/looks.py
+      - jobs/common.py
+      - jobs/protect.py
+      - jobs/selftest_longvideo.py
+      - .github/scripts/fetch-footage.sh
+      - .github/workflows/selftest-longvideo.yml
+  workflow_dispatch:
+    inputs:
+      size:
+        description: "light (11 min), big (50 min, 4.2 GB) or both"
+        type: choice
+        options: [light, big, both]
+        default: both
+
+concurrency:
+  group: selftest-longvideo-${{ github.ref }}-${{ inputs.size || 'light' }}
+  cancel-in-progress: true
+
+env:
+  JOB_HEAVY: "1"          # cut.py installs faster-whisper (and MediaPipe if it installs within a minute)
+  WHISPER_MODEL: base
+  GLOG_minloglevel: "2"
+  HF_HUB_DISABLE_PROGRESS_BARS: "1"
+
+jobs:
+  light:
+    if: github.event_name != 'workflow_dispatch' || inputs.size != 'big'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45     # fault detector (~4x a normal run), never a budget
+    env:
+      FOOTAGE_URL: https://archive.org/download/One-Year-Crew_Resource-Reel/E43_YouTube_Questions_ScottKelly_150506_YouTube_HiRes.mp4
+      FOOTAGE_BYTES: "67798046"
+      FOOTAGE_SOURCE: "NASA Johnson Space Center, One Year Crew Resource Reel (archive.org item One-Year-Crew_Resource-Reel), 11 minutes of crew questions and answers"
+      FOOTAGE_LICENCE: "Public domain: NASA work, item marked Public Domain Mark 1.0 (creativecommons.org/publicdomain/mark/1.0/)"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            jobs/requirements.txt
+            jobs/cut.py
+      - name: Whisper model cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ env.WHISPER_MODEL }}-v1
+      - name: System tools (ffmpeg with libass; GLES/EGL for MediaPipe)
+        run: bash .github/scripts/ffmpeg-static.sh && bash .github/scripts/apt-install.sh libgles2 libegl1
+      - name: Fetch the footage
+        run: bash .github/scripts/fetch-footage.sh "$FOOTAGE_URL" "$FOOTAGE_BYTES" "$RUNNER_TEMP/footage.mp4"
+      - name: Cut it for real
+        run: python3 jobs/selftest_longvideo.py --footage "$RUNNER_TEMP/footage.mp4" --out out --source "$FOOTAGE_SOURCE" --licence "$FOOTAGE_LICENCE" --fetch-seconds "$(cat "$RUNNER_TEMP/footage.seconds")"
+      - name: Keep the report, sample frames and a few clips
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: longvideo-light
+          path: out
+          retention-days: 30
+
+  big:
+    # dispatch only works once this file is on main, so a pull request asks for the big size with the label `longvideo-big`
+    if: (github.event_name == 'workflow_dispatch' && inputs.size != 'light') || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'longvideo-big'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 240    # fault detector, never a budget
+    env:
+      FOOTAGE_URL: https://archive.org/download/jsc2022m000172_Earth_in_4K_Expedition_65_Edition/jsc2022m000172_Earth_in_4K_Expedition_65_Edition.mp4
+      FOOTAGE_BYTES: "4166622077"
+      FOOTAGE_SOURCE: "NASA Johnson Space Center, Earth in 4K, Expedition 65 edition (archive.org item jsc2022m000172_Earth_in_4K_Expedition_65_Edition), 50 minutes"
+      FOOTAGE_LICENCE: "Public domain: a work of NASA, a US government agency (17 USC 105); the archive.org item carries no licence field"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            jobs/requirements.txt
+            jobs/cut.py
+      - name: Whisper model cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ env.WHISPER_MODEL }}-v1
+      - name: Runner disk before anything
+        run: df -h / /mnt 2>/dev/null | cat
+      - name: System tools (ffmpeg with libass; GLES/EGL for MediaPipe)
+        run: bash .github/scripts/ffmpeg-static.sh && bash .github/scripts/apt-install.sh libgles2 libegl1
+      - name: Fetch the footage
+        run: bash .github/scripts/fetch-footage.sh "$FOOTAGE_URL" "$FOOTAGE_BYTES" "$RUNNER_TEMP/footage.mp4"
+      - name: Cut it for real
+        run: python3 jobs/selftest_longvideo.py --footage "$RUNNER_TEMP/footage.mp4" --out out --source "$FOOTAGE_SOURCE" --licence "$FOOTAGE_LICENCE" --fetch-seconds "$(cat "$RUNNER_TEMP/footage.seconds")"
+      - name: Runner disk after
+        if: always()
+        run: df -h / | cat
+      - name: Keep the report, sample frames and a few clips
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: longvideo-big
+          path: out
+          retention-days: 30

@@ -196,6 +196,11 @@ class Seg:
     # Face tracking (jobs/clipping.py): (seconds into this stretch, face centre 0..1) keyframes. With two
     # or more, the crop glides between them instead of holding one centre for the whole stretch.
     track: tuple[tuple[float, float], ...] | None = None
+    # A cut from a long upload makes each moment's pictures from the ORIGINAL, as a short window file
+    # (jobs/cut.py Cutter). `path` stays the video's identity and start/end stay its time, so captions,
+    # joins and comparisons are unchanged; only ffmpeg reads `file`, which begins `offset` s into it.
+    file: Path | None = None
+    offset: float = 0.0
 
     @property
     def dur(self) -> float:
@@ -511,7 +516,7 @@ def render_look(
         return n_in - 1
 
     def seg_input(seg: Seg) -> int:
-        return add(["-ss", f"{seg.start:.3f}", "-t", f"{seg.dur:.3f}", "-i", str(seg.path.resolve())])
+        return add(["-ss", f"{max(0.0, seg.start - seg.offset):.3f}", "-t", f"{seg.dur:.3f}", "-i", str((seg.file or seg.path).resolve())])
 
     paper = ff_color(brand.paper)
     alabel = "ac"

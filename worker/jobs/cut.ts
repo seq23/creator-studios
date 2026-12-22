@@ -1040,6 +1040,11 @@ export function plainFailure(safeError: string): string {
   if (e.includes("tooshort")) return `These videos are too short for a reel. Add videos of ${TOO_SHORT_S} seconds or more.`;
   // An upload not prepared inside the runner's time (jobs/cut.py TooLong): a smaller piece fits, the same video again would not.
   if (e.includes("toolong")) return "This video is too long to cut in one go. Split it into shorter parts, then dump them again.";
+  // The runner's disk could not hold the upload and its working copies (jobs/common.py DiskFull): a retry fails the same way.
+  if (e.includes("diskfull")) return "This upload is too big for the cutter's disk. Split the video into shorter parts, then dump them again.";
+  // Our server or storage did not answer in time, through every try (jobs/common.py): nothing was deleted, and waiting helps.
+  if (e.includes("workerunreachable") || e.includes("uploadfailed")) return "Our server didn't answer in time while saving your clips. Nothing was deleted. Dump the videos again in a few minutes.";
+  if (e.includes("downloadfailed")) return "Storage didn't answer in time, so we couldn't open your videos. Nothing was deleted. Dump them again in a few minutes.";
   if (e.includes("no usable") || e.includes("no clips") || e.includes("nousable")) return "We couldn't find any usable moments in these videos. Try longer takes with talking or action, then dump again.";
   if (e.includes("download") || e.includes("nosuchkey") || e.includes("clienterror")) return "We couldn't open your videos. Try dumping them again.";
   if (e.includes("ffmpeg") || e.includes("calledprocesserror") || e.includes("decode")) return "One of the videos couldn't be read. It may be damaged or in an unusual format. Try exporting it again from your phone.";

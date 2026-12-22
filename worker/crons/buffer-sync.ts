@@ -42,6 +42,7 @@ import {
 import { BUFFER_MAX_RETRIES, BUFFER_WINDOW_DAYS, PLATFORMS, PLATFORM_LABEL, type Platform } from "@shared/constants";
 import { planCap, type BufferPlan, type BufferPlanRead } from "@shared/bufferPlan";
 import { bufferPlanFromMeta } from "../lib/bufferPlan";
+import { weeklyCutProof } from "../lib/cuttingProof";
 import { holdCampaignPosts } from "../lib/clipping";
 import { checkClipBeforePosting, checkRules, postingPaused, upgradesFor } from "../lib/upgrades";
 import { activeLaneRules } from "../lib/lanes";
@@ -452,6 +453,11 @@ export async function clipCuttingLight(env: Env, justFinished?: { status: "done"
   if (!last) await setHealth(env.DB, CLIP_CUTTING, "grey", others ? `First cut running${busy}` : "No clips cut yet", null);
   else if (last.status === "done") await setHealth(env.DB, CLIP_CUTTING, "green", `Last job OK · ${when}${busy}`, null);
   else await setHealth(env.DB, CLIP_CUTTING, "red", `Last cut failed · ${when}${busy}`, "clips-look-wrong");
+  // The weekly long-video test (root fix E) can only add a red: it never turns a light green, and a run it cannot
+  // read leaves the light as the cut jobs made it. Skipped when a cut has just finished (no GitHub call per cut).
+  if (justFinished) return;
+  const proof = await weeklyCutProof(env);
+  if (proof.state === "red") await setHealth(env.DB, CLIP_CUTTING, "red", proof.note, "clips-look-wrong");
 }
 
 /** Clip cutting, Email (Resend) and Job runner (GitHub) lights. Also written by the daily lane. */

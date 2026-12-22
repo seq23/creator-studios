@@ -9,6 +9,7 @@ schedule); see the notes below for what moved.
 |---|---|---|---|
 | golden-set | `golden-set.yml` | Mon 01:23 CT | `23 1 * * 1` |
 | parity | `parity.yml` | every day 09:17 CT | `17 9 * * *` |
+| long-video proof | `selftest-longvideo.yml` | Tue 06:17 CT | `17 6 * * 2` |
 
 `e2e.yml` is not scheduled (owner, 8 Nov 2026): it runs on a push to main that changes app code, and on dispatch.
 

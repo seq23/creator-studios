@@ -55,7 +55,7 @@ class PictureTest(unittest.TestCase):
 
     def run_regions(self, rules, sheet, faces, numbers):
         old = PR._frame
-        PR._frame = lambda video, t, out: object()
+        PR._frame = lambda video, t, out, vf=None: object()
         try:
             return PR.privacy_regions(Path("v.mp4"), 4.0, rules, sheet, Path("/tmp/protect-test"), (lambda img: list(faces), lambda img: list(numbers)))
         finally:
@@ -91,7 +91,7 @@ class PictureTest(unittest.TestCase):
             raise RuntimeError("no finder")
 
         old = PR._frame
-        PR._frame = lambda video, t, out: object()
+        PR._frame = lambda video, t, out, vf=None: object()
         try:
             _regions, ok = PR.privacy_regions(Path("v.mp4"), 2.0, r, self.sheet("others"), Path("/tmp/protect-test"), (boom, boom))
         finally:

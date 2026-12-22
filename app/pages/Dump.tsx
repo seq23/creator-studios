@@ -10,6 +10,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import type { AssetRow, DumpSummary, SettingsShape } from "@shared/types";
 import { del, get, patch, post } from "../lib/api";
 import { uploadFile } from "../lib/upload";
+import { readVideoSeconds } from "../lib/videoLength";
+import { longChoice } from "@shared/longVideo";
 import { fmtBytes, plural } from "../lib/format";
 import { Card, HelpButton, Notice, PageHead, useLoad, useToast } from "../components/ui";
 import { DumpHistory } from "../components/DumpHistory";
@@ -86,6 +88,19 @@ export function Dump() {
   // Notes for the voice (Follow-on V): what the voice over should know, fed to its script writer.
   const [voiceNotes, setVoiceNotes] = useState("");
   const [local, setLocal] = useState<Local[]>([]);
+  // How long each picked video is (read on this phone before it uploads), so a long one is told what happens to it.
+  const [lengths, setLengths] = useState<Record<string, number>>({});
+  const lengthAsked = useRef(new Set<string>());
+  useEffect(() => {
+    for (const l of local) {
+      const key = `${l.file.name}:${l.file.size}`;
+      if (lengthAsked.current.has(key)) continue;
+      lengthAsked.current.add(key);
+      // No "still mounted" guard: the list re-renders on every upload tick, which must not drop a read in flight.
+      void readVideoSeconds(l.file).then((sec) => sec && setLengths((m) => ({ ...m, [key]: sec })));
+    }
+  }, [local]);
+  const longest = Math.max(0, ...Object.values(lengths));
   const [photoNote, setPhotoNote] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const [sending, setSending] = useState(false);
@@ -106,7 +121,10 @@ export function Dump() {
 
   useEffect(() => {
     if (current.data) {
-      setDoor(current.data.dump.door);
+      const picked = pickedDoor.current;
+      if (picked && picked !== current.data.dump.door && current.data.dump.status === "uploading") {
+        void patch(`/api/dumps/${current.data.dump.id}`, { door: picked }).catch(() => undefined);
+      } else setDoor(current.data.dump.door);
       setNotes(current.data.dump.notes);
       setVoiceNotes(current.data.dump.voice_notes ?? "");
       setSteer(current.data.dump.steer ?? {});
@@ -122,6 +140,9 @@ export function Dump() {
     return () => clearInterval(t);
   }, [dumpStatus, reloadCurrent]);
 
+  // The door she tapped by hand. A dump made a moment earlier carries the door it was made with: she tapped
+  // after that was decided, so her tap wins (and is sent), never snaps back when the dump loads.
+  const pickedDoor = useRef<Door | null>(null);
   const ensureDump = useCallback(async (): Promise<string> => {
     if (dumpId) return dumpId;
     if (!door) throw new Error("First pick which videos these are: new videos you just filmed, old posts to reuse, or a full video for YouTube.");
@@ -218,6 +239,7 @@ export function Dump() {
   }
 
   async function pickDoor(d: Door) {
+    pickedDoor.current = d;
     setDoor(d);
     if (dumpId) await patch(`/api/dumps/${dumpId}`, { door: d }).catch(() => undefined);
   }
@@ -262,6 +284,7 @@ export function Dump() {
 
   function startNew() {
     setDumpId(null);
+    pickedDoor.current = null;
     setLocal([]);
     setNotes("");
     setDoor("new");
@@ -396,6 +419,16 @@ export function Dump() {
           )}
 
           {dump && !editable ? <NotFollowedList items={dump.not_followed ?? []} /> : null}
+
+          {editable && door && longChoice(longest, door) ? (
+            <div className="hint long-choice" data-long-choice role="note">
+              <p>{longChoice(longest, door)!.line}</p>
+              {longChoice(longest, door)!.limits ? <p data-long-limits>{longChoice(longest, door)!.limits}</p> : null}
+              <button type="button" className="btn ghost" data-long-switch={longChoice(longest, door)!.switchTo.door} onClick={() => pickDoor(longChoice(longest, door)!.switchTo.door)}>
+                {longChoice(longest, door)!.switchTo.label}
+              </button>
+            </div>
+          ) : null}
 
           {(local.length > 0 || assets.length > 0) && (
             <Card className="flat">

@@ -29,6 +29,7 @@ jobs/selftest_cut.py regenerates from a real local run.
 """
 from __future__ import annotations
 
+import atexit
 import json
 import math
 import os
@@ -37,6 +38,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from dataclasses import dataclass, field
@@ -44,7 +46,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import WORK, Job, download_input, log, run, upload_output  # noqa: E402
+from common import WORK, DiskFull, Job, download_input, log, run, upload_output  # noqa: E402
 import looks as L  # noqa: E402
 import plan as P  # noqa: E402  (layer 4: plan the story from the shot sheet)
 import see as V  # noqa: E402  (layer 2: see the footage, a shot sheet per video)
@@ -94,6 +96,19 @@ class TooLong(Exception):
     """An upload could not be prepared inside the runner's time (20 Nov 2026: a 5.38 GB video hit a
     fixed 30-minute ffmpeg limit after 30 minutes of work and failed as a bare TimeoutExpired). It
     reaches the Worker by its class name; plainFailure() tells her to split the video, not "try again"."""
+
+
+def free_bytes(path: Path) -> int:
+    return shutil.disk_usage(path).free
+
+
+def ensure_disk(path: Path, need: int) -> None:
+    """Refuse before a copy that cannot fit, never half way (a full disk kills ffmpeg with a bare error)."""
+    free = free_bytes(path)
+    if free < need:
+        log("cut.disk.low", free_mb=free // 2**20, need_mb=need // 2**20)
+        raise DiskFull(f"{free // 2**20} MB free, {need // 2**20} MB needed")
+
 
 
 # The runner's time, spent on purpose (20 Nov 2026). Preparing (download + normalize) gets what is left
@@ -193,7 +208,7 @@ def probe(path: Path) -> dict[str, Any]:
             rot = int(sd["rotation"])
     if abs(rot) in (90, 270):
         w, h = h, w
-    return {"duration": dur, "width": w, "height": h, "has_audio": a is not None, "has_video": v is not None}
+    return {"duration": dur, "width": w, "height": h, "has_audio": a is not None, "has_video": v is not None, "color_transfer": str((v or {}).get("color_transfer") or "")}
 
 
 _FILTERS: set[str] | None = None
@@ -243,23 +258,81 @@ def _importable(mod: str) -> bool:
 
 # ---------------------------------------------------------------- media stages
 
-def normalize(src: Path, dst: Path, window: tuple[float, float] | None = None) -> dict[str, Any]:
-    """Constant 30 fps, yuv420p, long side <= 1920, 48 kHz stereo. `window` (start, end) keeps only
-    that stretch (a single-clip re-render never re-encodes a whole long video)."""
+# The picture the whole cut is judged on. A phone's HDR (iPhone HLG, PQ) is tone-mapped to ordinary
+# SDR before anything looks at it or renders it (an HDR clip cut as if SDR comes out grey and washed out).
+HDR_TRANSFERS = ("arib-std-b67", "smpte2084")
+PROXY_LONG = 1280   # the small copy the cut LISTENS to and LOOKS at; clips are never made from it
+
+
+def video_filter(info: dict[str, Any], long_side: int) -> str:
+    """Constant 30 fps, yuv420p, square pixels, long side <= long_side (rotation is applied by ffmpeg
+    when it decodes). HDR is tone-mapped to SDR after the shrink, so the cost follows the small frame."""
+    scale = f"scale='if(gt(iw,ih),min({long_side},iw),-2)':'if(gt(iw,ih),-2,min({long_side},ih))'"
+    tone = ""
+    trc = str(info.get("color_transfer") or "")
+    if trc in HDR_TRANSFERS:
+        if ffmpeg_has_filter("zscale") and ffmpeg_has_filter("tonemap"):
+            tone = f"zscale=tin={trc}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,"
+        else:
+            log("cut.hdr.no_tonemap", transfer=trc)  # said, never silent: this ffmpeg cannot tone-map
+    return f"{scale},{tone}fps={FPS},format=yuv420p,setsar=1"
+
+
+def render_size(info: dict[str, Any], long_side: int = 1920) -> tuple[int, int]:
+    """The width and height video_filter gives a (rotation-corrected) w x h picture: long side capped,
+    the other side even, as ffmpeg's -2 rounds it. Clips and the blur boxes use these numbers."""
+    w, h = int(info["width"]), int(info["height"])
+    if w > h:
+        ow, oh = min(long_side, w), None
+    else:
+        ow, oh = None, min(long_side, h)
+    if ow is not None:
+        oh = max(2, round(h * ow / w / 2) * 2)
+    else:
+        ow = max(2, round(w * oh / h / 2) * 2)
+    return int(ow), int(oh)
+
+
+DISK_HEADROOM = 1 << 30   # a gigabyte beyond the small copy: windows, clips and the renders in progress
+
+
+def proxy_info(proxied: dict[str, Any], original: dict[str, Any]) -> dict[str, Any]:
+    """The info a Source carries: the small copy's length and sound, and the size the CLIPS have (the
+    original through the clip filter), because every box and crop is worked out in that size."""
+    w, h = render_size(original)
+    return {**proxied, "width": w, "height": h, "proxy_size": (int(proxied["width"]), int(proxied["height"]))}
+
+
+def scale_bars(bars: tuple[int, int, int, int] | None, info: dict[str, Any]) -> tuple[int, int, int, int] | None:
+    """Black bars found on the small copy, in the clips' size (crop=w:h:x:y, every number even)."""
+    if bars is None or not info.get("proxy_size"):
+        return bars
+    pw, ph = info["proxy_size"]
+    fx, fy = info["width"] / pw, info["height"] / ph
+    w, h = min(info["width"], max(2, round(bars[0] * fx / 2) * 2)), min(info["height"], max(2, round(bars[1] * fy / 2) * 2))
+    x, y = min(info["width"] - w, round(bars[2] * fx / 2) * 2), min(info["height"] - h, round(bars[3] * fy / 2) * 2)
+    return (w, h, x, y)
+
+
+def normalize(src: Path, dst: Path, window: tuple[float, float] | None = None, proxy: bool = False) -> dict[str, Any]:
+    """Constant 30 fps, yuv420p, 48 kHz stereo, long side <= 1920. `window` (start, end) keeps only that
+    stretch of the ORIGINAL (a moment's pictures come from the original, never from a long re-encode).
+    `proxy`: the small copy the cut listens to and looks at (long side PROXY_LONG, mono 16 kHz, cheap to
+    make; the cost is the decode, not the encode), never a clip's source."""
     info = probe(src)
     if not info["has_video"] or info["duration"] <= 0:
         raise NoUsableMoments("no video stream")
-    scale = "scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))'"
     args = ["-ss", f"{window[0]:.3f}", "-t", f"{window[1] - window[0]:.3f}", "-i", str(src)] if window else ["-i", str(src)]
     if not info["has_audio"]:
-        args += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-shortest"]
-    args += [
-        "-map", "0:v:0", "-map", "0:a:0" if info["has_audio"] else "1:a:0",
-        "-vf", f"{scale},fps={FPS},format=yuv420p,setsar=1",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-        "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "160k",
-        "-movflags", "+faststart", str(dst),
-    ]
+        args += ["-f", "lavfi", "-i", f"anullsrc=r={16000 if proxy else 48000}:cl={'mono' if proxy else 'stereo'}", "-shortest"]
+    args += ["-map", "0:v:0", "-map", "0:a:0" if info["has_audio"] else "1:a:0", "-vf", video_filter(info, PROXY_LONG if proxy else 1920)]
+    if proxy:
+        args += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-c:a", "aac", "-ar", "16000", "-ac", "1", "-b:a", "48k"]
+    elif window:
+        args += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k"]
+    else:
+        args += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "160k"]
+    args += ["-movflags", "+faststart", str(dst)]
     length = (window[1] - window[0]) if window else info["duration"]
     limit = normalize_timeout(length, prepare_budget_s())
     try:
@@ -269,6 +342,10 @@ def normalize(src: Path, dst: Path, window: tuple[float, float] | None = None) -
         log("cut.normalize.too_long", minutes=round(length / 60, 1), limit_minutes=round(limit / 60, 1))
         raise TooLong(f"a {length / 60:.0f}-minute video was not prepared in {limit / 60:.0f} minutes") from e
     out = probe(dst)
+    if not out["has_video"] or out["duration"] <= 0:
+        # A stretch past the end of a short or damaged file comes out as sound with no picture: never handed on.
+        dst.unlink(missing_ok=True)
+        raise NoUsableMoments("nothing to show in that stretch")
     out["had_audio"] = info["has_audio"]
     return out
 
@@ -780,6 +857,18 @@ FACE_MODEL = Path(os.environ.get("FACE_MODEL_PATH", str(WORK / "blaze_face_short
 _DETECTOR: Any = None
 
 
+def _close_detector(det: Any) -> None:
+    try:
+        det.close()
+    except Exception:  # noqa: BLE001
+        pass
+    # MediaPipe's own __del__ closes it a second time while the interpreter is shutting down and prints a
+    # TypeError traceback (CI run 50917266649: it still did after the close above); closed, it has nothing left to do.
+    cls = type(det)
+    if "__del__" in vars(cls):
+        cls.__del__ = lambda self: None  # type: ignore[method-assign]
+
+
 def face_detector(available: bool) -> Any:
     """MediaPipe Tasks face detector (the legacy mp.solutions API is gone from 0.10.2x+).
     The short-range model suits phone selfie footage. None when anything is missing."""
@@ -798,7 +887,9 @@ def face_detector(available: bool) -> Any:
                 FACE_MODEL.write_bytes(res.read())
         _stage = "create"
         opts = vision.FaceDetectorOptions(base_options=BaseOptions(model_asset_path=str(FACE_MODEL)), min_detection_confidence=0.5)
-        _DETECTOR = (mp, vision.FaceDetector.create_from_options(opts))
+        det = vision.FaceDetector.create_from_options(opts)
+        atexit.register(_close_detector, det)  # closed before the interpreter tears down: no __del__ traceback
+        _DETECTOR = (mp, det)
     except Exception as e:  # noqa: BLE001
         missing = re.search(r"lib[\w.+-]+\.so[\d.]*", str(e))  # a system library name, never content
         log("face.detector.unavailable", err=type(e).__name__, where=_stage, lib=missing.group(0) if missing else None)
@@ -897,9 +988,59 @@ def clip_words(transcript: Transcript, parts: list[tuple[float, float]]) -> list
     return out
 
 
+class Cutter:
+    """Cuts a moment's pictures and sound from the ORIGINAL upload, one short window at a time (30 Nov
+    2026 root fix: the whole upload is no longer re-encoded at full size; time follows the clips, not the
+    upload). A window is the moment plus a second each side, made the same way the small copy was
+    (video_filter: 30 fps, SDR, rotation applied), so a time in the small copy is the same time here.
+    A strict studio's blurs are laid on the window itself, so a clip never shows an unblurred face."""
+
+    PAD = 1.0
+    DISK_FLOOR = 1 << 30   # below this the windows made so far are dropped (each can be made again)
+
+    def __init__(self, original: Path, info: dict[str, Any], work: Path, tag: str, regions: list[tuple[float, float, tuple[int, int, int, int]]] | None = None) -> None:
+        self.original, self.info, self.work, self.tag = original, info, work, tag
+        self.regions = regions or []
+        self.size = render_size(info)
+        self.windows: list[tuple[float, float, Path]] = []
+        self.lock = threading.Lock()
+        self.count = 0
+
+    def window(self, s: float, e: float) -> tuple[Path, float]:
+        """(file, seconds into the original that file starts at) holding [s, e]."""
+        with self.lock:
+            for lo, hi, path in self.windows:
+                if lo <= s + 0.001 and hi >= e - 0.001 and path.exists():
+                    return path, lo
+            lo, hi = max(0.0, s - self.PAD), min(float(self.info["duration"]), e + self.PAD)
+            if hi - lo < 0.2:
+                raise ValueError("empty window")
+            if free_bytes(self.work) < self.DISK_FLOOR:
+                for _a, _b, old in self.windows:
+                    old.unlink(missing_ok=True)
+                self.windows = []
+            self.count += 1
+            out = self.work / f"win_{self.tag}_{self.count}.mp4"
+            got = normalize(self.original, out, (lo, hi))
+            if (got["width"], got["height"]) != self.size:
+                out.unlink(missing_ok=True)
+                raise ValueError("window is not the expected size")
+            over = [(max(0.0, t0 - lo), t1 - lo, box) for t0, t1, box in self.regions if t1 > lo and t0 < hi]
+            if over:
+                blurred = self.work / f"win_{self.tag}_{self.count}_safe.mp4"
+                try:
+                    PR.blur_video(out, over, self.size[0], self.size[1], blurred)
+                finally:
+                    out.unlink(missing_ok=True)
+                out = blurred
+            self.windows.append((lo, hi, out))
+            return out, lo
+
+
 @dataclass
 class Source:
-    """A normalized video the renderer can cut from, with what it knows about it."""
+    """A video the cut listens to and looks at (`path`: the small copy, or the picture itself for a
+    photo) and, for a video, the `cutter` that makes the clips' pictures from the original upload."""
 
     path: Path
     info: dict[str, Any]
@@ -910,20 +1051,22 @@ class Source:
     # Camera sound off (worker/domain/footage camera rules, the Dump chip / Settings): the clip plays
     # none of this video's own sound, nothing it said is transcribed, and it counts as having no talking.
     muted: bool = False
+    cutter: Cutter | None = None
 
     def seg(self, s: float, e: float, mediapipe: bool, zoom: float = 1.0) -> L.Seg:
         key = (round(s, 1), round(e, 1))
         if key not in self.faces:
             self.faces[key] = face_center(self.path, s, e, mediapipe)
-        return L.Seg(self.path, round(s, 3), round(e, 3), self.info["width"], self.info["height"], self.bars, self.faces[key], zoom)
-
-    def window(self, s: float, length: float) -> tuple[float, float]:
-        """A stretch of `length` seconds starting near `s`, kept inside the video."""
-        d = self.info["duration"]
-        if length >= d:
-            return 0.0, d
-        s = min(max(0.0, s), d - length)
-        return s, s + length
+        file, lo = None, 0.0
+        if self.cutter is not None:
+            try:
+                file, lo = self.cutter.window(s, e)
+            except Exception as ex:  # noqa: BLE001  (one moment's window never stops the rest)
+                # A file that is not there: this moment's render fails alone (render_k hides that clip),
+                # and a blur that could not be laid never lets the unblurred picture through.
+                log("cut.window.failed", error=type(ex).__name__, detail=str(ex)[:120])
+                file = self.cutter.work / f"no_window_{self.cutter.tag}.mp4"
+        return L.Seg(self.path, s, e, self.info["width"], self.info["height"], self.bars, self.faces[key], zoom, None, file, lo)
 
 
 def words_on_timeline(src: Source, parts: list[tuple[float, float]], opts: dict[str, Any]) -> list[Word]:
@@ -1971,6 +2114,8 @@ def cut_dump(spec: dict[str, Any], work: Path, download: Downloader, upload: Upl
     prepared = []
     marks: list[dict[str, Any]] = []
     meta: dict[str, dict[str, Any]] = {}  # studio fix: photo, file name, hero name, date, AI picture, track, hashes, event
+    originals: dict[str, dict[str, Any]] = {}       # a video's own probe (size before the clip filter, colour)
+    originals_path: dict[str, Path] = {}            # the downloaded upload, kept so clips are cut from it
     for i, a in enumerate(assets):
         progress("Getting your videos", i, len(assets))
         raw = download(a["r2_key"], work / f"raw_{i}")
@@ -1980,9 +2125,18 @@ def cut_dump(spec: dict[str, Any], work: Path, download: Downloader, upload: Upl
         try:
             # Photos are first-class: each becomes a slow-pan shot (jobs/stages.py).
             exif = ST.read_exif(raw) if photo else {"camera": None, "date": None}
-            info = photo_video(raw, norm) if photo else normalize(raw, norm)
+            if photo:
+                info = photo_video(raw, norm)
+            else:
+                # Time follows the clips, not the upload (root fix 21 Dec 2026): a small copy to listen to
+                # and look at; the clips' pictures are cut later from the original, which stays until the
+                # job ends. Refuse here, in plain words, when the disk cannot hold the working copies.
+                ensure_disk(work, DISK_HEADROOM + raw.stat().st_size // 20)
+                originals[a["id"]] = probe(raw)
+                info = proxy_info(normalize(raw, norm, proxy=True), originals[a["id"]])
         except (NoUsableMoments, subprocess.CalledProcessError):
             raw.unlink(missing_ok=True)
+            originals.pop(a["id"], None)
             if len(assets) == 1:
                 raise
             log("cut.asset.unreadable", n=i, photo=photo)  # one unreadable upload never stops the rest
@@ -1991,7 +2145,10 @@ def cut_dump(spec: dict[str, Any], work: Path, download: Downloader, upload: Upl
         # The Worker read the camera date at upload (spec.assets[].taken_at); it wins when given.
         taken = str(a.get("taken_at") or "")[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", str(a.get("taken_at") or "")) else None
         meta[a["id"]] = {"photo": photo, "name": name, "name_hero": ST.name_is_hero(name), "date": taken or exif.get("date") or ST.media_date(raw) or ST.date_from_name(name), "ai_image": bool(photo and not from_camera)}
-        raw.unlink(missing_ok=True)
+        if photo:
+            raw.unlink(missing_ok=True)
+        else:
+            originals_path[a["id"]] = raw  # the whole upload stays on the runner's disk until the job ends
         wav = work / f"audio_{i}.wav"
         extract_wav(norm, wav)
         mark = source_marks(norm, info["duration"], work, a["id"])
@@ -2053,10 +2210,18 @@ def cut_dump(spec: dict[str, Any], work: Path, download: Downloader, upload: Upl
             tr = Transcript(words=words, segments=[sg for sg in tr.segments if any(ws - 0.1 <= sg[0] and sg[1] <= we + 0.1 for ws, we in wins)], engine=tr.engine)
             runs = [(s_, e_) for s_, e_ in runs if any(ws < e_ and we > s_ for ws, we in wins)] if sheet.source != "none" else runs
         # 3d. PROTECT: faces (not hers, when her profile allows) and house numbers blurred before anything is cut.
-        safe, ok, _boxes = PR.protect_video(norm, info, rules, sheet, work, str(i), mp_faces(mediapipe))
+        # The finders run on the ORIGINAL's frames (through the clips' own filter, so boxes are in the clips'
+        # size) and the blur is laid on each moment's window when it is cut (Cutter), never on the whole upload.
+        original = originals_path.get(a["id"])
+        regions: list[tuple[float, float, tuple[int, int, int, int]]] = []
+        if original is not None:
+            regions, ok = PR.protect_regions(original, float(originals[a["id"]]["duration"]), rules, sheet, work, str(i), mp_faces(mediapipe), video_filter(originals[a["id"]], 1920))
+        else:
+            safe, ok, _boxes = PR.protect_video(norm, info, rules, sheet, work, str(i), mp_faces(mediapipe))
         if not ok:
             unsafe.add(a["id"])  # the finder could not run on a strict studio: its clips are hidden, never shown unchecked
-        srcs[a["id"]] = Source(safe, info, tr, runs, detect_bars(norm, info["duration"]), muted=not keep)
+        cutter = Cutter(original, originals[a["id"]], work, str(i), regions) if original is not None else None
+        srcs[a["id"]] = Source(norm if original is not None else safe, info, tr, runs, scale_bars(detect_bars(norm, info["duration"]), info), muted=not keep, cutter=cutter)
     sheet_list = [sheets[a["id"]] for a, *_ in prepared]
     # Studio fix, SEEING: per-second sharpness/steadiness, a picture hash per shot, events, stages, heroes.
     tracks: dict[str, list[float]] = {}

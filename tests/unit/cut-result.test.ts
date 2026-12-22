@@ -227,6 +227,12 @@ describe("plain failure words", () => {
       ["TimeoutExpired at subprocess.py:1253", /took too long/],
       ["CutResultError: result has no clip list", /something we couldn't use/],
       ["ZeroDivisionError", /Cutting stopped partway/],
+      // 21 Dec 2026: the 19 Porch & Party cuts that failed as "RuntimeError at common.py:480" (the Worker did not
+      // answer through four tries) now arrive by name, and each says what to do.
+      ["WorkerUnreachable at common.py:560", /server didn't answer.*Nothing was deleted.*again in a few minutes/],
+      ["UploadFailed at common.py:682", /server didn't answer.*Nothing was deleted/],
+      ["DownloadFailed at common.py:621", /Storage didn't answer.*Nothing was deleted/],
+      ["DiskFull at cut.py:109", /too big for the cutter's disk.*Split the video/],
     ];
     for (const [raw, want] of cases) {
       const out = plainFailure(raw);
