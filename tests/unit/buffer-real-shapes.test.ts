@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getBuffer, postMetadata, YOUTUBE_CATEGORY_ID } from "@worker/services/buffer";
 import type { Env } from "@worker/env";
+import { sqliteD1 } from "./helpers/sqlite-d1";
 
 const env = { FAKE_SERVICES: "0" } as unknown as Env;
 function stub(answer: unknown) {
@@ -51,6 +52,35 @@ describe("createPost sends what each platform requires", () => {
     const sent = stub({ createPost: { post: { id: "p3" } } });
     await (await getBuffer(env, "k")).createPost(args("tiktok"));
     expect(sent[0]!.variables.input.metadata).toBeUndefined();
+  });
+});
+
+describe("YouTube category: the studio's own choice (Settings), default 26", () => {
+  const withCategory = (value?: string) => {
+    const d = sqliteD1();
+    if (value !== undefined) d.raw.prepare("INSERT INTO settings (key, value) VALUES ('youtube_category', ?)").run(JSON.stringify(value));
+    return { FAKE_SERVICES: "0", DB: d.DB } as unknown as Env;
+  };
+  const sentCategory = async (e: Env) => {
+    const sent = stub({ createPost: { post: { id: "p9" } } });
+    await (await getBuffer(e, "k")).createPost(args("youtube"));
+    return (sent[0]!.variables.input.metadata as { youtube: { categoryId: string } }).youtube.categoryId;
+  };
+  it("her saved category reaches the Buffer request", async () => {
+    expect(await sentCategory(withCategory("22"))).toBe("22");
+  });
+  it("never chosen: 26, what every studio sent before", async () => {
+    expect(await sentCategory(withCategory())).toBe("26");
+    expect(YOUTUBE_CATEGORY_ID).toBe("26");
+  });
+  it("a value YouTube does not know is never sent: back to 26", async () => {
+    expect(await sentCategory(withCategory("9999"))).toBe("26");
+  });
+  it("the category changes nothing but the category", async () => {
+    const e = withCategory("27");
+    const sent = stub({ createPost: { post: { id: "p9" } } });
+    await (await getBuffer(e, "k")).createPost(args("youtube"));
+    expect(sent[0]!.variables.input.metadata).toEqual({ youtube: { title: "Three candles, five minutes", categoryId: "27", privacy: "public", madeForKids: false, notifySubscribers: true } });
   });
 });
 

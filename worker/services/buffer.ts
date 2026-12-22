@@ -8,6 +8,7 @@ import type { Platform } from "@shared/constants";
 import type { BufferPlanRead } from "@shared/bufferPlan";
 import { getConnectionSecret } from "../lib/connections";
 import { log } from "../lib/log";
+import { readYoutubeCategory } from "../lib/creatorSettings";
 
 export interface BufferChannel {
   id: string;
@@ -116,7 +117,7 @@ export const YOUTUBE_CATEGORY_ID = "26";
 // (introspected with the live key, 26 Sep 2026) has `isAiGenerated: Boolean` on
 // TikTokPostMetadataInput, InstagramPostMetadataInput and YoutubePostMetadataInput ("Whether the
 // post discloses AI-generated content"); each platform shows its own AI label from it.
-export function postMetadata(platform: Platform | "facebook", title: string, aiGenerated = false, privacy: "public" | "unlisted" | "private" = "public", photos = 0): Record<string, unknown> | undefined {
+export function postMetadata(platform: Platform | "facebook", title: string, aiGenerated = false, privacy: "public" | "unlisted" | "private" = "public", photos = 0, categoryId: string = YOUTUBE_CATEGORY_ID): Record<string, unknown> | undefined {
   const ai = aiGenerated ? { isAiGenerated: true } : {};
   // Photo posts (owner, 13 Nov 2026: photo sets on Instagram and TikTok too). Buffer reference:
   // InstagramPostMetadataInput.type is required (PostType: post | carousel | reel | story…), and
@@ -130,7 +131,7 @@ export function postMetadata(platform: Platform | "facebook", title: string, aiG
   if (platform === "youtube") {
     const t = title.replace(/\s+/g, " ").trim().slice(0, 100) || "New video";
     // privacy: YoutubePrivacy enum (public | unlisted | private), introspected 26 Sep 2026.
-    return { youtube: { title: t, categoryId: YOUTUBE_CATEGORY_ID, privacy, madeForKids: false, notifySubscribers: privacy === "public", ...ai } };
+    return { youtube: { title: t, categoryId, privacy, madeForKids: false, notifySubscribers: privacy === "public", ...ai } };
   }
   if (platform === "tiktok" && aiGenerated) return { tiktok: { isAiGenerated: true } };
   return undefined;
@@ -203,7 +204,7 @@ export function setFakeSent(id: string, s: Partial<FakeSent> & { channelId?: str
 }
 
 export class FakeBuffer implements BufferClient {
-  constructor(private key: string | null) {}
+  constructor(private key: string | null, private category: string = YOUTUBE_CATEGORY_ID) {}
   async checkKey() {
     if (!this.key) return { ok: false, channels: [], error: "No key pasted yet." };
     if (this.key.startsWith("bad")) return { ok: false, channels: [], error: "Buffer says this key is not valid." };
@@ -229,7 +230,7 @@ export class FakeBuffer implements BufferClient {
     if (input.mediaUrl.includes("reject")) return { ok: false, id: null, error: "Buffer rejected the video (too long for this channel)." };
     const fail = input.mediaUrl.includes("fail");
     const id = `fake_post_${fail ? "fail_" : ""}${Math.random().toString(36).slice(2, 10)}`;
-    FAKE_POSTS.set(id, { channelId: input.channelId, reads: 0, fail, deleted: false, metadata: postMetadata(input.platform, input.title, !!input.aiGenerated, input.privacy, input.imageUrls?.length ?? 0) });
+    FAKE_POSTS.set(id, { channelId: input.channelId, reads: 0, fail, deleted: false, metadata: postMetadata(input.platform, input.title, !!input.aiGenerated, input.privacy, input.imageUrls?.length ?? 0, this.category) });
     return { ok: true, id, error: null };
   }
   async getPost(id: string): Promise<BufferPostStatus> {
@@ -315,7 +316,7 @@ export const bufferRequests = { n: 0 };
 
 class RealBuffer implements BufferClient {
   private orgId: string | null = null;
-  constructor(private key: string) {}
+  constructor(private key: string, private category: string = YOUTUBE_CATEGORY_ID) {}
   private async gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
     bufferRequests.n++;
     const res = await fetch("https://api.buffer.com/", {
@@ -388,7 +389,7 @@ class RealBuffer implements BufferClient {
   }
   async createPost(input: CreatePostArgs) {
     try {
-      const metadata = postMetadata(input.platform, input.title, !!input.aiGenerated, input.privacy, input.imageUrls?.length ?? 0);
+      const metadata = postMetadata(input.platform, input.title, !!input.aiGenerated, input.privacy, input.imageUrls?.length ?? 0, this.category);
       const data = await this.gql<{ createPost: { post?: { id: string }; message?: string } }>(
         `mutation($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }`,
         {
@@ -516,10 +517,12 @@ export function platformOf(service: string): Platform | null {
 
 export async function getBuffer(env: Env, keyOverride?: string): Promise<BufferClient> {
   const key = keyOverride ?? (await getConnectionSecret(env, "buffer"));
-  if (fakeServices(env)) return new FakeBuffer(key);
+  // The studio's YouTube category (Settings; default 26): read once here, sent with every YouTube post.
+  const category = await readYoutubeCategory(env);
+  if (fakeServices(env)) return new FakeBuffer(key, category);
   if (!key) {
     log.warn("buffer.nokey");
-    return new FakeBuffer(null);
+    return new FakeBuffer(null, category);
   }
-  return new RealBuffer(key);
+  return new RealBuffer(key, category);
 }
