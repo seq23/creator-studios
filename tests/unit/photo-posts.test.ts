@@ -301,11 +301,11 @@ describe("a platform with no token is a named stop; its posts wait, never fail",
     expect((raw.prepare("SELECT COUNT(*) AS n FROM social_posts WHERE heads_up_at IS NOT NULL").get() as { n: number }).n).toBe(0);
   });
 
-  it("a studio with photo posts off refuses a new set in plain words", async () => {
+  it("a studio with photo posts off still takes a new set (it is never a dead end)", async () => {
     env = makeEnv({ PHOTO_POSTS: undefined });
     const r = await req("POST", "/api/photos/packs", { note: "" });
-    expect(r.status).toBe(409);
-    expect(((await r.json()) as { error: string }).error).toMatch(/not part of this studio/);
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { id: string }).id).toMatch(/^pck_/);
   });
 });
 
@@ -422,15 +422,16 @@ describe("photos added on the Add screen", () => {
     expect(Object.fromEntries(packPhotos().map((r) => [r.file_name, r.role]))).toEqual({ "porch-before.jpg": "before", "porch-AFTER.jpg": "after", "wide.jpg": "main" });
   });
 
-  it("videos only, or a studio with photo posts off: no photo set, nothing sent", async () => {
+  it("videos only: no photo set, nothing sent; a studio with photo posts off still makes the set (it waits in Review)", async () => {
     await seed([["clip.mp4", "video/mp4"]]);
     const dispatch = vi.fn(async () => ({ dispatched: true, error: null }));
     expect(await packFromDump(env, "dmp_a", dispatch)).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
     raw.exec("DELETE FROM assets; DELETE FROM dumps");
     await seed([["a.jpg", "image/jpeg"]]);
-    expect(await packFromDump({ ...env, PHOTO_POSTS: JSON.stringify({ ...CFG, on: false }) } as Env, "dmp_a", dispatch)).toBe(0);
-    expect(dispatch).not.toHaveBeenCalled();
-    expect(packPhotos()).toHaveLength(0);
+    expect(await packFromDump({ ...env, PHOTO_POSTS: undefined } as Env, "dmp_a", dispatch)).toBe(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(packPhotos()).toHaveLength(1);
   });
 });
 
@@ -542,5 +543,102 @@ describe("posts released after waiting", () => {
       expect(new Set(days).size, `${platform}: ${days.join(", ")}`).toBe(days.length);
     }
     for (const r of rows) expect(Date.parse(r.scheduled_at)).toBeGreaterThanOrEqual(NOW + CFG.headsUpHours * 3_600_000);
+  });
+});
+
+// Photo sets in every studio (owner, 21 Dec 2026): where photo posts are not switched on, each piece
+// waits in Review for her OK. It never posts or emails a heads-up without it.
+describe("review mode: photo posts not switched on for this studio", () => {
+  const off = () => (env = makeEnv({ PHOTO_POSTS: undefined }));
+  const review = async () => ((await (await req("GET", "/api/photos/review")).json()) as { posts: { id: string; needs_ok: boolean; platform: string }[] }).posts;
+
+  it("a photo set builds its pieces, all waiting for her OK, with no heads-up and nothing sent", async () => {
+    off();
+    await saveConnection(env, "buffer", "good-key-e2e-000", "ok", {});
+    await readyPack(["main"]);
+    const rows = posts();
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    expect(rows.every((p) => p.status === "waiting" && p.error === "review")).toBe(true);
+    const out = await tick(NOW + 30 * 86_400_000);
+    expect(out).toMatchObject({ headsUp: 0, posted: 0 });
+    expect(posts().every((p) => p.status === "waiting")).toBe(true);
+    expect((raw.prepare("SELECT COUNT(*) AS n FROM emails_sent").get() as { n: number }).n).toBe(0);
+    expect((await review()).every((p) => p.needs_ok)).toBe(true);
+  });
+
+  it("Approve sends one piece at its time with no heads-up email; the others stay waiting", async () => {
+    off();
+    await readyPack(["main"]);
+    const [first] = await review();
+    const r = await req("POST", `/api/photos/posts/${first.id}/approve`);
+    expect(r.status).toBe(200);
+    const now = Date.now();
+    raw.prepare("UPDATE social_posts SET scheduled_at = ? WHERE id = ?").run(new Date(now - 1000).toISOString(), first.id);
+    await tick(now);
+    const rows = posts();
+    expect(rows.find((p) => p.id === first.id)!.status).not.toBe("waiting");
+    expect(rows.filter((p) => p.id !== first.id).every((p) => p.status === "waiting" && p.error === "review")).toBe(true);
+    expect((raw.prepare("SELECT COUNT(*) AS n FROM emails_sent WHERE kind = 'heads_up'").get() as { n: number }).n).toBe(0);
+  });
+
+  it("only a piece waiting for her OK can be approved (not skipped, held, failed or posted ones)", async () => {
+    off();
+    await readyPack(["main"]);
+    const [a, b] = await review();
+    await req("POST", `/api/photos/posts/${a.id}/skip`);
+    expect((await req("POST", `/api/photos/posts/${a.id}/approve`)).status).toBe(409);
+    raw.prepare("UPDATE social_posts SET status = 'failed', error = 'x' WHERE id = ?").run(b.id);
+    expect((await req("POST", `/api/photos/posts/${b.id}/approve`)).status).toBe(409);
+  });
+
+  it("No thanks, then Undo skip, returns the piece to Review; it never goes straight to posting", async () => {
+    off();
+    await readyPack(["main"]);
+    const [a] = await review();
+    await req("POST", `/api/photos/posts/${a.id}/skip`);
+    expect((await review()).some((p) => p.id === a.id)).toBe(false);
+    expect((await req("POST", `/api/photos/posts/${a.id}/unskip`)).status).toBe(200);
+    const row = posts().find((p) => p.id === a.id)!;
+    expect([row.status, row.error]).toEqual(["waiting", "review"]);
+  });
+
+  it("a failed piece retried goes back to Review for her OK, not to the plan", async () => {
+    off();
+    await readyPack(["main"]);
+    const [a] = await review();
+    raw.prepare("UPDATE social_posts SET status = 'failed', error = 'x' WHERE id = ?").run(a.id);
+    expect((await req("POST", `/api/photos/posts/${a.id}/retry`)).status).toBe(200);
+    const row = posts().find((p) => p.id === a.id)!;
+    expect([row.status, row.error]).toEqual(["waiting", "review"]);
+  });
+
+  it("the Photos screen is never the old dead end, and no screen says ask your helper", async () => {
+    off();
+    const home = (await (await req("GET", "/api/photos")).json()) as { on: boolean; off_line: string | null };
+    expect(home.off_line).toBeNull();
+    expect(JSON.stringify(home)).not.toMatch(/helper/i);
+    const up = await req("POST", "/api/uploads", { kind: "photo", fileName: "a.jpg", mimeType: "image/jpeg", size: 10, parentId: "none" });
+    expect(((await up.json()) as { error?: string }).error ?? "").not.toMatch(/not part of this studio/);
+  });
+
+  it("Home and the badge count photo pieces waiting for her OK", async () => {
+    off();
+    await readyPack(["main"]);
+    const home = (await (await req("GET", "/api/home")).json()) as { waiting: { clips: number } };
+    expect(home.waiting.clips).toBe((await review()).length);
+  });
+
+  it("where photo posts ARE switched on nothing changes: planned as scheduled, with a heads-up", async () => {
+    await readyPack(["main"]);
+    expect(posts().every((p) => p.status === "scheduled" && p.error === null)).toBe(true);
+    expect((await review()).length).toBe(0);
+    const out = await tick(NOW + 3_600_000);
+    expect(out.headsUp).toBeGreaterThan(0);
+  });
+
+  it("a malformed PHOTO_POSTS is treated as off: pieces wait for her OK", async () => {
+    env = makeEnv({ PHOTO_POSTS: "{not json" });
+    await readyPack(["main"]);
+    expect(posts().every((p) => p.status === "waiting" && p.error === "review")).toBe(true);
   });
 });
