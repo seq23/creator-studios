@@ -63,6 +63,7 @@ export function postLine(p: { status: SocialPostStatus; scheduled_at: string; pl
     case "scheduled":
       return `Goes out on its own ${when}. Tap Skip to stop it.`;
     case "waiting":
+      if (p.error === "review") return "Waiting for your OK in Review. It never posts without it.";
       return waitingOn ? `Waiting: ${waitingOn}. It goes out after that.` : "Waiting to go out.";
     case "sending":
       return "Going out now.";

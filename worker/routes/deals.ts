@@ -40,6 +40,7 @@ import { afterFollowupSent, followupsDone } from "../domain/brandfit";
 import { SCENARIOS, SCENARIO_KEYS, emailPrompt, parseEmail, starterEmail, suggestedScenario, type EmailFacts, type Length, type ScenarioKey, type Tone } from "../domain/emails";
 import { extractTerms, mergeModelTerms, offerPrompt, qualify, redFlags, type OfferTerms } from "../domain/offers";
 import { EMPTY_TERMS, cleanTerms, effectiveTerms, exclusivityText, memo, usageText, type DealTerms } from "../domain/memo";
+import { readPayHow } from "../lib/creatorSettings";
 import { EMPTY_DELIVERY, cleanDelivery, deliverySteps, invoiceDue, invoiceNumber, resultsFromStats, type DeliveryState } from "../domain/delivery";
 import { counterOffer, leverScripts, packageLabel, quote, threeOptions } from "../domain/ratecard";
 import { brandMark, cleanBudget, rankProspects, reachability, BUDGET_LABEL, type BudgetSignal, type Evidence } from "../domain/prospects";
@@ -858,6 +859,7 @@ deals.get("/deals/:id/invoice", async (c) => {
   const b = (await brandById(c.env, d.brand_id))!;
   const contacts = await contactsFor(c.env, b.id);
   const kit = await readDraft(c.env);
+  const payHow = await readPayHow(c.env);
   const t = termsOf(d);
   const eff = effectiveTerms(t, kit.addons);
   const q = quote(t.fee ?? 0, { usageDays: t.usageDays, paidUsageDays: t.paidUsageDays, exclusivityMonths: t.exclusivityMonths, rush: t.rush }, kit.addons);
@@ -872,12 +874,12 @@ body{margin:0;background:#f7f1e7;color:#211713;font:15px/1.5 Montserrat,system-u
 h1{font-family:"Playfair Display",Georgia,serif;font-size:34px;margin:0 0 4px}.muted{color:#665850}
 .row{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;margin:24px 0}
 table{width:100%;border-collapse:collapse;margin-top:16px}td,th{padding:10px 0;border-bottom:1px solid rgba(33,23,19,.12);text-align:left}.n{text-align:right}
-.total td{font-weight:600;border-bottom:0;font-size:18px}.bar{max-width:760px;margin:16px auto 0;text-align:right}
+.total td{font-weight:600;border-bottom:0;font-size:18px}.bar{max-width:760px;margin:16px auto 0;text-align:right}.ask{margin:0 0 10px;padding:10px 14px;border-radius:12px;background:#fff1c9;text-align:left}.pay{margin-top:16px}
 button{font:600 15px Montserrat,sans-serif;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #d7b56d;background:#d7b56d;cursor:pointer}
 @media print{body{background:#fff}.bar{display:none}.page{margin:0;border:0;padding:0}}
 @media (max-width:600px){.page{margin:0;border-radius:0;padding:24px 16px}}
 </style></head><body>
-<div class="bar"><button type="button" onclick="window.print()">Print or save as PDF</button></div>
+<div class="bar">${payHow ? "" : `<p class="ask"><strong>Add how brands pay you</strong> so it is printed here. <a href="/settings">Add it in Settings</a></p>`}<button type="button" onclick="window.print()">${payHow ? "Print or save as PDF" : "Print without payment details"}</button></div>
 <main class="page">
 <h1>Invoice</h1><div class="muted">${esc(d.invoice_number)} · issued ${esc(day(d.invoiced_at))}</div>
 <div class="row"><div><strong>From</strong><br>${esc(kit.name)}${kit.location ? `<br>${esc(kit.location)}` : ""}${kit.contactEmail ? `<br>${esc(kit.contactEmail)}` : ""}</div>
@@ -885,7 +887,7 @@ button{font:600 15px Montserrat,sans-serif;min-height:44px;padding:0 20px;border
 <div><strong>Due</strong><br>${esc(day(d.invoice_due_at))}<br>Net-${eff.netDays}</div></div>
 <table><thead><tr><th>Item</th><th class="n">Amount</th></tr></thead><tbody>${lines}<tr class="total"><td>Total due</td><td class="n">${money(q.total)}</td></tr></tbody></table>
 <p class="muted">Usage: ${esc(usageText(t))}. Exclusivity: ${esc(exclusivityText(t))}.${t.postBy ? ` Posted by ${esc(day(`${t.postBy}T12:00:00Z`))}.` : ""}</p>
-<p class="muted">Please pay by the due date. Payment details: [add your bank transfer or PayPal details here before sending].</p>
+<p class="muted">Please pay by the due date.</p>${payHow ? `<p class="pay"><strong>How to pay</strong><br>${esc(payHow).replace(/\n/g, "<br>")}</p>` : ""}
 </main></body></html>`;
   return c.html(html, 200, { "cache-control": "private, no-store" });
 });

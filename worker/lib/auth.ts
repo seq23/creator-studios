@@ -12,6 +12,7 @@ import { newId, nowIso, addDays } from "./ids";
 import { DEFAULT_FEATURES } from "@shared/constants";
 import { parseClipping } from "@shared/clipping";
 import { parseUpgrades } from "@shared/upgrades";
+import { readWording } from "./creatorSettings";
 
 export const SESSION_COOKIE = "ss_session";
 export const MIN_STUDIO_TOKEN_LEN = 32;
@@ -158,5 +159,5 @@ export function clipsLinkFor(env: Pick<Env, "UPGRADES" | "CLIPPING" | "CLIPS_STU
 
 export async function meFor(env: Env, user: SessionUser): Promise<Me> {
   const features = await getSetting<Features>(env.DB, "features", { ...DEFAULT_FEATURES });
-  return { id: user.id, email: user.email, role: user.role, appName: env.APP_NAME, ownerName: env.OWNER_NAME ?? "", features, authMode: authMode(env), practice: (env.PRACTICE ?? []).filter((s) => !unusedServices(env).has(s as SetupServiceId)), freeAiUsedUp: await freeAiUsedUp(env), clipping: parseClipping(env.CLIPPING).on, lanes: parseUpgrades(env.UPGRADES).lanes, workView: parseUpgrades(env.UPGRADES).workView, brandExamples: parseUpgrades(env.UPGRADES).brandExamples, ...clipsLinkFor(env), clipBusiness: parseUpgrades(env.UPGRADES).clipBusiness };
+  return { id: user.id, email: user.email, role: user.role, appName: env.APP_NAME, ownerName: env.OWNER_NAME ?? "", features, authMode: authMode(env), practice: (env.PRACTICE ?? []).filter((s) => !unusedServices(env).has(s as SetupServiceId)), freeAiUsedUp: await freeAiUsedUp(env), clipping: parseClipping(env.CLIPPING).on, lanes: parseUpgrades(env.UPGRADES).lanes, workView: parseUpgrades(env.UPGRADES).workView, brandExamples: parseUpgrades(env.UPGRADES).brandExamples, ...clipsLinkFor(env), clipBusiness: parseUpgrades(env.UPGRADES).clipBusiness, wording: await readWording(env) };
 }

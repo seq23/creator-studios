@@ -6,7 +6,7 @@ last_checked: 2026-10-22
 keywords: photo, picture, pictures, before and after, carousel, reel, facebook, pinterest, skip, heads-up, made with ai, auto post
 ---
 
-One photo becomes a few posts: a slow-zoom video, a photo set and three short captions (and a before-and-after video when you add a before and an after photo). They go out on their own, without waiting in New posts. You get an email before each one (in your one daily email, when your studio sends one), and you can skip any one.
+One photo becomes a few posts: a slow-zoom video, a photo set and three short captions (and a before-and-after video when you add a before and an after photo). In most studios each one waits in **New posts to look at** until you tap OK, and nothing goes out before that. In a studio set up to post photo sets by itself, they go out on their own after an email heads-up (in your one daily email, when your studio sends one). Either way you can skip any one.
 
 ## Add your photos
 
@@ -41,7 +41,7 @@ Write what the photo shows if you like (it helps the captions), then tap **Make 
 ![Step 5](/help/screenshots/photo-posts-5.png)
 <!-- target: .photos-skip >> nth=0 -->
 
-Tap **Skip this post**. It will not go out. Changed your mind? Tap **Undo skip**. The email the day before has a Skip link for each post too.
+Tap **Skip this post**. It will not go out. Changed your mind? Tap **Undo skip**. Where posts go out by themselves, the heads-up email has a Skip link for each post too.
 
 ## Did this work?
 

@@ -23,6 +23,7 @@ import { log } from "./log";
 import { gbWords } from "@shared/bytes";
 import { RAW_RETENTION_DAYS, RAW_WARN_DAYS } from "@shared/constants";
 import { budgetPlan, briefArchiveDue, clipFileAction, dealArchiveDue, dumpArchiveDue, filesPlace, HOST_STORAGE, STORAGE, storageLight, storageLimitBytes, TIDY, voiceArchiveDue, type BudgetCandidate, type FilesPlace } from "../domain/tidy";
+import { readKeepOriginals } from "./creatorSettings";
 import { layersOf, mayClear, OWN_STORAGE_NEEDED_WORDS, STORAGE_UNSURE_WORDS } from "../services/s3files";
 
 export interface StorageKind {
@@ -379,7 +380,9 @@ export async function enforceBudget(env: Env, now = new Date()): Promise<{ clear
   if (r.place === "none" || used <= r.budget_bytes) return { cleared: 0, enough: true, used };
   const kit = await kitClipIds(env);
   const weekAgo = new Date(now.getTime() - 7 * 86400_000).toISOString();
-  const { results: raws } = await env.DB.prepare(
+  // Keep my originals (Settings, on by default): over the budget on her own storage, her originals still stay.
+  const keepOwn = r.place === "own" && (await readKeepOriginals(env));
+  const { results: raws } = keepOwn ? { results: [] as { id: string; key?: string; bytes: number; at: string }[] } : await env.DB.prepare(
     r.place === "own"
       ? // Her own storage: only originals she was already warned about (the 3-day email went: worker/lib/retention.ts), never a kept dump.
         "SELECT a.id, a.size_bytes AS bytes, COALESCE(d.ready_at, d.created_at) AS at FROM assets a JOIN dumps d ON d.id = a.dump_id WHERE a.raw_deleted_at IS NULL AND a.upload_status = 'uploaded' AND d.status IN ('ready','reviewed') AND d.kind = 'clips' AND d.originals_kept = 0 AND EXISTS (SELECT 1 FROM file_notices n WHERE n.dump_id = d.id AND n.stage = '3')"
@@ -493,4 +496,16 @@ export async function tidyDaily(env: Env, now = new Date()): Promise<{ dumps: nu
   const forgotten = Number(f.meta?.changes ?? 0);
   log.info("tidy.done", { dumps, deals, briefs, voice, forgotten });
   return { dumps, deals, briefs, voice, forgotten };
+}
+
+/**
+ * Does Keep my originals protect the originals of a dump uploaded at `uploadedAt`? Only on her OWN
+ * storage with the switch on (the default), and not for originals uploaded before she added it
+ * (those still sit on the host's shared storage and keep the shared rule). Anything unsure is "keep".
+ */
+export async function keepsOwnOriginals(env: Env, uploadedAt: string | null): Promise<boolean> {
+  if (filesPlace(env) !== "own") return false;
+  if (!(await readKeepOriginals(env))) return false;
+  const since = (await ownStorageView(env))?.since ?? null;
+  return !(since && uploadedAt && uploadedAt < since);
 }

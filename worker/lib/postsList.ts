@@ -155,6 +155,7 @@ function photoReason(r: PhotoPostDb): string | null {
   if (r.status === "held") return `Stopped before posting: ${plainWords(r.error) || "it broke a studio rule"}`;
   if (r.status === "failed") return `Did not go out: ${plainWords(r.error) || "the platform said no"}`;
   if (r.status !== "waiting") return null;
+  if (r.error === "review") return "Waiting for your OK in Review. It never posts without it.";
   if (r.error?.startsWith("connect:")) return `${SOCIAL_LABEL[r.error.slice(8) as Social] ?? "This account"} is not connected yet. It goes out once it is.`;
   return "The photo check is not set up yet. It goes out once the photo is checked for faces and house numbers.";
 }

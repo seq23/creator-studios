@@ -19,16 +19,17 @@ export function Photos() {
   const { data, reload } = useLoad(() => get<PhotosHome>("/api/photos"));
   return (
     <div className="page photos-page">
-      <PageHead eyebrow="Photos" title="Turn a photo into posts" lede="Add a photo. The studio makes a few posts from it and they go out on their own, without waiting in New posts. You hear about each one before it goes out, and you can skip any one.">
+      <PageHead eyebrow="Photos" title="Turn a photo into posts" lede={data?.on === false ? "Add a photo. The studio makes a few posts from it (a video, a photo carousel and captions). Each one waits in Review for your OK. Nothing posts until you approve it." : "Add a photo. The studio makes a few posts from it and they go out on their own, without waiting in New posts. You hear about each one before it goes out, and you can skip any one."}>
         <HelpButton guide="photo-posts" />
       </PageHead>
-      {!data ? <Skeleton lines={6} /> : !data.on ? <Notice>{data.off_line}</Notice> : <PhotosBody home={data} reload={reload} />}
+      {!data ? <Skeleton lines={6} /> : <PhotosBody home={data} reload={reload} />}
     </div>
   );
 }
 
 function PhotosBody({ home, reload }: { home: PhotosHome; reload: () => void | Promise<void> }) {
   const next = home.upcoming.find((p) => p.status === "scheduled");
+  const toOk = home.upcoming.filter((p) => p.needs_ok).length;
   const ruleBits = [
     ...home.rules.banWords.map((w) => `never says “${w}”`),
     home.rules.blockAddresses ? "no addresses or house numbers" : "",
@@ -41,7 +42,12 @@ function PhotosBody({ home, reload }: { home: PhotosHome; reload: () => void | P
         <p className="photos-summary-big">
           {home.upcoming.filter((p) => p.status === "scheduled").length} posts coming up
         </p>
-        <p>{next ? `Next: ${SOCIAL_LABEL[next.platform]}, ${fmtDateTime(next.scheduled_at)}.` : "Nothing is planned yet. Add a photo below."}</p>
+        <p>{next ? `Next: ${SOCIAL_LABEL[next.platform]}, ${fmtDateTime(next.scheduled_at)}.` : toOk ? "" : "Nothing is planned yet. Add a photo below."}</p>
+        {toOk > 0 && (
+          <p>
+            {toOk} {toOk === 1 ? "post is" : "posts are"} waiting for your OK. <Link to="/review">Open Review ›</Link>
+          </p>
+        )}
       </section>
 
       {home.stops.length > 0 && (
@@ -75,11 +81,11 @@ function PhotosBody({ home, reload }: { home: PhotosHome; reload: () => void | P
 
       <section className="photos-section">
         <h2>Coming up</h2>
-        {home.upcoming.length === 0 ? <p className="muted">Nothing is waiting to go out.</p> : (
+        {home.upcoming.length === 0 ? <p className="muted">{home.on ? "Nothing is waiting to go out." : "Nothing is waiting for you."}</p> : (
           <ol className="photos-list">
             {home.upcoming.map((p) => (
               <li key={p.id} id={`post-${p.id}`}>
-                <PostCard post={p} reload={reload} />
+                <PostCard post={p} auto={home.on} reload={reload} />
               </li>
             ))}
           </ol>
@@ -92,7 +98,7 @@ function PhotosBody({ home, reload }: { home: PhotosHome; reload: () => void | P
           <ol className="photos-list">
             {home.packs.map((p) => (
               <li key={p.id}>
-                <PackCard pack={p} reload={reload} />
+                <PackCard pack={p} auto={home.on} reload={reload} />
               </li>
             ))}
           </ol>
@@ -222,7 +228,7 @@ function AddPhotos({ onMade }: { onMade: () => void | Promise<void> }) {
   );
 }
 
-function PostCard({ post: p, reload }: { post: SocialPostView; reload: () => void | Promise<void> }) {
+function PostCard({ post: p, auto, reload }: { post: SocialPostView; auto: boolean; reload: () => void | Promise<void> }) {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [caption, setCaption] = useState(p.caption);
@@ -295,8 +301,8 @@ function PostCard({ post: p, reload }: { post: SocialPostView; reload: () => voi
       )}
       {!editing && p.status === "skipped" && (
         <div className="photos-actions">
-          <button type="button" className="btn quiet" disabled={busy} onClick={() => void act("unskip", "It is back on. You get a heads-up before it goes out.")}>
-            Undo skip (let it go out)
+          <button type="button" className="btn quiet" disabled={busy} onClick={() => void act("unskip", auto ? "It is back on. You get a heads-up before it goes out." : "It is back in Review for your OK.")}>
+            {auto ? "Undo skip (let it go out)" : "Undo skip (back to Review)"}
           </button>
         </div>
       )}
@@ -308,8 +314,13 @@ function PostCard({ post: p, reload }: { post: SocialPostView; reload: () => voi
             </Link>
           )}
           {p.status === "failed" && (
-            <button type="button" className="btn" data-primary disabled={busy} onClick={() => void act("retry", "It will try again after a new heads-up.")}>
+            <button type="button" className="btn" data-primary disabled={busy} onClick={() => void act("retry", auto ? "It will try again after a new heads-up." : "It is back in Review for your OK.")}>
               Try again
+            </button>
+          )}
+          {p.needs_ok && (
+            <button type="button" className="btn" data-primary disabled={busy} onClick={() => void act("approve", "Approved. It goes out at its time.")}>
+              Approve this post
             </button>
           )}
           <button type="button" className="btn quiet" disabled={busy} onClick={() => setEditing(true)}>
@@ -324,7 +335,7 @@ function PostCard({ post: p, reload }: { post: SocialPostView; reload: () => voi
   );
 }
 
-function PackCard({ pack, reload }: { pack: PackView; reload: () => void | Promise<void> }) {
+function PackCard({ pack, auto, reload }: { pack: PackView; auto: boolean; reload: () => void | Promise<void> }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const skipped = pack.posts.filter((p) => p.status === "skipped");
@@ -396,7 +407,7 @@ function PackCard({ pack, reload }: { pack: PackView; reload: () => void | Promi
                 className="btn quiet small"
                 onClick={() =>
                   void post(`/api/photos/posts/${s.id}/unskip`)
-                    .then(() => (toast.ok("It is back on. You get a heads-up before it goes out."), reload()))
+                    .then(() => (toast.ok(auto ? "It is back on. You get a heads-up before it goes out." : "It is back in Review for your OK."), reload()))
                     .catch((e: unknown) => toast.bad(e, "That did not work."))
                 }
               >
