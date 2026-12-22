@@ -18,6 +18,7 @@ import type { Env, Vars } from "../env";
 import { requireUser } from "../lib/auth";
 import { markConnection } from "../lib/connections";
 import { getSetting, recordEvent, setHealth, setSetting } from "../lib/db";
+import { POST_CLICKS_SQL, POST_DEALS_WON_SQL } from "../lib/postLinks";
 import { fail } from "../lib/http";
 import { newId, nowIso } from "../lib/ids";
 import { log } from "../lib/log";
@@ -25,6 +26,7 @@ import { dispatchJob } from "../services/github";
 import { PLATFORMS, RECIPES, type Platform, type Slot } from "@shared/constants";
 import { bucketByTime, historyDays, LEARN_MIN_DAYS, learningReady, rankRecipes } from "../domain/learning";
 import { parseTikTokExport, recentAverageViews } from "../domain/tiktokImport";
+import { parseTikTokAudience } from "../domain/tiktokAudience";
 import { loadObservations, updateLearnedSlots, upsertVideos } from "../jobs/metrics";
 import { readSettings } from "./settings";
 import { csvEntries, isZip, listZip, looksLikeXlsx, readZipEntry } from "../lib/unzip";
@@ -51,13 +53,14 @@ stats.get("/", async (c) => {
     `SELECT * FROM (
        SELECT p.id AS id, p.platform AS platform, c.hook_text AS title, c.recipe AS recipe, p.url AS url, COALESCE(p.posted_at, p.scheduled_at) AS posted_at,
               (SELECT m.views FROM metrics m WHERE m.post_id = p.id ORDER BY m.captured_at DESC LIMIT 1) AS views,
-              (SELECT m.likes FROM metrics m WHERE m.post_id = p.id ORDER BY m.captured_at DESC LIMIT 1) AS likes, 'dashboard' AS origin
+              (SELECT m.likes FROM metrics m WHERE m.post_id = p.id ORDER BY m.captured_at DESC LIMIT 1) AS likes, 'dashboard' AS origin,
+              ${POST_CLICKS_SQL} AS clicks, ${POST_DEALS_WON_SQL} AS deals_won
          FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status = 'posted' AND EXISTS (SELECT 1 FROM metrics m WHERE m.post_id = p.id)
        UNION ALL
-       SELECT pv.id, pv.platform, pv.title, NULL, pv.url, pv.posted_at, pv.views, pv.likes, pv.source
+       SELECT pv.id, pv.platform, pv.title, NULL, pv.url, pv.posted_at, pv.views, pv.likes, pv.source, NULL, 0
          FROM platform_videos pv WHERE pv.post_id IS NULL
      ) ORDER BY views DESC LIMIT 10`,
-  ).all<{ id: string; platform: Platform; title: string | null; recipe: string | null; url: string | null; posted_at: string | null; views: number; likes: number; origin: string }>();
+  ).all<{ id: string; platform: Platform; title: string | null; recipe: string | null; url: string | null; posted_at: string | null; views: number; likes: number; origin: string; clicks: number | null; deals_won: number }>();
 
   const bestTimes = {} as Record<Platform, { day: number; hour: number; posts: number; avg_views: number }[]>;
   const learning = {} as Record<Platform, { videos: number; days: number; needDays: number; ready: boolean }>;
@@ -160,6 +163,25 @@ async function readUpload(c: Context<{ Bindings: Env; Variables: Vars }>): Promi
   return buf.length ? { bytes: buf } : null;
 }
 
+/** Every CSV of an upload (for the audience reader); anything unreadable is skipped, never an error. */
+async function allCsvTexts(up: Upload): Promise<{ name: string; text: string }[]> {
+  if ("text" in up) return [{ name: "upload.csv", text: up.text }];
+  if (!isZip(up.bytes)) return [{ name: "upload.csv", text: new TextDecoder().decode(up.bytes) }];
+  const out: { name: string; text: string }[] = [];
+  try {
+    for (const e of csvEntries(listZip(up.bytes))) {
+      if (e.size > MAX_IMPORT_BYTES) continue;
+      out.push({ name: e.name, text: new TextDecoder().decode(await readZipEntry(up.bytes, e)) });
+    }
+  } catch {
+    /* an unreadable zip is reported by uploadToCsv */
+  }
+  return out;
+}
+
+/** Her TikTok audience numbers, kept apart from the kit: she chooses to copy them in (never overwritten silently). */
+export const TIKTOK_AUDIENCE_KEY = "tiktok_audience";
+
 const TOO_BIG = "That file is too big. The TikTok export is usually under 1 MB; pick the Content file.";
 const GUIDE = "upload-your-tiktok-export";
 
@@ -207,6 +229,8 @@ stats.post("/tiktok-import", async (c) => {
     return fail(c, 413, TOO_BIG, GUIDE);
   }
   if (!up) return fail(c, 400, "Pick the file you downloaded from TikTok Studio (the zip or the CSV inside it).", GUIDE);
+  const audience = parseTikTokAudience(await allCsvTexts(up), nowIso().slice(0, 10));
+  if (audience) await setSetting(c.env.DB, TIKTOK_AUDIENCE_KEY, audience);
   const got = await uploadToCsv(up);
   if ("error" in got) {
     log.info("tiktok.import.refused", { status: got.status });
@@ -216,6 +240,10 @@ stats.post("/tiktok-import", async (c) => {
   const zipped = "bytes" in up && isZip(up.bytes);
 
   const parsed = parseTikTokExport(csv);
+  if (parsed.kind === "unknown" && audience) {
+    await recordEvent(c.env.DB, "tiktok.audience", null, { places: audience.places.length }, c.get("user").email);
+    return c.json({ ok: true, kind: "audience", videos: 0, skipped: 0, followers: null, zipped: "bytes" in up && isZip(up.bytes), learned: [], audience: true });
+  }
   if (parsed.kind === "unknown") return fail(c, 422, "This doesn't look like a TikTok Studio export. Download the Content file (CSV) and upload that.", GUIDE);
 
   const now = nowIso();
@@ -238,5 +266,5 @@ stats.post("/tiktok-import", async (c) => {
   const learned = await updateLearnedSlots(c.env);
   await recordEvent(c.env.DB, "tiktok.import", null, { videos, kind: parsed.kind, skipped: parsed.skipped, zipped }, c.get("user").email);
   log.info("tiktok.import", { videos, skipped: parsed.skipped, kind: parsed.kind, zipped });
-  return c.json({ ok: true, kind: parsed.kind, videos, skipped: parsed.skipped, followers: parsed.followers, zipped, learned: Object.keys(learned) });
+  return c.json({ ok: true, kind: parsed.kind, videos, skipped: parsed.skipped, followers: parsed.followers, zipped, learned: Object.keys(learned), audience: !!audience });
 });

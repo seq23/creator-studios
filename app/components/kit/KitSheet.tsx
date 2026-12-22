@@ -129,6 +129,39 @@ export function KitSheet({ kit, print = false, pdfHref }: { kit: PublicKit; prin
         </section>
       ) : null}
 
+      {kit.audience ? (
+        <section className="ks-section" aria-label="Who watches" data-kit-audience>
+          <h2>Who watches</h2>
+          <dl className="ks-manual">
+            {kit.audience.ageBand ? (
+              <div>
+                <dt>Biggest age group</dt>
+                <dd className="nums">{kit.audience.ageBand}</dd>
+              </div>
+            ) : null}
+            {kit.audience.femalePct !== null || kit.audience.malePct !== null ? (
+              <div>
+                <dt>Gender</dt>
+                <dd className="nums">{[kit.audience.femalePct !== null ? `${kit.audience.femalePct}% women` : null, kit.audience.malePct !== null ? `${kit.audience.malePct}% men` : null].filter(Boolean).join(" · ")}</dd>
+              </div>
+            ) : null}
+            {kit.audience.places.length ? (
+              <div>
+                <dt>Top places</dt>
+                <dd>{kit.audience.places.join(", ")}</dd>
+              </div>
+            ) : null}
+            {kit.audience.elsewhere.map((x) => (
+              <div key={x.label}>
+                <dt>{x.label}</dt>
+                <dd>{x.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {kit.audience.sourceLine ? <p className="ks-note">{kit.audience.sourceLine}</p> : null}
+        </section>
+      ) : null}
+
       {kit.bio ? (
         <section className="ks-section" aria-label="About">
           <h2>About</h2>

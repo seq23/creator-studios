@@ -15,6 +15,7 @@ import { getSetting, setSetting } from "./db";
 import { log } from "./log";
 import { practice } from "./practice";
 import { getConnectionSecret } from "./connections";
+import { POST_CLICKS_SQL, POST_DEALS_WON_SQL } from "./postLinks";
 import { facebookConnected } from "../services/facebook";
 import { getBuffer, type BufferChannel, type BufferFailKind, type BufferLimits, type BufferFacebookPage } from "../services/buffer";
 import { budgetLow, interpretMetrics, needsRead } from "../domain/postViews";
@@ -156,6 +157,10 @@ export interface SentPostView {
   /** When WE last read these numbers (Buffer's own stamp is network_at). */
   read_at: string | null;
   network_at: string | null;
+  /** Clicks on this post's /go link; null = the post has no link (never a fake 0). Photos have none. */
+  clicks: number | null;
+  /** Won deals whose deliverables name this clip on this platform. */
+  deals_won: number;
 }
 export interface SentPostsView {
   posts: SentPostView[];
@@ -172,11 +177,12 @@ export async function sentPostsView(env: Env, now = new Date()): Promise<SentPos
   const since = new Date(now.getTime() - 100 * 86_400_000).toISOString();
   const until = new Date(now.getTime() - 3_600_000).toISOString();
   const cols = "pw.state AS pw_state, pw.views, pw.views_basis, pw.likes, pw.comments, pw.shares, pw.saves, pw.read_at, pw.network_at";
-  type R = { id: string; platform: string; title: string | null; url: string | null; sent_at: string; pw_state: string | null; views: number | null; views_basis: "views" | "impressions" | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; read_at: string | null; network_at: string | null };
+  type R = { clicks?: number | null; deals_won?: number; id: string; platform: string; title: string | null; url: string | null; sent_at: string; pw_state: string | null; views: number | null; views_basis: "views" | "impressions" | null; likes: number | null; comments: number | null; shares: number | null; saves: number | null; read_at: string | null; network_at: string | null };
   const clips = (
     await env.DB.prepare(
       // Posts the sign-in job already has numbers for are in Top clips, not repeated here.
-      `SELECT p.id, p.platform, c.hook_text AS title, p.url, COALESCE(p.posted_at, p.scheduled_at) AS sent_at, ${cols}
+      `SELECT p.id, p.platform, c.hook_text AS title, p.url, COALESCE(p.posted_at, p.scheduled_at) AS sent_at, ${cols},
+              ${POST_CLICKS_SQL} AS clicks, ${POST_DEALS_WON_SQL} AS deals_won
          FROM posts p JOIN clips c ON c.id = p.clip_id LEFT JOIN post_views pw ON pw.kind = 'clip' AND pw.post_id = p.id
         WHERE p.status = 'posted' AND p.buffer_post_id IS NOT NULL AND COALESCE(p.posted_at, p.scheduled_at) BETWEEN ? AND ?
           AND NOT EXISTS (SELECT 1 FROM metrics m WHERE m.post_id = p.id)`,
@@ -209,6 +215,8 @@ export async function sentPostsView(env: Env, now = new Date()): Promise<SentPos
       saves: r.saves,
       read_at: r.read_at,
       network_at: r.network_at,
+      clicks: r.kind === "clip" ? (r.clicks ?? null) : null,
+      deals_won: r.kind === "clip" ? (r.deals_won ?? 0) : 0,
     }));
   const st = await getSetting<ViewsStatus | null>(env.DB, VIEWS_STATUS_KEY, null);
   return { posts, status: st ? { ok: st.ok, kind: st.kind, at: st.at, ok_at: st.ok_at } : null };

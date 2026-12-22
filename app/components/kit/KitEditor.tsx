@@ -12,12 +12,14 @@ import { Card, Modal, MoreRow, Notice, Skeleton, useToast } from "../ui";
 import { Icon } from "../Icon";
 import { KitSheet, asOf, num } from "./KitSheet";
 import { RateCard } from "./RateCard";
-import type { KitContent, KitIssue, PlatformFigures, PublicKit } from "../../../worker/domain/kit";
+import { AGE_BANDS, EXTRA_LABEL, type Audience, type Extras, type KitContent, type KitIssue, type PlatformFigures, type PublicKit } from "../../../worker/domain/kit";
 import type { AddOnTerms, RateSuggestion, Source } from "../../../worker/domain/ratecard";
 import "../../styles/mediakit.css";
 
 interface OwnerView {
   draft: KitContent;
+  /** Numbers read from her TikTok follower files, offered below (null = none uploaded). */
+  tiktokAudience: { ageBand: Audience["ageBand"]; femalePct: number | null; malePct: number | null; places: string[]; asOf: string } | null;
   draftSavedAt: string | null;
   slug: string;
   publicUrl: string;
@@ -36,6 +38,9 @@ interface OwnerView {
   wonDeals: { dealId: string; brand: string; website: string | null }[];
   ownerEmail: string;
 }
+
+/** A whole number 0-100 from what she typed; empty or anything else is "not given". */
+const pct = (v: string): number | null => (/^\d{1,3}$/.test(v.trim()) && Number(v) <= 100 ? Number(v) : null);
 
 export function KitEditor() {
   const toast = useToast();
@@ -85,6 +90,15 @@ export function KitEditor() {
     setSaving("saving");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), 700);
+  }
+  /** Edit one part of the audience; a typed edit makes it "Self-reported" again, and the date starts as today. */
+  function setAudience(part: Partial<Audience>, keepSource = false) {
+    const cur: Audience = draft?.audience ?? { ageBand: null, femalePct: null, malePct: null, places: [], source: "typed", asOf: null };
+    const next: Audience = { ...cur, ...part };
+    if (!keepSource && !("source" in part)) next.source = "typed";
+    if (!("asOf" in part) && !next.asOf) next.asOf = new Date().toISOString().slice(0, 10);
+    const empty = !next.ageBand && next.femalePct === null && next.malePct === null && !next.places.some((p) => p.trim());
+    change("audience", empty ? null : next);
   }
   useEffect(() => () => void flush(), [flush]);
 
@@ -316,6 +330,64 @@ export function KitEditor() {
             <Icon name="plus" size="sm" /> Add manually
           </button>
         ) : null}
+      </Card>
+
+      <Card className="kit-sec" data-kit-audience>
+        <h2 className="card-title" id="kit-audience">Who watches you</h2>
+        <p className="hint">Brands ask who your audience is. Fill in only what you know: anything you leave empty is left out of your kit, never guessed. What you type shows as “Self-reported” with its date.</p>
+        {view.tiktokAudience ? (
+          <div className="kit-fig" data-tiktok-audience>
+            <strong>From your TikTok file (read {asOf(view.tiktokAudience.asOf)})</strong>
+            <span className="nums">
+              {[view.tiktokAudience.ageBand ? `Biggest age group ${view.tiktokAudience.ageBand}` : null, view.tiktokAudience.femalePct !== null ? `${view.tiktokAudience.femalePct}% women` : null, view.tiktokAudience.malePct !== null ? `${view.tiktokAudience.malePct}% men` : null, view.tiktokAudience.places.length ? `Top places ${view.tiktokAudience.places.join(", ")}` : null].filter(Boolean).join(" · ")}
+            </span>
+            <button type="button" className="btn quiet small" onClick={() => setAudience({ ...view.tiktokAudience!, source: "tiktok" })}>
+              {draft.audience ? "Replace what I typed with my TikTok numbers" : "Use my TikTok numbers"}
+            </button>
+          </div>
+        ) : null}
+        <div className="kit-aud-grid">
+          <div className="field">
+            <label htmlFor="kit-age">Biggest age group</label>
+            <select id="kit-age" className="select" value={draft.audience?.ageBand ?? ""} onChange={(e) => setAudience({ ageBand: (e.target.value || null) as Audience["ageBand"] })}>
+              <option value="">Not shown</option>
+              {AGE_BANDS.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="kit-fem">Women, %</label>
+            <input id="kit-fem" className="input" inputMode="numeric" value={draft.audience?.femalePct ?? ""} onChange={(e) => setAudience({ femalePct: pct(e.target.value) })} placeholder="e.g. 62" />
+          </div>
+          <div className="field">
+            <label htmlFor="kit-male">Men, %</label>
+            <input id="kit-male" className="input" inputMode="numeric" value={draft.audience?.malePct ?? ""} onChange={(e) => setAudience({ malePct: pct(e.target.value) })} placeholder="e.g. 36" />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="kit-place-0">Top countries or cities (up to 3)</label>
+          {[0, 1, 2].map((i) => (
+            <input key={i} id={`kit-place-${i}`} className="input" maxLength={40} aria-label={`Place ${i + 1}`} value={draft.audience?.places[i] ?? ""} onChange={(e) => setAudience({ places: [0, 1, 2].map((j) => (j === i ? e.target.value : draft.audience?.places[j] ?? "")).filter((x, j, all) => x.trim() || all.slice(j + 1).some((y) => y.trim())) })} placeholder={["United States", "Canada", "United Kingdom"][i]} />
+          ))}
+        </div>
+        {draft.audience ? (
+          <div className="field">
+            <label htmlFor="kit-aud-date">Date you read these numbers</label>
+            <input id="kit-aud-date" className="input" type="date" value={draft.audience.asOf ?? ""} onChange={(e) => setAudience({ asOf: e.target.value || null }, true)} />
+            <span className="hint">{draft.audience.source === "tiktok" ? "Shown as “From TikTok Studio”." : "Shown as “Self-reported”."}</span>
+          </div>
+        ) : null}
+        <h3 className="kit-sub">Also find you on</h3>
+        <p className="hint">Names or handles, as brands should read them. Empty ones are left out.</p>
+        {(Object.keys(EXTRA_LABEL) as (keyof Extras)[]).map((k) => (
+          <div className="field" key={k}>
+            <label htmlFor={`kit-x-${k}`}>{EXTRA_LABEL[k]}</label>
+            <input id={`kit-x-${k}`} className="input" maxLength={80} value={draft.extras?.[k] ?? ""} onChange={(e) => change("extras", { ...(draft.extras ?? { podcast: "", newsletter: "", pinterest: "", threads: "" }), [k]: e.target.value })} />
+          </div>
+        ))}
       </Card>
 
       <Card className="kit-sec">
