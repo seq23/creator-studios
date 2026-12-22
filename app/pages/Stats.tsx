@@ -16,7 +16,7 @@ import "../styles/stats.css";
 
 interface StatsData {
   accounts: { platform: Platform; followers: number; avg_views: number; captured_at: string; source: string }[];
-  topClips: { id: string; platform: Platform; title: string | null; recipe: string | null; url: string | null; posted_at: string | null; views: number; likes: number; origin: string }[];
+  topClips: { id: string; platform: Platform; title: string | null; recipe: string | null; url: string | null; posted_at: string | null; clicks?: number | null; deals_won?: number; views: number; likes: number; origin: string }[];
   bestTimes: Record<Platform, { day: number; hour: number; posts: number; avg_views: number }[]>;
   bestRecipes: { recipe: string; label: string; posts: number; avg_views: number }[];
   learning: Record<Platform, { videos: number; days: number; needDays: number; ready: boolean }>;
@@ -52,6 +52,8 @@ interface SentPost {
   shares: number | null;
   saves: number | null;
   read_at: string | null;
+  clicks: number | null;
+  deals_won: number;
 }
 interface SentData {
   posts: SentPost[];
@@ -115,6 +117,7 @@ function SentSection({ sent }: { sent: SentData | undefined }) {
                   <div className="meta">
                     {SENT_PLATFORM[p.platform] ?? p.platform} · {p.kind === "clip" ? "video" : "photos"} · {fmtDate(p.sent_at)}
                   </div>
+                  {reachLine(p.clicks, p.deals_won) ? <div className="meta nums" data-reach>{reachLine(p.clicks, p.deals_won)}</div> : null}
                 </div>
                 <SentNumbers p={p} />
               </li>
@@ -123,11 +126,19 @@ function SentSection({ sent }: { sent: SentData | undefined }) {
         </Card>
       )}
       <p className="hint">
-        Numbers come from Buffer, read once a day. Buffer shows 0 when a network hasn’t shared a number, so we say “no views reported yet” instead of 0.
+        Numbers come from Buffer, read once a day; link clicks are counted when someone opens the link in your post. Buffer shows 0 when a network hasn’t shared a number, so we say “no views reported yet” instead of 0.
         {st?.ok_at ? ` Last checked ${ago(st.ok_at)}.` : ""}
       </p>
     </section>
   );
+}
+
+/** Link clicks and won deals, only what is true: no link = no clicks line. */
+function reachLine(clicks: number | null | undefined, dealsWon: number | undefined): string | null {
+  const parts: string[] = [];
+  if (typeof clicks === "number") parts.push(`${num(clicks)} ${clicks === 1 ? "click" : "clicks"} on your link`);
+  if (dealsWon) parts.push(`${dealsWon} ${dealsWon === 1 ? "deal" : "deals"} won`);
+  return parts.length ? parts.join(" · ") : null;
 }
 
 function SentNumbers({ p }: { p: SentPost }) {
@@ -333,6 +344,7 @@ export function Stats() {
                             {t.posted_at ? ` · ${fmtDate(t.posted_at)}` : ""}
                             {t.origin === "dashboard" ? " · made here" : ""}
                           </div>
+                          {reachLine(t.clicks, t.deals_won) ? <div className="meta nums" data-reach>{reachLine(t.clicks, t.deals_won)}</div> : null}
                         </div>
                         <div className="stats-views nums">
                           <strong>{num(t.views)}</strong>

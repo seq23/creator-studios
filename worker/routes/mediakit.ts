@@ -18,7 +18,7 @@ import { newId, nowIso } from "../lib/ids";
 import { log } from "../lib/log";
 import { PLATFORMS, PLATFORM_LABEL, RECIPES, type Platform } from "@shared/constants";
 import type { BrandProfileSections } from "@shared/types";
-import { autoShowcase, cleanKit, emptyKit, kitCheck, publicPackages, sameKit, sourceLabel, starterPackages, type KitContent, type PlatformFigures, type PublicKit } from "../domain/kit";
+import { autoShowcase, cleanKit, emptyKit, kitCheck, publicAudience, publicPackages, sameKit, sourceLabel, starterPackages, type KitContent, type PlatformFigures, type PublicKit } from "../domain/kit";
 import { ADDON_BASIS, DELIVERABLES, engagementRate, packageLabel, suggestPackage, tiktokTypicalEngagement, type DeliverableKey, type RatePackage, type VideoStat } from "../domain/ratecard";
 import { bucketByTime, learningReady, rankRecipes } from "../domain/learning";
 import { loadObservations } from "../jobs/metrics";
@@ -209,6 +209,7 @@ export async function buildPublicKit(env: Env, k: KitContent, slug: string, vers
     showcase: await showcaseClips(env, k.showcase),
     figures: await kitFigures(env, k.handles),
     manual: [...(await typedStats(env)), ...k.manual].map((m) => ({ ...m, selfReported: true as const })),
+    audience: publicAudience(k),
     collabs: k.collabs.map((c) => ({ brand: c.brand, website: c.website, logoUrl: c.logoKey ? imageUrl(slug, c.logoKey, preview) : c.website ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(new URL(c.website).hostname)}&sz=64` : null, what: c.what, result: c.result })),
     packages,
     addOns,
@@ -278,6 +279,8 @@ async function ownerView(env: Env, ownerEmail: string, versionLimit = 10) {
   ).all<{ id: string; hook_text: string; score: number; media_token: string; cover_r2_key: string | null }>();
   return {
     draft,
+    /** Numbers from her TikTok file, offered in the editor; null when she never uploaded follower files. */
+    tiktokAudience: await getSetting<unknown>(env.DB, "tiktok_audience", null),
     draftSavedAt: row.draft_saved_at,
     slug: row.public_slug,
     publicUrl: kitUrl(env, row.public_slug),
@@ -335,6 +338,13 @@ mediakit.patch("/", async (c) => {
     if ("problem" in clean) return fail(c, 422, clean.problem, "media-kit");
     const approved = await approvedClipIds(c.env);
     if (clean.kit.showcase.some((id) => !approved.includes(id))) return fail(c, 422, "Only approved clips can go in your media kit.", "media-kit");
+    // "From TikTok" is only kept when the numbers match what her TikTok file gave us; otherwise they are her own typing.
+    if (clean.kit.audience?.source === "tiktok") {
+      const t = await getSetting<{ ageBand: string | null; femalePct: number | null; malePct: number | null; places: string[] } | null>(c.env.DB, "tiktok_audience", null);
+      const a = clean.kit.audience;
+      const same = !!t && t.ageBand === a.ageBand && t.femalePct === a.femalePct && t.malePct === a.malePct && JSON.stringify(t.places) === JSON.stringify(a.places);
+      if (!same) a.source = "typed";
+    }
     savedAt = await saveDraft(c.env, clean.kit);
     log.info("mediakit.draft", { fields: Object.keys(body.draft).length });
   }

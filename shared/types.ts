@@ -240,6 +240,9 @@ export interface ClipRow {
   status: "draft" | "approved" | "rejected" | "deleted";
   reject_reason: string | null;
   paid_partnership: boolean;
+  /** Her own caption per platform (null = every platform sends the shared caption), and the link her post points to (null = the studio's link). */
+  platform_text: import("./platformText").PlatformText | null;
+  link: string | null;
   hidden: boolean;
   created_at: string;
   media_url: string;

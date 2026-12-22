@@ -2,7 +2,7 @@
 title: "Edit a caption or hook"
 group: everyday
 screen: review
-last_checked: 2026-09-26
+last_checked: 2026-12-21
 keywords: caption, hook, hashtags, text, words
 ---
 
@@ -28,6 +28,10 @@ The hook is the line on screen at the start. Type your own.
 <!-- target: #e-caption -->
 
 Write the caption the way you'd say it.
+
+Under it, **A different caption for one platform** has a box for TikTok, Instagram and YouTube. Leave a box empty and that platform uses the caption above. What you type in a box is sent exactly as written, so add its hashtags yourself. YouTube also has its own title (up to 100 characters, one line) and description; empty means it uses your on-screen hook and the caption above. The count under each box is the limit that app allows.
+
+**Link in this post** is optional. When there is one (this box, or the link you set in Settings), the post carries a short link of your studio's that counts its clicks on **Stats**. Nothing about who clicked is kept, only a count per day.
 
 ## Change the hashtags
 

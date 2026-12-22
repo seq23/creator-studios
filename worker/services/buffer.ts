@@ -169,6 +169,8 @@ interface FakePostState {
   deleted: boolean;
   /** What the real client would send as metadata (tests read it: the AI disclosure). */
   metadata: Record<string, unknown> | undefined;
+  /** The words the fake was given (letter H: tests read what each channel was sent). */
+  sent?: { platform: string; text: string; title: string };
 }
 const FAKE_POSTS = new Map<string, FakePostState>();
 
@@ -179,6 +181,12 @@ export function resetFakeBuffer(): void {
   fakeSentReads.n = 0;
   fakeSentReads.pageSize = SENT_PAGE_SIZE;
   fakeSentReads.limits = { r15m: 140, r24h: 590, r30d: 900 };
+}
+
+/** Test hook: the text and title the fake was sent for a post, and the channel it was sent to (letter H). */
+export function fakePostSent(id: string): { channelId: string; platform: string; text: string; title: string } | undefined {
+  const st = FAKE_POSTS.get(id);
+  return st?.sent ? { channelId: st.channelId, ...st.sent } : undefined;
 }
 
 /** Test hook: the metadata the fake was given for a post (the same postMetadata the real client sends). */
@@ -231,6 +239,7 @@ export class FakeBuffer implements BufferClient {
     const fail = input.mediaUrl.includes("fail");
     const id = `fake_post_${fail ? "fail_" : ""}${Math.random().toString(36).slice(2, 10)}`;
     FAKE_POSTS.set(id, { channelId: input.channelId, reads: 0, fail, deleted: false, metadata: postMetadata(input.platform, input.title, !!input.aiGenerated, input.privacy, input.imageUrls?.length ?? 0, this.category) });
+    FAKE_POSTS.get(id)!.sent = { platform: input.platform, text: input.text, title: input.title };
     return { ok: true, id, error: null };
   }
   async getPost(id: string): Promise<BufferPostStatus> {
