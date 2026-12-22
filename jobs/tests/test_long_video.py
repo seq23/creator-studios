@@ -318,6 +318,8 @@ class TheCutterMakesWindowsSafely(unittest.TestCase):
         for wrong in (23.0, 17.0, 20.6):  # said to be from somewhere else: the sound is where it is, not where it is said
             said = LV.where_in_original(clip, original, wrong, seconds, clip_at=clip_at)
             self.assertGreater(abs(said["at_s"] - wrong), LV.SYNC_TOLERANCE_S, f"a stated start {wrong - 20.0:+.1f} s off must be caught: {said}")
+        far = LV.where_in_original(clip, original, 45.0, seconds, wide=True, clip_at=clip_at)  # said to be 25 s off: still found, and told how far
+        self.assertAlmostEqual(20.0, far["at_s"], delta=LV.SYNC_TOLERANCE_S, msg=str(far))
         # the first run's mistake, kept red: read from the start of the clip, the flash is laid against the story's place
         old = LV.where_in_original(clip, original, 1.0, seconds)
         self.assertLess(old["match_at_near"], LV.SYNC_MIN_LOUD, "reading parts[0] as the clip's start does not match, which is why it was wrong")

@@ -35,6 +35,7 @@ from selftest_cut import CLIP_KEYS, STAGES, spec_for  # noqa: E402
 
 SYNC_CLIPS = 3          # clips whose picture is matched to the original
 SYNC_SPAN_S = 4.0       # candidate original times: stated time +- this
+WIDE_SPAN_S = 120.0     # a clip whose sound is not where it says is looked for this far either side, to say how far off it is
 SYNC_SECONDS = 12.0     # how much of the clip's start is laid against the original
 SYNC_TOLERANCE_S = 0.2  # the best match may be this far from the stated time (the rhythm is read at 10 a second)
 SYNC_MIN_CORRELATION = 0.3
@@ -130,13 +131,14 @@ def checkable_stretch(parts: list[list[float]], clip_seconds: float | None = Non
 
 def where_in_original(clip: Path, original: Path, near: float, seconds: float = SYNC_SECONDS, wide: bool = False, clip_at: float = 0.0) -> dict[str, float | bool]:
     """Where the clip's first `seconds` of sound sits in the original: the best match within SYNC_SPAN_S of
-    `near`, or (wide) anywhere in it. Returns the time, how well it matches there and at `near`."""
+    `near`, or (wide) within WIDE_SPAN_S of it (a 50-minute original searched whole is millions of correlations). Returns the time, how well it matches there and at `near`."""
     mine = loudness(clip, clip_at, seconds)
     if len(mine) < LOUD_FPS * 3:
         return {"found": False, "at_s": near, "match": -1.0, "match_at_near": -1.0}
-    lead = near if wide else min(SYNC_SPAN_S, max(0.0, near))
-    base = 0.0 if wide else near - lead
-    theirs = loudness(original, base, (float(cut.probe(original)["duration"]) if wide else lead + seconds + SYNC_SPAN_S))
+    span = WIDE_SPAN_S if wide else SYNC_SPAN_S
+    lead = min(span, max(0.0, near))
+    base = near - lead
+    theirs = loudness(original, base, lead + seconds + span)
     best_i, best, at_near = 0, -1.0, -1.0
     near_i = int(round((near - base) * LOUD_FPS))
     for i in range(0, len(theirs) - len(mine) + 1):
