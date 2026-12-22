@@ -288,6 +288,14 @@ export interface SettingsShape {
   long_edit: import("./longEdit").LongEditChoice;
   /** Voice-overs (upgrades.voiceWhenChosen): added on their own, or offered in Review. "auto" without the upgrade. */
   voice_mode: import("./voiceMode").VoiceMode;
+  /** How brands pay her, printed on invoices ("" until she says; shared/creatorSettings.ts). */
+  pay_how: string;
+  /** Keep my originals (on by default): her own storage's originals are never cleared. */
+  keep_originals: boolean;
+  /** Creator or business words on Start and the nav. */
+  wording: import("./creatorSettings").Wording;
+  /** YouTube category id her videos go out under (default "26"). */
+  youtube_category: string;
 }
 
 export interface ConnectionView {

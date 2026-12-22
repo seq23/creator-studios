@@ -17,6 +17,8 @@ import { APPROVED_TAGS_KEY, approvedTags, POSTING_ON_KEY, readLongEdit, readVoic
 import { cleanLongEdit, LONG_EDIT_DEFAULT, LONG_EDIT_KEY } from "@shared/longEdit";
 import { cleanVoiceMode, VOICE_MODE_KEY } from "@shared/voiceMode";
 import { cleanTagList } from "@shared/postCheck";
+import { KEEP_ORIGINALS_KEY, PAY_HOW_KEY, PAY_HOW_MAX, WORDING_KEY, WORDINGS, YOUTUBE_CATEGORY_KEY, cleanPayHow, cleanWording, isYoutubeCategory } from "@shared/creatorSettings";
+import { readKeepOriginals, readPayHow, readWording, readYoutubeCategory } from "../lib/creatorSettings";
 import { DEFAULT_DIGEST_DAYS, DEFAULT_DIGEST_HOUR, DIGEST_DAYS_KEY, DIGEST_HOUR_KEY, readDigestSchedule } from "../lib/digest";
 
 /** Camera sound and voice: the studio's registry defaults with anything saved in Settings on top. */
@@ -49,6 +51,10 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
     digest_days: DEFAULT_DIGEST_DAYS,
     long_edit: upgrades.longEdit ? await readLongEdit(env) : { ...LONG_EDIT_DEFAULT },
     voice_mode: await readVoiceMode(env),
+    pay_how: await readPayHow(env),
+    keep_originals: await readKeepOriginals(env),
+    wording: await readWording(env),
+    youtube_category: await readYoutubeCategory(env),
   };
   // The phase 1 settings are read only where the studio has their switch, so a studio without them
   // reads exactly what it read before.
@@ -116,6 +122,24 @@ settings.patch("/", requireOwner, async (c) => {
   if (body.voice_mode !== undefined) {
     if (body.voice_mode !== "auto" && body.voice_mode !== "offer") return fail(c, 422, "Pick Add them for me or Offer them in Review.");
     await setSetting(c.env.DB, VOICE_MODE_KEY, cleanVoiceMode(body.voice_mode));
+  }
+  if (body.pay_how !== undefined) {
+    // Her payment details: only ever a string, never cut to fit (a half bank number is worse than none), never logged.
+    if (typeof body.pay_how !== "string") return fail(c, 422, "How brands pay you must be text.");
+    if (body.pay_how.trim().length > PAY_HOW_MAX) return fail(c, 422, `How brands pay you can be up to ${PAY_HOW_MAX} letters. Yours is ${body.pay_how.trim().length}.`);
+    await setSetting(c.env.DB, PAY_HOW_KEY, cleanPayHow(body.pay_how));
+  }
+  if (body.keep_originals !== undefined) {
+    if (typeof body.keep_originals !== "boolean") return fail(c, 422, "Keep my originals is on or off.");
+    await setSetting(c.env.DB, KEEP_ORIGINALS_KEY, body.keep_originals);
+  }
+  if (body.wording !== undefined) {
+    if (!WORDINGS.includes(body.wording)) return fail(c, 422, "Pick business words or creator words.");
+    await setSetting(c.env.DB, WORDING_KEY, cleanWording(body.wording));
+  }
+  if (body.youtube_category !== undefined) {
+    if (!isYoutubeCategory(body.youtube_category)) return fail(c, 422, "Pick one of the YouTube categories in the list.");
+    await setSetting(c.env.DB, YOUTUBE_CATEGORY_KEY, String(body.youtube_category));
   }
   if (body.sound) await setSetting(c.env.DB, "sound", cleanSound(body.sound, await readSound(c.env)));
   if (body.recycle_cooldown_days !== undefined) {
