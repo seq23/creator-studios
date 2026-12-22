@@ -33,6 +33,8 @@ export interface Me {
   clipsStudioUrl?: string;
   /** Campaign links, submissions and the earnings ledger on the Clipping tab (upgrade clipBusiness). */
   clipBusiness?: boolean;
+  /** "Words I use" (Settings): business (default) or creator. Changes only Start's facts line, its price-list word and the Client Brain nav label. */
+  wording?: "business" | "creator";
 }
 
 export interface Features {

@@ -85,3 +85,37 @@ describe("invoice: how brands pay me", () => {
     expect(html).not.toMatch(/\[add|here before sending/);
   });
 });
+
+describe("settings: Keep my originals, wording, YouTube category", () => {
+  const get = async () => (await (await req("GET", "/api/settings")).json()) as Record<string, unknown>;
+  it("defaults: Keep my originals ON, business words, category 26, nothing to pay yet", async () => {
+    const s = await get();
+    expect(s.keep_originals).toBe(true);
+    expect(s.wording).toBe("business");
+    expect(s.youtube_category).toBe("26");
+    expect(s.pay_how).toBe("");
+  });
+  it("good values save and read back", async () => {
+    const r = await req("PATCH", "/api/settings", { keep_originals: false, wording: "creator", youtube_category: "22" });
+    expect(r.status).toBe(200);
+    const s = await get();
+    expect([s.keep_originals, s.wording, s.youtube_category]).toEqual([false, "creator", "22"]);
+  });
+  it("bad values are refused with a plain 422 and save nothing", async () => {
+    for (const body of [{ keep_originals: "no" }, { wording: "pirate" }, { youtube_category: "9999" }, { youtube_category: null }, { youtube_category: 9999 }]) {
+      const r = await req("PATCH", "/api/settings", body);
+      expect(r.status).toBe(422);
+    }
+    const s = await get();
+    expect([s.keep_originals, s.wording, s.youtube_category]).toEqual([true, "business", "26"]);
+  });
+  it("/api/me carries the wording so Start and the nav can use it", async () => {
+    expect(((await (await req("GET", "/api/me")).json()) as { wording: string }).wording).toBe("business");
+    await req("PATCH", "/api/settings", { wording: "creator" });
+    expect(((await (await req("GET", "/api/me")).json()) as { wording: string }).wording).toBe("creator");
+  });
+  it("a stored odd wording reads as business", async () => {
+    raw.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('wording', ?)").run(JSON.stringify("pirate"));
+    expect(((await (await req("GET", "/api/me")).json()) as { wording: string }).wording).toBe("business");
+  });
+});

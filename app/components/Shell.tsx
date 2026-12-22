@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../state";
+import { wordsFor } from "@shared/creatorSettings";
 import { Icon, type IconName } from "./Icon";
 import { Tour } from "./Tour";
 import { Wordmark } from "./Wordmark";
@@ -21,6 +22,8 @@ interface NavItem {
   to: string;
   label: string;
   icon: IconName;
+  /** A short word for the phone bar, where the full label does not fit. */
+  short?: string;
   badge?: (s: ShellCounts) => string | number | undefined;
   group: "daily" | "business" | "setup";
   /** Shown only in a studio whose registry has this part (Me.clipping): its make-up, never a Settings switch. */
@@ -31,7 +34,7 @@ const NAV: NavItem[] = [
   { to: "/", label: "Home", icon: "home", group: "daily" },
   { to: "/dump", label: "Add", icon: "dump", group: "daily" },
   { to: "/calendar", label: "Posts", icon: "calendar", group: "daily" },
-  { to: "/review", label: "New posts to look at", icon: "review", badge: (s) => s.reviewCount || undefined, group: "daily" },
+  { to: "/review", label: "New posts to look at", short: "Review", icon: "review", badge: (s) => s.reviewCount || undefined, group: "daily" },
   // Clipping is a main-nav button in EVERY studio, on the phone's bottom bar and the desktop sidebar,
   // shown whether Clipping is switched on, off or has no storage yet (owner, 21 Dec 2026). No `needs`:
   // the page itself says what state it is in. Guard: validator clipping-everywhere, tests/unit/clipping-everywhere.test.ts.
@@ -56,7 +59,7 @@ const NAV: NavItem[] = [
 ];
 
 // The phone's bottom bar. Clipping stays here, never only under More (validator clipping-everywhere).
-const TABS = ["/", "/dump", "/calendar", "/clipping"];
+const TABS = ["/", "/dump", "/review", "/calendar", "/clipping"];
 
 export interface ShellCounts {
   reviewCount: number;
@@ -118,10 +121,10 @@ export function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
 
-  const link = (n: NavItem) => (
+  const link = (n: NavItem, bar = false) => (
     <NavLink key={n.to} to={n.to} end={n.to === "/" || n.to === "/settings"}>
       <Icon name={n.icon} />
-      {n.label}
+      {bar && n.short ? n.short : n.label === "Client Brain" ? wordsFor(me?.wording).brain : n.label}
       {badge(n) ? (
         <span className="badge" aria-label={`${badge(n)} waiting`}>
           {badge(n)}
@@ -137,11 +140,11 @@ export function Shell() {
           <Wordmark />
         </NavLink>
         <nav className="nav" aria-label="Main">
-          {items.filter((n) => n.group === "daily").map(link)}
+          {items.filter((n) => n.group === "daily").map((n) => link(n))}
           <hr className="nav-rule" />
-          {items.filter((n) => n.group === "business").map(link)}
+          {items.filter((n) => n.group === "business").map((n) => link(n))}
           <hr className="nav-rule" />
-          {items.filter((n) => n.group === "setup").map(link)}
+          {items.filter((n) => n.group === "setup").map((n) => link(n))}
         </nav>
         <div className="sidebar-foot">
           <NavLink to="/settings" className="row">
@@ -164,12 +167,12 @@ export function Shell() {
       </main>
       {menuOpen ? <button type="button" className="more-back" aria-label="Close the menu" onClick={() => setMenuOpen(false)} /> : null}
       <div className="more-sheet" id="more-sheet" hidden={!menuOpen}>
-        <nav aria-label="More screens">{menuItems.map(link)}</nav>
+        <nav aria-label="More screens">{menuItems.map((n) => link(n))}</nav>
         <LogOutButton />
         <LegalLinks />
       </div>
       <nav className="tabbar" aria-label="Main">
-        {items.filter((n) => TABS.includes(n.to)).map(link)}
+        {items.filter((n) => TABS.includes(n.to)).map((n) => link(n, true))}
         <button type="button" data-menu className={inMenu ? "active" : ""} aria-expanded={menuOpen} aria-controls="more-sheet" onClick={() => setMenuOpen((v) => !v)}>
           <Icon name={menuOpen ? "close" : "more"} />
           More

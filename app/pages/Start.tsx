@@ -5,7 +5,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { ConnectionView, HomeSummary } from "@shared/types";
+import { wordsFor } from "@shared/creatorSettings";
 import { get } from "../lib/api";
+import { useApp } from "../state";
 import { HelpButton, PageHead, Skeleton, useLoad } from "../components/ui";
 import "../styles/home.css";
 
@@ -14,10 +16,12 @@ export const START_SEEN_KEY = "ss-start-seen";
 const PLACES: { platform: string; name: string; optional?: boolean }[] = [
   { platform: "instagram", name: "Instagram" },
   { platform: "tiktok", name: "TikTok" },
+  { platform: "youtube", name: "YouTube", optional: true },
   { platform: "facebook", name: "Facebook", optional: true },
 ];
 
 export function Start() {
+  const words = wordsFor(useApp().me?.wording);
   const home = useLoad(() => get<HomeSummary>("/api/home"));
   const conns = useLoad(() => get<ConnectionView[]>("/api/connections"));
   const [picked, setPicked] = useState<number | null>(null);
@@ -58,7 +62,7 @@ export function Start() {
   const s = steps[step];
   return (
     <div className="page start" data-start-step={step + 1}>
-      <PageHead eyebrow={`Step ${step + 1} of ${steps.length}`} title={step === 0 ? "Where should your posts go?" : step === 1 ? "A few facts about your business" : "Add your first photos and videos"} />
+      <PageHead eyebrow={`Step ${step + 1} of ${steps.length}`} title={step === 0 ? "Where should your posts go?" : step === 1 ? words.facts : "Add your first photos and videos"} />
 
       {step === 0 ? (
         <ul className="home-list" data-places>
@@ -82,7 +86,7 @@ export function Start() {
       ) : null}
       {step === 1 ? (
         <>
-          <p>{s.done ? "✓ The studio has your facts and uses them in every post. You can read or change them any time." : "Add a few things about you, like your website or a price list. The studio writes your profile from them and uses it in every post."}</p>
+          <p>{s.done ? "✓ The studio has your facts and uses them in every post. You can read or change them any time." : `Add a few things about you, like your website or a ${words.priceList}. The studio writes your profile from them and uses it in every post.`}</p>
           <Link to="/brain" className={s.done ? "home-go" : "btn"}>
             {s.done ? "Read or change them ›" : "Add your facts ›"}
           </Link>

@@ -56,3 +56,10 @@ export function cleanWording(input: unknown): Wording {
 export function cleanPayHow(input: unknown): string {
   return typeof input === "string" ? input.replace(/\r\n?/g, "\n").trim().slice(0, PAY_HOW_MAX) : "";
 }
+
+/** The three phrases the "Words I use" switch changes (Start's step title and its price-list line, and the Client Brain nav label). Nothing else. */
+export function wordsFor(w: unknown): { facts: string; priceList: string; brain: string } {
+  return cleanWording(w) === "creator"
+    ? { facts: "A few facts about you", priceList: "rate card", brain: "Brand Brain" }
+    : { facts: "A few facts about your business", priceList: "price list", brain: "Client Brain" };
+}
