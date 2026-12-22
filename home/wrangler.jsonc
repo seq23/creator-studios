@@ -1,0 +1,12 @@
+// The public home of the "Creator Studio" Google sign-in app (Google project sheilastudio-staging-p0).
+// Google's reviewers read this page to confirm what the app does before the consent screen may show
+// the name "Creator Studio". Three plain HTML pages, no login, no JavaScript, no redirect.
+// Deploy: from this folder, npx wrangler deploy --var CONTACT_EMAIL:<support address>
+// (the address is set at deploy so it never sits in this public repo).
+{
+  "name": "creator-studio-home",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "studios.spryexecutiveos.com", "custom_domain": true }],
+  "workers_dev": false
+}

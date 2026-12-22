@@ -6,7 +6,8 @@
 //   3 days before:  the same, "in 3 days"
 //   when cleared:   "Your originals were cleared" (her clips, covers and posts are untouched)
 //
-// Never cleared: a dump she kept (dumps.originals_kept), a dump still being cut or with a cut job
+// Never cleared: anything on her own storage while Keep my originals is on (Settings, on by default; 21 Dec 2026),
+// a dump she kept (dumps.originals_kept), a dump still being cut or with a cut job
 // queued or running, or anything whose warning did not go out. NAMED STOP: when the studio's email
 // is not set up (practice mode) no warning can reach her, so nothing is cleared and the "File
 // clean-up" light says so (fix guide setup-email). One OUTPUT line per run.
@@ -24,6 +25,7 @@ import { newId } from "./ids";
 import { log } from "./log";
 import { practice } from "./practice";
 import { readSettings } from "../routes/settings";
+import { readKeepOriginals } from "./creatorSettings";
 import { emailFrame, sendEmail } from "../services/email";
 import { originalsToken, retentionStep, type RetentionDump, type RetentionRule } from "../domain/retention";
 import { filesPlace, HOST_STORAGE } from "../domain/tidy";
@@ -135,7 +137,10 @@ export async function originalsRetention(env: Env, now = new Date()): Promise<Re
   const tz = settings.audience_timezone || env.AUDIENCE_TIMEZONE || "America/New_York";
   // Named stop (her own storage only): with no studio email her warnings cannot reach her, so nothing of hers is cleared.
   const canTell = fakeServices(env) || !practice(env, "resend");
-  const steps = results.map((d) => ({ d, r: rule(d), s: retentionStep(d, now, rule(d), canTell) }));
+  // Keep my originals (on by default, Settings): on her OWN storage nothing is warned about or cleared. Shared/host storage
+  // keeps its rule. Retention only ever skips deletes, so an unreadable switch reads as on.
+  const keepOwn = await readKeepOriginals(env);
+  const steps = results.map((d) => ({ d, r: rule(d), s: keepOwn && rule(d) === "own" ? ({ do: "none", why: "kept" } as const) : retentionStep(d, now, rule(d), canTell) }));
   const ownDue = steps.filter((x) => x.r === "own" && x.s.do !== "none");
   const due = steps.filter((x) => x.s.do !== "none" && (canTell || x.r === "shared"));
   if (ownDue.length && !canTell) out.paused = true;

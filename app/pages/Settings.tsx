@@ -16,6 +16,7 @@ import { EditingCard } from "../components/EditingSettings";
 import { AUTO_VOICE_HINT, NO_RECORDING_HINT } from "@shared/autoVoice";
 import { StorageSection } from "../components/StorageSection";
 import { SoundCard } from "../components/SoundSettings";
+import { CreatorSettings } from "../components/CreatorSettings";
 import { ClipRulesCard } from "../components/ClipRulesSettings";
 import "../styles/settings.css";
 
@@ -257,6 +258,7 @@ export function Settings() {
           <SoundCard sound={draft.sound} owner={owner} onSave={save} hasSample={!!voiceState.data?.hasSample} />
           <EditingCard owner={owner} />
           <StorageSection owner={owner} />
+          <CreatorSettings draft={draft} owner={owner} onSave={save} />
           <HealthSection health={health.data} onChange={(rows) => health.setData(rows)} />
 
           <section className="section">

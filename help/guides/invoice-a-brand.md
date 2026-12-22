@@ -23,7 +23,7 @@ In **Delivery**, tick each step as it happens: brief, idea, draft, approved, pos
 <!-- route: /deals?deal=demo_deal_6 -->
 <!-- target: button:has-text("Open invoice"), a:has-text("Open invoice") -->
 
-When it's posted, tap **Make the invoice**, then **Open invoice** and save it as a PDF.
+When it's posted, tap **Make the invoice**, then **Open invoice** and save it as a PDF. Type how brands pay you once, under **How brands pay me** in Settings, and it is printed on every invoice. Until you do, the invoice says "Add how brands pay you" instead.
 
 ## Send it and wait
 

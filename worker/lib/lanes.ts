@@ -61,7 +61,7 @@ export async function laneSummaries(env: Env, now = new Date()): Promise<LaneSum
     .all<Row>();
   const { results: photoRows } = await env.DB.prepare(
     `SELECT platform, item_kind, status, scheduled_at, posted_at FROM social_posts
-     WHERE deleted_at IS NULL AND (status IN ('scheduled', 'waiting', 'held', 'sending') OR (status = 'posted' AND COALESCE(posted_at, scheduled_at) >= ?))`,
+     WHERE deleted_at IS NULL AND NOT (status = 'waiting' AND error = 'review') AND (status IN ('scheduled', 'waiting', 'held', 'sending') OR (status = 'posted' AND COALESCE(posted_at, scheduled_at) >= ?))`,
   )
     .bind(since)
     .all<{ platform: string; item_kind: string; status: string; scheduled_at: string; posted_at: string | null }>();

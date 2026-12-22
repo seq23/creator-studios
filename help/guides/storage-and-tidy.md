@@ -22,7 +22,7 @@ Your studio keeps its files in your own storage (Backblaze B2 is free up to 10 G
 <!-- route: /settings -->
 <!-- target: .storage-kinds -->
 
-Each kind of file says how long it is kept. Posted clips: 30 days after posting. Originals on shared storage: 7 days after their clips are made (14 after upload at most). In your own storage: 30 days, with emails before (Download all, or Keep them). Media-kit clips and approved clips waiting to post: always kept.
+Each kind of file says how long it is kept. Posted clips: 30 days after posting. Originals on shared storage: 7 days after their clips are made (14 after upload at most). In your own storage: your originals are kept and never cleared while **Keep my originals** is on in Settings (it is on unless you turn it off). Turn it off and they go 30 days after they are cut, with emails before (Download all, or Keep them). Media-kit clips and approved clips waiting to post: always kept.
 
 ## Clips you never reviewed
 

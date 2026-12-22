@@ -52,9 +52,11 @@ describe("the rule (pure)", () => {
   });
 });
 
-async function studio(extra = {}) {
-  // Her own storage: the 30-day rule with two emails and Keep.
+async function studio(extra = {}, keepMyOriginals = false) {
+  // Her own storage: the 30-day rule with two emails and Keep. Keep my originals is ON by default (21 Dec 2026), so
+  // the cases that prove the clearing turn it off first; the cases for the switch itself leave it on (keepMyOriginals).
   const h = await harness({ FILES_PLACE: "own", ...extra });
+  if (!keepMyOriginals) h.db.raw.exec(`INSERT INTO settings (key, value) VALUES ('keep_originals', 'false')`);
   await h.dumpWith("dmp_r", [
     { id: "ast_r1", name: "IMG_1.MOV", mime: "video/quicktime", exif: 1 },
     { id: "ast_r2", name: "IMG_2.jpg", mime: "image/jpeg", exif: 1 },
@@ -150,5 +152,46 @@ describe("the daily clean-up on a real studio", () => {
     expect(r).toMatchObject({ paused: true, warned14: 0, cleared_files: 0 });
     expect(await stored()).toBe(2);
     expect(h.one<{ light: string; fix_guide: string }>("SELECT light, fix_guide FROM health WHERE name = 'File clean-up'")).toEqual({ light: "yellow", fix_guide: "setup-email" });
+  });
+});
+
+describe("Keep my originals (Settings, on by default)", () => {
+  it("on (never touched): her own storage is never warned about or cleared, however late", async () => {
+    const { h, emails, stored } = await studio({}, true);
+    for (const d of [-14, -3, 0, 1, 30, 400]) {
+      const r = await originalsRetention(h.env, at(RAW_RETENTION_DAYS + d));
+      expect(r).toMatchObject({ warned14: 0, warned3: 0, cleared_files: 0, cleared_dumps: 0 });
+    }
+    expect(await stored()).toBe(2);
+    expect(emails()).toHaveLength(0);
+    expect(h.one<{ n: number }>("SELECT COUNT(*) AS n FROM assets WHERE dump_id = 'dmp_r' AND raw_deleted_at IS NOT NULL").n).toBe(0);
+  });
+  it("turned off: the rule is back (warned, then cleared)", async () => {
+    const { h, stored } = await studio({}, true);
+    h.db.raw.exec(`INSERT INTO settings (key, value) VALUES ('keep_originals', 'false')`);
+    expect((await originalsRetention(h.env, at(RAW_RETENTION_DAYS - 14))).warned14).toBe(1);
+    await originalsRetention(h.env, at(RAW_RETENTION_DAYS - 3));
+    expect((await originalsRetention(h.env, at(RAW_RETENTION_DAYS))).cleared_files).toBe(2);
+    expect(await stored()).toBe(0);
+  });
+  it("an unreadable or odd value counts as on (retention only ever skips deletes)", async () => {
+    const { h, stored } = await studio({}, true);
+    h.db.raw.exec(`INSERT INTO settings (key, value) VALUES ('keep_originals', '"nope"')`);
+    await originalsRetention(h.env, at(RAW_RETENTION_DAYS - 14));
+    await originalsRetention(h.env, at(RAW_RETENTION_DAYS - 3));
+    expect((await originalsRetention(h.env, at(RAW_RETENTION_DAYS))).cleared_files).toBe(0);
+    expect(await stored()).toBe(2);
+  });
+  it("shared (host) storage is unchanged: it still clears with the switch on", async () => {
+    const h = await harness({ FILES_PLACE: "host" });
+    await h.dumpWith("dmp_r", [{ id: "ast_r1", name: "IMG_1.MOV", mime: "video/quicktime", exif: 1 }]);
+    await h.cut("dmp_r", undefined, 1);
+    h.db.raw.exec(`UPDATE dumps SET ready_at = '${READY}' WHERE id = 'dmp_r'; UPDATE jobs SET status = 'done' WHERE ref_id = 'dmp_r'`);
+    // The switch is on (never touched), and the host's rule (14 days after upload at most) still clears.
+    expect(h.all<{ key: string }>("SELECT key FROM settings WHERE key = 'keep_originals'")).toHaveLength(0);
+    await originalsRetention(h.env, at(11));
+    const r = await originalsRetention(h.env, at(30));
+    expect(r.cleared_files).toBe(1);
+    expect(await h.r2.FILES.head("raw/dmp_r/ast_r1")).toBeNull();
   });
 });

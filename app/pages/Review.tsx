@@ -21,7 +21,10 @@ import type { LooksLike } from "@shared/looksLike";
 import { TEXT_LIMITS, type PlatformText, type PlatformTextKey } from "@shared/platformText";
 import { FIXES, FIX_KEYS, type FixKey } from "@shared/fixes";
 import { UNDER_VOICE, UNDER_VOICE_LABEL, type UnderVoice } from "@shared/sound";
+import { PhotoReview } from "../components/PhotoReview";
+import type { SocialPostView } from "@shared/photoPosts";
 import "../styles/review.css";
+import "../styles/photos.css";
 
 type Tab = "new" | "approved" | "rejected";
 
@@ -160,6 +163,9 @@ export function Review() {
     return () => clearTimeout(t);
   }, [q]);
   const list = useLoad(() => get<ReviewList>(`/api/clips?${query}`), [query]);
+  // Photo pieces waiting for her OK (studios where photo posts do not go out on their own).
+  const photoReview = useLoad(() => get<{ posts: SocialPostView[] }>("/api/photos/review"));
+  const photoPosts = photoReview.data?.posts ?? [];
   const shownCount = useMemo(() => (list.data?.groups ?? []).reduce((n, g) => n + g.clips.length, 0), [list.data]);
   async function showMore() {
     if (!list.data) return;
@@ -280,11 +286,11 @@ export function Review() {
   }
 
   const newIds = tab === "new" ? visible.map((c) => c.id) : [];
-  const nothingAtAll = !list.loading && counts.new + counts.approved + counts.rejected + counts.hidden === 0;
+  const nothingAtAll = !list.loading && !photoReview.loading && photoPosts.length === 0 && counts.new + counts.approved + counts.rejected + counts.hidden === 0;
 
   return (
     <div className="page review-page">
-      <PageHead title="New posts to look at" lede="Say yes to the clips you’d post and no to the rest. A clip posts only after your yes. Photo posts are the one exception: they go out on their own, and you can skip any one in Photos.">
+      <PageHead title="New posts to look at" lede="Say yes to the clips and photo posts you’d post and no to the rest. Nothing posts until you say yes, except photo posts in a studio where they are switched on to go out on their own (you get a heads-up first, and can skip any one in Photos).">
         {tab === "new" && newIds.length > 0 ? (
           <>
             <button className="btn quiet" disabled={busy} onClick={() => setRejecting(newIds)}>
@@ -346,12 +352,14 @@ export function Review() {
       {list.loading && !list.data ? <Skeleton blocks={3} columns={3} /> : null}
       {list.error ? <Empty title="Review didn’t load">Check your connection, then pull down or reload the page to try again.</Empty> : null}
 
+      {tab === "new" ? <PhotoReview posts={photoPosts} reload={photoReview.reload} /> : null}
+
       {list.data && visible.length === 0 ? (
         nothingAtAll ? (
           <Empty title="Nothing to review yet" cta={{ to: "/dump", label: "Add photos and videos" }} primary>
             Add photos and videos and your posts land here, usually 10 to 30 minutes later. We’ll email you.
           </Empty>
-        ) : tab === "new" ? (
+        ) : tab === "new" && photoPosts.length > 0 ? null : tab === "new" ? (
           <Empty title="All caught up" cta={{ to: "/calendar", label: "See your posts" }} primary>
             {counts.hidden && !showHidden ? `Every new clip is reviewed. ${plural(counts.hidden, "clip")} scored lower and are hidden; switch on “Show hidden” to see them.` : "Every new clip is reviewed. Approved clips fill the Calendar."}
           </Empty>

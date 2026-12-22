@@ -372,6 +372,18 @@ describe("the daily lane on day 358: storage back under control, nothing unposte
     expect(h.light).toBe("red");
     expect(one<{ light: string; fix_guide: string }>("SELECT light, fix_guide FROM health WHERE name = 'Storage'")).toEqual({ light: "red", fix_guide: "storage-almost-full" });
   });
+  it("Keep my originals (on by default): over the budget on her own storage, no original is cleared; turned off, they can be", async () => {
+    db.raw.prepare("UPDATE clips SET file_bytes = 200 * 1048576 WHERE status IN ('draft','approved') AND file_deleted_at IS NULL AND full_video = 0").run();
+    const gone = () => n("SELECT COUNT(*) AS n FROM assets WHERE raw_deleted_at IS NOT NULL");
+    // Every dump already had its last warning: only the switch stands between her originals and the budget.
+    db.raw.exec("INSERT OR IGNORE INTO file_notices (dump_id, stage, batch_id, sent_at) SELECT id, '3', 'fnb_t', '2020-01-01T00:00:00.000Z' FROM dumps");
+    const before = gone();
+    await enforceBudget(env, NOW);
+    expect(gone()).toBe(before);
+    db.raw.exec("INSERT INTO settings (key, value) VALUES ('keep_originals', 'false')");
+    await enforceBudget(env, NOW);
+    expect(gone()).toBeGreaterThan(before);
+  });
   it("tidy archives what is finished (and never deletes); off = nothing moves", async () => {
     const clipsBefore = n("SELECT COUNT(*) AS n FROM clips");
     const t = await tidyDaily(env, NOW);

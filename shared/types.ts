@@ -33,6 +33,8 @@ export interface Me {
   clipsStudioUrl?: string;
   /** Campaign links, submissions and the earnings ledger on the Clipping tab (upgrade clipBusiness). */
   clipBusiness?: boolean;
+  /** "Words I use" (Settings): business (default) or creator. Changes only Start's facts line, its price-list word and the Client Brain nav label. */
+  wording?: "business" | "creator";
 }
 
 export interface Features {
@@ -291,6 +293,14 @@ export interface SettingsShape {
   long_edit: import("./longEdit").LongEditChoice;
   /** Voice-overs (upgrades.voiceWhenChosen): added on their own, or offered in Review. "auto" without the upgrade. */
   voice_mode: import("./voiceMode").VoiceMode;
+  /** How brands pay her, printed on invoices ("" until she says; shared/creatorSettings.ts). */
+  pay_how: string;
+  /** Keep my originals (on by default): her own storage's originals are never cleared. */
+  keep_originals: boolean;
+  /** Creator or business words on Start and the nav. */
+  wording: import("./creatorSettings").Wording;
+  /** YouTube category id her videos go out under (default "26"). */
+  youtube_category: string;
 }
 
 export interface ConnectionView {
