@@ -18,6 +18,9 @@ test.beforeAll(() => {
 for (const width of [320, 390]) {
   for (const scheme of ["light", "dark"] as const) {
     test(`a long video is told what happens to it, ${width}px ${scheme}`, async ({ page }) => {
+      const bad: string[] = [];
+      page.on("pageerror", (e) => bad.push(e.message));
+      page.on("console", (m) => { if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) bad.push(m.text()); });
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/dump");
@@ -29,6 +32,7 @@ for (const width of [320, 390]) {
       await expect(note).toContainText("whole original");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true); // no sideways scroll
       await note.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      expect(bad, "console errors").toEqual([]);
       await page.screenshot({ path: `test-results/long-video/clips-${width}-${scheme}.png` });
     });
     test(`the full-video door shows the posting limits, ${width}px ${scheme}`, async ({ page }) => {
