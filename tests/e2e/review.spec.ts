@@ -160,6 +160,28 @@ test("select several and reject them together with a reason", async ({ page }) =
   expect(rejected.map((c) => [c.id, c.reject_reason]).sort()).toEqual([[a.id, "bad hook"], [b.id, "bad hook"]].sort());
 });
 
+test("a caption of its own for TikTok and a link, saved from the edit sheet (no side-scroll at 390 px)", async ({ page }) => {
+  const dumpId = await readyDump(page.request);
+  const [clip] = await clipsOf(page.request, dumpId, "new", false);
+  const errors: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.goto("/review");
+  const card = group(page, dumpId).locator(`[data-clip-id="${clip.id}"]`);
+  await card.getByRole("button", { name: "Edit caption & hook" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("TikTok caption").fill("Only for TikTok \u{1F525}");
+  await dialog.getByLabel("YouTube title").fill("My own YouTube title");
+  await dialog.getByLabel("Link in this post (optional)").fill("https://shop.example.com/thing");
+  await expect(dialog.locator('[data-own-count="tiktok"]')).toContainText("/ 2200");
+  await noSideScroll(page);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".toast").first()).toContainText("Saved");
+  const saved = (await clipsOf(page.request, dumpId)).find((c) => c.id === clip.id) as (Clip & { platform_text?: Record<string, string>; link?: string }) | undefined;
+  expect(saved?.platform_text).toMatchObject({ tiktok: "Only for TikTok \u{1F525}", youtube_title: "My own YouTube title" });
+  expect(saved?.link).toBe("https://shop.example.com/thing");
+  expect(errors).toEqual([]);
+});
+
 test("edit a caption, swap to the other hook, untick a platform, mark a paid partnership", async ({ page }) => {
   const dumpId = await readyDump(page.request);
   const [clip] = await clipsOf(page.request, dumpId, "new", false);
