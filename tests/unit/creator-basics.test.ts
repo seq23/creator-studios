@@ -7,7 +7,8 @@ import type { Env } from "@worker/env";
 import { sqliteD1 } from "./helpers/sqlite-d1";
 import { memoryR2 } from "./helpers/r2-memory";
 import { ownerCookie } from "./helpers/owner-session";
-import { PAY_HOW_MAX } from "@shared/creatorSettings";
+// The cap is the promise in Settings ("600 letters"): written out here, never read from the code under test.
+const PAY_HOW_MAX = 600;
 
 const BASE = "https://studio.example";
 const ASSETS = { fetch: async () => new Response("<!doctype html>", { headers: { "content-type": "text/html" } }) };

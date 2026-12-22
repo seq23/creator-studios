@@ -53,4 +53,23 @@ describe("What I dumped", () => {
     // RAW_RETENTION_DAYS (30) after the clips were ready, shown as the day after.
     expect(clearsOn("2026-10-22T15:00:00.000Z")).toBe("2026-11-22");
   });
+  it("Keep my originals: on her own storage with the switch on, no clear date and the file says it is kept; shared storage and the switch off still show the date", async () => {
+    const files = async (h: Awaited<ReturnType<typeof harness>>) => (await h.call("GET", "/api/dumps/dmp_k/files")).json.files as { clears_on: string | null; kept: boolean }[];
+    const setUp = async (place: "own" | "host") => {
+      const h = await harness({ FILES_PLACE: place });
+      await h.dumpWith("dmp_k", [{ id: "ast_k", name: "a.mp4", mime: "video/mp4" }]);
+      await h.cut("dmp_k", undefined, 1);
+      return h;
+    };
+    const own = await setUp("own");
+    expect((await files(own)).map((f) => [f.kept, f.clears_on])).toEqual([[true, null]]);
+    own.db.raw.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('keep_originals', 'false')").run();
+    const off = await files(own);
+    expect(off[0].kept).toBe(false);
+    expect(off[0].clears_on).not.toBeNull();
+    const host = await setUp("host");
+    const shared = await files(host);
+    expect(shared[0].kept).toBe(false);
+    expect(shared[0].clears_on).not.toBeNull();
+  });
 });
