@@ -30,7 +30,7 @@ export const settings = new Hono<{ Bindings: Env; Variables: Vars }>();
 settings.use("*", requireUser);
 
 export async function readSettings(env: Env): Promise<SettingsShape> {
-  const [weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails, posting_slots_source, features, recycle_cooldown_days, helper_email] = await Promise.all([
+  const [weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails, posting_slots_source, features, recycle_cooldown_days, helper_email, pay_how, keep_originals, wording, youtube_category] = await Promise.all([
     getSetting(env.DB, "weekly_caps", DEFAULT_WEEKLY_CAPS),
     readBufferPlan(env),
     getSetting(env.DB, "runway_threshold_weeks", DEFAULT_RUNWAY_THRESHOLD_WEEKS),
@@ -39,6 +39,10 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
     getSetting<Features>(env.DB, "features", { ...DEFAULT_FEATURES }),
     getSetting(env.DB, "recycle_cooldown_days", DEFAULT_RECYCLE_COOLDOWN_DAYS),
     getSetting<string | null>(env.DB, "helper_email", null),
+    readPayHow(env),
+    readKeepOriginals(env),
+    readWording(env),
+    readYoutubeCategory(env),
   ]);
   const emails = notify_emails.length ? notify_emails : [env.OWNER_EMAIL];
   const upgrades = upgradesFor(env);
@@ -51,10 +55,10 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
     digest_days: DEFAULT_DIGEST_DAYS,
     long_edit: upgrades.longEdit ? await readLongEdit(env) : { ...LONG_EDIT_DEFAULT },
     voice_mode: await readVoiceMode(env),
-    pay_how: await readPayHow(env),
-    keep_originals: await readKeepOriginals(env),
-    wording: await readWording(env),
-    youtube_category: await readYoutubeCategory(env),
+    pay_how,
+    keep_originals,
+    wording,
+    youtube_category,
   };
   // The phase 1 settings are read only where the studio has their switch, so a studio without them
   // reads exactly what it read before.
