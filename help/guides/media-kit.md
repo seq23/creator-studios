@@ -2,7 +2,7 @@
 title: "Build and publish your media kit"
 group: brand_deals
 screen: mediakit
-last_checked: 2026-09-26
+last_checked: 2026-12-21
 keywords: media kit, rate card, press kit, link for brands, pdf
 fix: connect-stats
 ---
@@ -37,6 +37,8 @@ Photo, one line under your name, your niche, where you are and your handles. It 
 <!-- target: .kit-figs -->
 
 Followers and views come from **Stats** with their dates. A number you type is marked self-reported.
+
+Below them, **Who watches you** takes your top age group, the split between women and men, and your top three places, plus the date you read them. You can type them, or add your TikTok data export on the Stats page and tap **Use my TikTok numbers** here. Brands see the block only when you filled it in. The podcast, newsletter, Pinterest and Threads boxes show the same way: only the ones you fill in.
 
 ## Pick 3 to 6 clips
 

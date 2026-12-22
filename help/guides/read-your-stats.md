@@ -18,7 +18,7 @@ Followers and average views for each app, with the date and where each came from
 ![Step 2](/help/screenshots/read-your-stats-2.png)
 <!-- target: section:has(#top-h) -->
 
-Your best videos by views. Tap one to open it.
+Your best videos by views. Tap one to open it. A post with a link shows how many times its link was opened, and a clip shows the brand deals you won with it, when there are any.
 
 Just above, **What you posted** lists every clip and photo post that went out through Buffer, with its views and the time we last read it. Buffer is read once a day, so a post shows “No views reported yet” for its first day or so. Buffer shows 0 when a network hasn’t shared a number, so we never show that as 0. If Buffer can’t be read, the list says so and keeps the last numbers it had.
 
