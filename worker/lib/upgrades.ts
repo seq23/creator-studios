@@ -41,13 +41,17 @@ export async function checkClipBeforePosting(
   row: { id: string; clip_id: string; caption: string; hashtags: string; platform?: string; full_video?: number | null; campaign_id?: string | null },
   rules?: CheckRules,
   lanes?: AllLaneRules | null,
+  /** Letter H: her own caption for this platform. It is checked in place of the shared caption and never written back to the clip. */
+  override?: string,
 ): Promise<CheckResult | null> {
   const up = upgradesFor(env);
   if (!up.postCheck && !up.lanes) return null;
-  let r: CheckResult = { caption: row.caption, hashtags: row.hashtags, changed: false, hold: null, fixes: [] };
+  const caption = override ?? row.caption;
+  const hashtags = override !== undefined ? "" : row.hashtags;
+  let r: CheckResult = { caption, hashtags, changed: false, hold: null, fixes: [] };
   if (up.postCheck) {
-    r = checkPost({ caption: row.caption, hashtags: row.hashtags }, rules ?? (await checkRules(env)));
-    if (!r.hold && r.changed) {
+    r = checkPost({ caption, hashtags }, rules ?? (await checkRules(env)));
+    if (!r.hold && r.changed && override === undefined) {
       await env.DB.prepare("UPDATE clips SET caption = ?, hashtags = ? WHERE id = ?").bind(r.caption, r.hashtags, row.clip_id).run();
       await recordEvent(env.DB, "post.fixed_by_check", row.id, { clip_id: row.clip_id, fixes: r.fixes.length });
     }

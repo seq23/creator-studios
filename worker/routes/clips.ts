@@ -5,7 +5,8 @@
 //   POST   /api/clips/:id/approve
 //   POST   /api/clips/:id/reject      {reason}  (one of REJECT_REASONS, or none)
 //   POST   /api/clips/:id/restore     back to "new" (draft)
-//   PATCH  /api/clips/:id             {caption, hashtags, hook_text, swap_hook, platforms, paid_partnership}
+//   PATCH  /api/clips/:id             {caption, hashtags, hook_text, swap_hook, platforms, paid_partnership, platform_text}
+//   PATCH  /api/clips/:id/link        {link} (a web link or "" = the studio's link): allowed even after the post went out
 //   DELETE /api/clips/:id             permanent: removes the clip and cover from R2
 //   POST   /api/clips/bulk            {action: approve|reject|delete, ids[], reason?}
 //   POST   /api/clips/:id/look        {look, layout?}  Change look: queues a re-render of this clip
@@ -19,6 +20,8 @@
 // Nothing reaches the Calendar without approval (worker/domain/approval.ts decides every move).
 // Every decision is an event, so the learning loop reads one table.
 import { cleanLooksLike, type LooksLike } from "@shared/looksLike";
+import { cleanPlatformText, readPlatformText, withAd, type PlatformText } from "@shared/platformText";
+import { safeLink } from "@shared/safeLink";
 import { clipTypeLabel } from "@shared/clipWords";
 import { Hono, type Context } from "hono";
 import type { Env, Vars } from "../env";
@@ -248,6 +251,9 @@ interface ClipDb {
   status: ClipStatus;
   reject_reason: string | null;
   paid_partnership: number;
+  /** Letter H: her own text per platform (JSON) and the link her post points to. */
+  platform_text: string | null;
+  link: string | null;
   hidden: number;
   created_at: string;
   reviewed_at: string | null;
@@ -328,6 +334,8 @@ function toView(r: ClipDb): ReviewClip {
     status: r.status,
     reject_reason: r.reject_reason,
     paid_partnership: !!r.paid_partnership,
+    platform_text: readPlatformText(r.platform_text),
+    link: r.link ?? null,
     hidden: !!r.hidden,
     created_at: r.created_at,
     // ?v= changes whenever the file is swapped (a new look, her edit) or a voice over is mixed in,
@@ -418,7 +426,7 @@ function fullVideoView(r: ClipDb): FullVideoView {
 }
 
 const CLIP_SELECT = `SELECT c.id, c.asset_id, c.dump_id, c.start_s, c.end_s, c.recipe, c.hook_text, c.hook_alt, c.caption, c.hashtags,
-  c.platforms, c.score, c.status, c.reject_reason, c.paid_partnership, c.hidden, c.created_at, c.reviewed_at, c.media_token, c.cover_r2_key,
+  c.platforms, c.score, c.status, c.reject_reason, c.paid_partnership, c.platform_text, c.link, c.hidden, c.created_at, c.reviewed_at, c.media_token, c.cover_r2_key,
   c.look, c.layout, c.pending_look, c.rerender_error, c.media_version, c.edited_with, c.music, c.pending_music, c.muted, c.final_photo_key, c.text_beats, c.again_notes, c.shape, c.service, c.hidden_reason, a.raw_deleted_at,
   (SELECT e.editor FROM editor_jobs e WHERE e.clip_id = c.id AND e.status IN ('submitted', 'importing') ORDER BY e.created_at DESC LIMIT 1) AS busy_editor,
   (SELECT e.capability FROM editor_jobs e WHERE e.clip_id = c.id AND e.status IN ('submitted', 'importing') ORDER BY e.created_at DESC LIMIT 1) AS busy_capability,
@@ -748,9 +756,9 @@ clips.post("/bulk", async (c) => {
 
 clips.patch("/:id", async (c) => {
   const id = c.req.param("id");
-  const body = await readJson<{ caption?: string; hashtags?: string; hook_text?: string; swap_hook?: boolean; platforms?: unknown; paid_partnership?: boolean }>(c);
+  const body = await readJson<{ caption?: string; hashtags?: string; hook_text?: string; swap_hook?: boolean; platforms?: unknown; paid_partnership?: boolean; platform_text?: unknown }>(c);
   if (!body) return fail(c, 400, "Nothing to save.");
-  const clip = await c.env.DB.prepare("SELECT id, status, caption, hashtags, hook_text, hook_alt, platforms, paid_partnership FROM clips WHERE id = ?").bind(id).first<{
+  const clip = await c.env.DB.prepare("SELECT id, status, caption, hashtags, hook_text, hook_alt, platforms, paid_partnership, platform_text FROM clips WHERE id = ?").bind(id).first<{
     id: string;
     status: ClipStatus;
     caption: string;
@@ -759,6 +767,7 @@ clips.patch("/:id", async (c) => {
     hook_alt: string | null;
     platforms: string;
     paid_partnership: number;
+    platform_text: string | null;
   }>();
   if (!clip || clip.status === "deleted") return fail(c, 404, "That clip is gone.");
   if (await lockedByBuffer(c.env, id)) return fail(c, 409, "This clip is already loaded into Buffer. Remove it from the Calendar first, then edit.", "move-or-remove-a-post");
@@ -781,18 +790,56 @@ clips.patch("/:id", async (c) => {
   const paid = body.paid_partnership !== undefined ? !!body.paid_partnership : !!clip.paid_partnership;
   if (body.paid_partnership !== undefined || body.caption !== undefined) caption = withDisclosure(caption, paid);
 
-  await c.env.DB.prepare("UPDATE clips SET caption = ?, hashtags = ?, hook_text = ?, hook_alt = ?, platforms = ?, paid_partnership = ? WHERE id = ?")
-    .bind(caption, hashtags, hook, hookAlt, JSON.stringify(platforms), paid ? 1 : 0, id)
+  // Letter H: her own caption per platform. Checked on the server (the screen's counter is only a help):
+  // too long for its platform, or not text, is refused, never cut. A paid partnership keeps its #ad on each.
+  let platformText: PlatformText | null = readPlatformText(clip.platform_text);
+  if (body.platform_text !== undefined) {
+    const t = cleanPlatformText(body.platform_text);
+    if (!t.ok) return fail(c, 422, t.error, "edit-a-caption");
+    platformText = t.value;
+  }
+  if (platformText && (body.platform_text !== undefined || body.paid_partnership !== undefined)) {
+    platformText = { ...platformText };
+    for (const k of ["tiktok", "instagram", "youtube_description"] as const) if (platformText[k]) platformText[k] = withAd(platformText[k]!, paid);
+  }
+  const platformTextJson = platformText && Object.keys(platformText).length ? JSON.stringify(platformText) : null;
+
+  await c.env.DB.prepare("UPDATE clips SET caption = ?, hashtags = ?, hook_text = ?, hook_alt = ?, platforms = ?, paid_partnership = ?, platform_text = ? WHERE id = ?")
+    .bind(caption, hashtags, hook, hookAlt, JSON.stringify(platforms), paid ? 1 : 0, platformTextJson, id)
     .run();
   // Unticked platforms leave the Calendar too.
   const dropped = PLATFORMS.filter((p) => !platforms.includes(p));
   for (const p of dropped) await c.env.DB.prepare("UPDATE posts SET status = 'unscheduled' WHERE clip_id = ? AND platform = ? AND status = 'planned'").bind(id, p).run();
 
-  const fields = Object.keys(body).filter((k) => ["caption", "hashtags", "hook_text", "swap_hook", "platforms", "paid_partnership"].includes(k));
+  const fields = Object.keys(body).filter((k) => ["caption", "hashtags", "hook_text", "swap_hook", "platforms", "paid_partnership", "platform_text"].includes(k));
   await recordEvent(c.env.DB, "clip.edited", id, { fields, paid }, c.get("user").email);
   log.info("clip.edit", { fields: fields.length });
   const row = await c.env.DB.prepare(`${CLIP_SELECT} WHERE c.id = ?`).bind(id).first<ClipDb>();
   return c.json(row ? toView(row) : { ok: true });
+});
+
+// ---------------------------------------------------------------- the link her post points to (letter H)
+
+/**
+ * The link on this clip's posts: what /go/<id> sends a visitor to. Allowed any time, even after the
+ * posts went out (the text in the app already says /go/<id>, so changing or taking the link away
+ * works at once). "" = no link of its own: the studio's link from Settings is used, or none.
+ */
+clips.patch("/:id/link", async (c) => {
+  const id = c.req.param("id");
+  const body = await readJson<{ link?: unknown }>(c);
+  if (!body || body.link === undefined) return fail(c, 400, "Nothing to save.");
+  const clip = await c.env.DB.prepare("SELECT id, status FROM clips WHERE id = ?").bind(id).first<{ id: string; status: ClipStatus }>();
+  if (!clip || clip.status === "deleted") return fail(c, 404, "That clip is gone.");
+  let link: string | null = null;
+  if (body.link !== null && String(body.link).trim() !== "") {
+    const ok = safeLink(body.link);
+    if (!ok.ok) return fail(c, 422, ok.reason, "edit-a-caption");
+    link = ok.url;
+  }
+  await c.env.DB.prepare("UPDATE clips SET link = ? WHERE id = ?").bind(link, id).run();
+  await recordEvent(c.env.DB, "clip.link_set", id, { has_link: !!link }, c.get("user").email);
+  return c.json({ ok: true, link });
 });
 
 // ---------------------------------------------------------------- a full video for YouTube

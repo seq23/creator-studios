@@ -2,6 +2,7 @@
 // stage the clip engine gave it (asset_roles), which clips used it (files_used, by clip number), and
 // the day its original is cleared to save space. Linked from the dump and from Review.
 // Guard: tests/unit/dump-files.test.ts.
+import { keepsOwnOriginals } from "./storage";
 import type { Env } from "../env";
 import { parseJson } from "./db";
 import { RAW_RETENTION_DAYS } from "@shared/constants";
@@ -48,6 +49,8 @@ export interface DumpFile {
   /** The day the original is cleared (RAW_RETENTION_DAYS after the clips were ready); null before that is known or when she kept the dump. */
   clears_on: string | null;
   cleared: boolean;
+  /** Kept for good: a dump she kept, or Keep my originals on her own storage (nothing clears it). */
+  kept: boolean;
 }
 
 export interface DumpFilesView {
@@ -89,7 +92,8 @@ export async function dumpFiles(env: Env, dumpId: string): Promise<DumpFilesView
       uses.set(id, list);
     }
   }
-  const clear = dump.originals_kept ? null : clearsOn(dump.ready_at);
+  const kept = !!dump.originals_kept || (await keepsOwnOriginals(env, dump.created_at));
+  const clear = kept ? null : clearsOn(dump.ready_at);
   const files: DumpFile[] = assets.map((a) => ({
     id: a.id,
     file_name: a.file_name,
@@ -104,6 +108,7 @@ export async function dumpFiles(env: Env, dumpId: string): Promise<DumpFilesView
     used_by: uses.get(a.id) ?? [],
     clears_on: a.raw_deleted_at ? a.raw_deleted_at.slice(0, 10) : clear,
     cleared: !!a.raw_deleted_at,
+    kept,
   }));
   return {
     dump: { id: dump.id, created_at: dump.created_at, status: dump.status, ready_at: dump.ready_at, clip_counts: parseJson(dump.clip_counts, null) },

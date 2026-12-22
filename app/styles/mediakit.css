@@ -624,6 +624,12 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
 }
+.kit-aud-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2xs);
+}
+
 .kit-manual,
 .kit-pair {
   display: grid;
@@ -799,6 +805,7 @@
   .kit-bar {
     position: static;
   }
+  .kit-aud-grid,
   .kit-manual,
   .kit-pair,
   .rc-prices {

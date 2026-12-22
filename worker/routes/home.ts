@@ -6,6 +6,7 @@
 import { Hono } from "hono";
 import type { Env, Vars } from "../env";
 import { requireUser } from "../lib/auth";
+import { reviewPhotoCount } from "../lib/photoPosts";
 import { listHealth, parseJson } from "../lib/db";
 import { fail, readJson } from "../lib/http";
 import { runwayWeeks, weeklyNeed } from "../domain/runway";
@@ -108,7 +109,8 @@ home.get("/", async (c) => {
   // The one set of numbers (worker/domain/postCounts.ts): the same the Calendar and Settings show.
   const counts = await readSummary(c.env);
 
-  const waitingClips = (await db.prepare("SELECT COUNT(*) AS n FROM clips WHERE status = 'draft' AND hidden = 0").first<{ n: number }>())?.n ?? 0;
+  // Clips to look at plus photo posts waiting for her OK: the one number Home, the badge and Review show.
+  const waitingClips = ((await db.prepare("SELECT COUNT(*) AS n FROM clips WHERE status = 'draft' AND hidden = 0").first<{ n: number }>())?.n ?? 0) + (await reviewPhotoCount(db));
   const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
   const waitingNew = (await db.prepare("SELECT COUNT(*) AS n FROM clips WHERE status = 'draft' AND hidden = 0 AND created_at >= ?").bind(weekAgo).first<{ n: number }>())?.n ?? 0;
   const cutting = (await db.prepare("SELECT COUNT(*) AS n FROM dumps WHERE status IN ('queued','cutting')").first<{ n: number }>())?.n ?? 0;

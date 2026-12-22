@@ -17,6 +17,8 @@ import { APPROVED_TAGS_KEY, approvedTags, POSTING_ON_KEY, readLongEdit, readVoic
 import { cleanLongEdit, LONG_EDIT_DEFAULT, LONG_EDIT_KEY } from "@shared/longEdit";
 import { cleanVoiceMode, VOICE_MODE_KEY } from "@shared/voiceMode";
 import { cleanTagList } from "@shared/postCheck";
+import { KEEP_ORIGINALS_KEY, PAY_HOW_KEY, PAY_HOW_MAX, WORDING_KEY, WORDINGS, YOUTUBE_CATEGORY_KEY, cleanPayHow, cleanWording, isYoutubeCategory } from "@shared/creatorSettings";
+import { readKeepOriginals, readPayHow, readWording, readYoutubeCategory } from "../lib/creatorSettings";
 import { DEFAULT_DIGEST_DAYS, DEFAULT_DIGEST_HOUR, DIGEST_DAYS_KEY, DIGEST_HOUR_KEY, readDigestSchedule } from "../lib/digest";
 
 /** Camera sound and voice: the studio's registry defaults with anything saved in Settings on top. */
@@ -28,7 +30,7 @@ export const settings = new Hono<{ Bindings: Env; Variables: Vars }>();
 settings.use("*", requireUser);
 
 export async function readSettings(env: Env): Promise<SettingsShape> {
-  const [weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails, posting_slots_source, features, recycle_cooldown_days, helper_email] = await Promise.all([
+  const [weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails, posting_slots_source, features, recycle_cooldown_days, helper_email, pay_how, keep_originals, wording, youtube_category] = await Promise.all([
     getSetting(env.DB, "weekly_caps", DEFAULT_WEEKLY_CAPS),
     readBufferPlan(env),
     getSetting(env.DB, "runway_threshold_weeks", DEFAULT_RUNWAY_THRESHOLD_WEEKS),
@@ -37,6 +39,10 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
     getSetting<Features>(env.DB, "features", { ...DEFAULT_FEATURES }),
     getSetting(env.DB, "recycle_cooldown_days", DEFAULT_RECYCLE_COOLDOWN_DAYS),
     getSetting<string | null>(env.DB, "helper_email", null),
+    readPayHow(env),
+    readKeepOriginals(env),
+    readWording(env),
+    readYoutubeCategory(env),
   ]);
   const emails = notify_emails.length ? notify_emails : [env.OWNER_EMAIL];
   const upgrades = upgradesFor(env);
@@ -49,6 +55,10 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
     digest_days: DEFAULT_DIGEST_DAYS,
     long_edit: upgrades.longEdit ? await readLongEdit(env) : { ...LONG_EDIT_DEFAULT },
     voice_mode: await readVoiceMode(env),
+    pay_how,
+    keep_originals,
+    wording,
+    youtube_category,
   };
   // The phase 1 settings are read only where the studio has their switch, so a studio without them
   // reads exactly what it read before.
@@ -116,6 +126,24 @@ settings.patch("/", requireOwner, async (c) => {
   if (body.voice_mode !== undefined) {
     if (body.voice_mode !== "auto" && body.voice_mode !== "offer") return fail(c, 422, "Pick Add them for me or Offer them in Review.");
     await setSetting(c.env.DB, VOICE_MODE_KEY, cleanVoiceMode(body.voice_mode));
+  }
+  if (body.pay_how !== undefined) {
+    // Her payment details: only ever a string, never cut to fit (a half bank number is worse than none), never logged.
+    if (typeof body.pay_how !== "string") return fail(c, 422, "How brands pay you must be text.");
+    if (body.pay_how.trim().length > PAY_HOW_MAX) return fail(c, 422, `How brands pay you can be up to ${PAY_HOW_MAX} letters. Yours is ${body.pay_how.trim().length}.`);
+    await setSetting(c.env.DB, PAY_HOW_KEY, cleanPayHow(body.pay_how));
+  }
+  if (body.keep_originals !== undefined) {
+    if (typeof body.keep_originals !== "boolean") return fail(c, 422, "Keep my originals is on or off.");
+    await setSetting(c.env.DB, KEEP_ORIGINALS_KEY, body.keep_originals);
+  }
+  if (body.wording !== undefined) {
+    if (!WORDINGS.includes(body.wording)) return fail(c, 422, "Pick business words or creator words.");
+    await setSetting(c.env.DB, WORDING_KEY, cleanWording(body.wording));
+  }
+  if (body.youtube_category !== undefined) {
+    if (!isYoutubeCategory(body.youtube_category)) return fail(c, 422, "Pick one of the YouTube categories in the list.");
+    await setSetting(c.env.DB, YOUTUBE_CATEGORY_KEY, String(body.youtube_category));
   }
   if (body.sound) await setSetting(c.env.DB, "sound", cleanSound(body.sound, await readSound(c.env)));
   if (body.recycle_cooldown_days !== undefined) {

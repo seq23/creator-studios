@@ -54,10 +54,36 @@ export interface KitContent {
   testimonials: Testimonial[];
   contactEmail: string | null;
   manual: ManualFigure[];
+  /** Who watches her (letter H): null until she fills any part in. Last key on purpose: older stored kits lack it. */
+  audience: Audience | null;
+  /** Where else she is: free text, shown inside the audience block. */
+  extras: Extras;
 }
 
+export const AGE_BANDS = ["13-17", "18-24", "25-34", "35-44", "45-54", "55+"] as const;
+export type AgeBand = (typeof AGE_BANDS)[number];
+export interface Audience {
+  ageBand: AgeBand | null;
+  femalePct: number | null;
+  malePct: number | null;
+  /** Top countries or cities, at most 3. */
+  places: string[];
+  /** typed = what she wrote; tiktok = copied from her TikTok Studio file. */
+  source: "typed" | "tiktok";
+  /** The day she read these numbers. */
+  asOf: string | null;
+}
+export interface Extras {
+  podcast: string;
+  newsletter: string;
+  pinterest: string;
+  threads: string;
+}
+export const EXTRA_LABEL: Record<keyof Extras, string> = { podcast: "Podcast", newsletter: "Newsletter", pinterest: "Pinterest", threads: "Threads" };
+export const emptyExtras = (): Extras => ({ podcast: "", newsletter: "", pinterest: "", threads: "" });
+
 export function emptyKit(name: string): KitContent {
-  return { name, handles: {}, niche: "", location: "", positioning: "", bio: "", photoKey: null, pillars: [], series: [], showcase: [], collabs: [], packages: [], addons: { ...DEFAULT_ADDONS }, testimonials: [], contactEmail: null, manual: [] };
+  return { name, handles: {}, niche: "", location: "", positioning: "", bio: "", photoKey: null, pillars: [], series: [], showcase: [], collabs: [], packages: [], addons: { ...DEFAULT_ADDONS }, testimonials: [], contactEmail: null, manual: [], audience: null, extras: emptyExtras() };
 }
 
 /** Starter packages a rate card begins with (prices blank until she or the helper fills them). */
@@ -178,7 +204,63 @@ export function cleanKit(raw: unknown, fallbackName: string): { kit: KitContent 
     const platform = PLATFORMS.includes(m.platform as Platform) ? (m.platform as Platform) : null;
     k.manual.push({ id: str(m.id, 40) || `man_${i + 1}`, platform, label, value, asOf });
   }
+  const aud = cleanAudience(r.audience);
+  if ("problem" in aud) return aud;
+  k.audience = aud.audience;
+  const x = (r.extras && typeof r.extras === "object" ? r.extras : {}) as Record<string, unknown>;
+  for (const key of Object.keys(k.extras) as (keyof Extras)[]) k.extras[key] = str(x[key], 80).replace(/[\r\n]+/g, " ");
   return { kit: k };
+}
+
+const pctOf = (v: unknown): number | null | "bad" => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\d{1,3}$/.test(v.trim()) ? Number(v) : NaN;
+  return Number.isInteger(n) && n >= 0 && n <= 100 ? n : "bad";
+};
+
+/** What she typed about her audience, made safe. Nothing filled in = null (the kit shows no block). Never fills a gap. */
+export function cleanAudience(raw: unknown): { audience: Audience | null } | { problem: string } {
+  if (raw === null || raw === undefined) return { audience: null };
+  if (typeof raw !== "object" || Array.isArray(raw)) return { problem: "The audience details were not understood." };
+  const r = raw as Record<string, unknown>;
+  const band = str(r.ageBand, 8);
+  if (band && !(AGE_BANDS as readonly string[]).includes(band)) return { problem: "Pick one of the age groups in the list." };
+  const f = pctOf(r.femalePct);
+  const m = pctOf(r.malePct);
+  if (f === "bad" || m === "bad") return { problem: "Gender shares are whole numbers from 0 to 100." };
+  if (f !== null && m !== null && f + m > 100) return { problem: "Women and men together can't be more than 100%." };
+  const places = (Array.isArray(r.places) ? r.places : []).map((p) => str(p, 40)).filter(Boolean).slice(0, 3);
+  if (!band && f === null && m === null && !places.length) return { audience: null };
+  const asOf = str(r.asOf, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) return { problem: "Add the date you read these audience numbers (as of)." };
+  const source = r.source === "tiktok" ? "tiktok" : "typed";
+  return { audience: { ageBand: (band || null) as AgeBand | null, femalePct: f, malePct: m, places, source, asOf } };
+}
+
+/** What the public kit and the PDF show of the audience; null when nothing real is filled in. */
+export interface PublicAudience {
+  ageBand: AgeBand | null;
+  femalePct: number | null;
+  malePct: number | null;
+  places: string[];
+  /** Plain words for where the numbers came from, e.g. "From TikTok Studio, as of 2026-12-01" or "Self-reported, as of …". */
+  sourceLine: string | null;
+  elsewhere: { label: string; value: string }[];
+}
+export function publicAudience(k: Pick<KitContent, "audience" | "extras">): PublicAudience | null {
+  const a = k.audience;
+  const x = k.extras ?? emptyExtras();
+  const elsewhere = (Object.keys(EXTRA_LABEL) as (keyof Extras)[]).filter((key) => (x[key] ?? "").trim()).map((key) => ({ label: EXTRA_LABEL[key], value: x[key].trim() }));
+  const has = !!a && (a.ageBand || a.femalePct !== null || a.malePct !== null || a.places.length);
+  if (!has && !elsewhere.length) return null;
+  return {
+    ageBand: has ? a!.ageBand : null,
+    femalePct: has ? a!.femalePct : null,
+    malePct: has ? a!.malePct : null,
+    places: has ? a!.places : [],
+    sourceLine: has ? `${a!.source === "tiktok" ? "From TikTok Studio" : "Self-reported"}, as of ${a!.asOf ?? "an earlier date"}` : null,
+    elsewhere,
+  };
 }
 
 // ---------- figures (verified numbers the public kit may show)
@@ -229,6 +311,7 @@ export interface PublicKit {
   showcase: { id: string; hook: string; mediaUrl: string; coverUrl: string | null }[];
   figures: PlatformFigures[];
   manual: (ManualFigure & { selfReported: true })[];
+  audience: PublicAudience | null;
   collabs: { brand: string; website: string | null; logoUrl: string | null; what: string; result: string }[];
   packages: PublicPackage[];
   addOns: string[];
@@ -334,5 +417,7 @@ export function autoShowcase(current: string[], approvedByScore: string[]): stri
 
 /** Stable comparison for "draft differs from published". */
 export function sameKit(a: KitContent, b: KitContent | null): boolean {
-  return !!b && JSON.stringify(a) === JSON.stringify(b);
+  // A kit saved before letter H has no audience or extras: read it as "none", not as a change.
+  const norm = (k: KitContent): KitContent => ({ ...k, audience: k.audience ?? null, extras: k.extras ?? emptyExtras() });
+  return !!b && JSON.stringify(norm(a)) === JSON.stringify(norm(b));
 }

@@ -18,9 +18,13 @@ import { maxWords } from "@shared/autoVoice";
 import { FullVideoBody, type FullVideo } from "../components/FullVideoCard";
 import { LooksLikeLine } from "../components/LooksLikeLine";
 import type { LooksLike } from "@shared/looksLike";
+import { TEXT_LIMITS, type PlatformText, type PlatformTextKey } from "@shared/platformText";
 import { FIXES, FIX_KEYS, type FixKey } from "@shared/fixes";
 import { UNDER_VOICE, UNDER_VOICE_LABEL, type UnderVoice } from "@shared/sound";
+import { PhotoReview } from "../components/PhotoReview";
+import type { SocialPostView } from "@shared/photoPosts";
 import "../styles/review.css";
+import "../styles/photos.css";
 
 type Tab = "new" | "approved" | "rejected";
 
@@ -159,6 +163,9 @@ export function Review() {
     return () => clearTimeout(t);
   }, [q]);
   const list = useLoad(() => get<ReviewList>(`/api/clips?${query}`), [query]);
+  // Photo pieces waiting for her OK (studios where photo posts do not go out on their own).
+  const photoReview = useLoad(() => get<{ posts: SocialPostView[] }>("/api/photos/review"));
+  const photoPosts = photoReview.data?.posts ?? [];
   const shownCount = useMemo(() => (list.data?.groups ?? []).reduce((n, g) => n + g.clips.length, 0), [list.data]);
   async function showMore() {
     if (!list.data) return;
@@ -279,11 +286,11 @@ export function Review() {
   }
 
   const newIds = tab === "new" ? visible.map((c) => c.id) : [];
-  const nothingAtAll = !list.loading && counts.new + counts.approved + counts.rejected + counts.hidden === 0;
+  const nothingAtAll = !list.loading && !photoReview.loading && photoPosts.length === 0 && counts.new + counts.approved + counts.rejected + counts.hidden === 0;
 
   return (
     <div className="page review-page">
-      <PageHead title="New posts to look at" lede="Say yes to the clips you’d post and no to the rest. A clip posts only after your yes. Photo posts are the one exception: they go out on their own, and you can skip any one in Photos.">
+      <PageHead title="New posts to look at" lede="Say yes to the clips and photo posts you’d post and no to the rest. Nothing posts until you say yes, except photo posts in a studio where they are switched on to go out on their own (you get a heads-up first, and can skip any one in Photos).">
         {tab === "new" && newIds.length > 0 ? (
           <>
             <button className="btn quiet" disabled={busy} onClick={() => setRejecting(newIds)}>
@@ -345,12 +352,14 @@ export function Review() {
       {list.loading && !list.data ? <Skeleton blocks={3} columns={3} /> : null}
       {list.error ? <Empty title="Review didn’t load">Check your connection, then pull down or reload the page to try again.</Empty> : null}
 
+      {tab === "new" ? <PhotoReview posts={photoPosts} reload={photoReview.reload} /> : null}
+
       {list.data && visible.length === 0 ? (
         nothingAtAll ? (
           <Empty title="Nothing to review yet" cta={{ to: "/dump", label: "Add photos and videos" }} primary>
             Add photos and videos and your posts land here, usually 10 to 30 minutes later. We’ll email you.
           </Empty>
-        ) : tab === "new" ? (
+        ) : tab === "new" && photoPosts.length > 0 ? null : tab === "new" ? (
           <Empty title="All caught up" cta={{ to: "/calendar", label: "See your posts" }} primary>
             {counts.hidden && !showHidden ? `Every new clip is reviewed. ${plural(counts.hidden, "clip")} scored lower and are hidden; switch on “Show hidden” to see them.` : "Every new clip is reviewed. Approved clips fill the Calendar."}
           </Empty>
@@ -970,6 +979,18 @@ function EditModal({ clip, onSaved, onClose }: { clip: ReviewClip; onSaved: (upd
   const [platforms, setPlatforms] = useState<Platform[]>(clip.platforms);
   const [paid, setPaid] = useState(clip.paid_partnership);
   const [saving, setSaving] = useState(false);
+  // Her own text per platform. Blank = that platform uses the shared caption above.
+  const [own, setOwn] = useState<PlatformText>(() => {
+    const o: PlatformText = {};
+    for (const k of ["tiktok", "instagram", "youtube_description"] as const) {
+      const v = clip.platform_text?.[k];
+      if (v) o[k] = v.replace(/(\s*#ad\b)+\s*$/i, "");
+    }
+    if (clip.platform_text?.youtube_title) o.youtube_title = clip.platform_text.youtube_title;
+    return o;
+  });
+  const [link, setLink] = useState(clip.link ?? "");
+  const setOne = (k: PlatformTextKey, v: string) => setOwn((o) => ({ ...o, [k]: v }));
 
   function swap() {
     if (!hookAlt) return;
@@ -990,7 +1011,9 @@ function EditModal({ clip, onSaved, onClose }: { clip: ReviewClip; onSaved: (upd
     setSaving(true);
     try {
       const swapped = hookAlt !== clip.hook_alt && hook === clip.hook_alt;
-      const updated = await patch<ReviewClip | { ok: true }>(`/api/clips/${clip.id}`, swapped ? { swap_hook: true, caption, hashtags, platforms, paid_partnership: paid } : { hook_text: hook, caption, hashtags, platforms, paid_partnership: paid });
+      const platform_text = Object.fromEntries(Object.entries(own).filter(([, v]) => (v ?? "").trim()));
+      const updated = await patch<ReviewClip | { ok: true }>(`/api/clips/${clip.id}`, swapped ? { swap_hook: true, caption, hashtags, platforms, paid_partnership: paid, platform_text } : { hook_text: hook, caption, hashtags, platforms, paid_partnership: paid, platform_text });
+      if (link.trim() !== (clip.link ?? "")) await patch(`/api/clips/${clip.id}/link`, { link: link.trim() });
       onSaved("id" in updated ? updated : null);
     } catch (e) {
       toast.bad(e);
@@ -1020,6 +1043,40 @@ function EditModal({ clip, onSaved, onClose }: { clip: ReviewClip; onSaved: (upd
       <div className="field">
         <label htmlFor="e-tags">Hashtags</label>
         <input id="e-tags" className="input" value={hashtags} maxLength={500} onChange={(e) => setHashtags(e.target.value)} placeholder="#morning #realtalk" />
+      </div>
+      {platforms.some((p) => p === "tiktok" || p === "instagram" || (p === "youtube" && !clip.full_video)) ? (
+        <fieldset className="field edit-own" data-own-text>
+          <legend className="label">A different caption for one platform (optional)</legend>
+          <p className="hint">Leave a box empty and that platform uses the caption above. What you type here is sent exactly as written, so add its hashtags yourself.</p>
+          {(["tiktok", "instagram"] as const).map((k) =>
+            platforms.includes(k) ? (
+              <div className="field" key={k}>
+                <label htmlFor={`e-own-${k}`}>{PLATFORM_LABEL[k]} caption</label>
+                <textarea id={`e-own-${k}`} className="textarea" rows={3} maxLength={TEXT_LIMITS[k]} value={own[k] ?? ""} placeholder="Uses the caption above" onChange={(e) => setOne(k, e.target.value)} />
+                <span className="hint nums" data-own-count={k}>{(own[k] ?? "").length} / {TEXT_LIMITS[k]}</span>
+              </div>
+            ) : null,
+          )}
+          {platforms.includes("youtube") && !clip.full_video ? (
+            <>
+              <div className="field">
+                <label htmlFor="e-own-yt-title">YouTube title</label>
+                <input id="e-own-yt-title" className="input" maxLength={TEXT_LIMITS.youtube_title} value={own.youtube_title ?? ""} placeholder="Uses the on-screen hook" onChange={(e) => setOne("youtube_title", e.target.value)} />
+                <span className="hint nums" data-own-count="youtube_title">{(own.youtube_title ?? "").length} / {TEXT_LIMITS.youtube_title}</span>
+              </div>
+              <div className="field">
+                <label htmlFor="e-own-yt-desc">YouTube description</label>
+                <textarea id="e-own-yt-desc" className="textarea" rows={3} maxLength={TEXT_LIMITS.youtube_description} value={own.youtube_description ?? ""} placeholder="Uses the caption above" onChange={(e) => setOne("youtube_description", e.target.value)} />
+                <span className="hint nums" data-own-count="youtube_description">{(own.youtube_description ?? "").length} / {TEXT_LIMITS.youtube_description}</span>
+              </div>
+            </>
+          ) : null}
+        </fieldset>
+      ) : null}
+      <div className="field">
+        <label htmlFor="e-link">Link in this post (optional)</label>
+        <input id="e-link" className="input" type="url" inputMode="url" value={link} maxLength={2000} onChange={(e) => setLink(e.target.value)} placeholder="https://your-shop.com/thing" />
+        <span className="hint">Your post gets a short link that counts clicks on Stats. Empty = your studio link from Settings, if you set one.</span>
       </div>
       <fieldset className="field edit-platforms">
         <legend className="label">Goes to</legend>

@@ -17,7 +17,8 @@ import { mediaToken, nowIso } from "../lib/ids";
 import { log } from "../lib/log";
 import { planAhead } from "../routes/posts";
 import { POSTABLE_CLIP_SQL } from "../domain/sourceCheck";
-import { clipPostText, POST_TEXT_COLUMNS } from "../lib/postText";
+import { POST_TEXT_COLUMNS } from "../lib/postText";
+import { holdTooLong, overrideOf, prepareSend } from "../lib/postSend";
 import { readSettings } from "../routes/settings";
 import { bufferRequests, getBuffer, type BufferChannel, type BufferClient, type BufferFacebookPage } from "../services/buffer";
 import { emailFrame, sendEmail } from "../services/email";
@@ -42,7 +43,7 @@ import { BUFFER_MAX_RETRIES, BUFFER_WINDOW_DAYS, PLATFORMS, PLATFORM_LABEL, type
 import { planCap, type BufferPlan, type BufferPlanRead } from "@shared/bufferPlan";
 import { bufferPlanFromMeta } from "../lib/bufferPlan";
 import { weeklyCutProof } from "../lib/cuttingProof";
-import { disclosedText, holdCampaignPosts } from "../lib/clipping";
+import { holdCampaignPosts } from "../lib/clipping";
 import { checkClipBeforePosting, checkRules, postingPaused, upgradesFor } from "../lib/upgrades";
 import { activeLaneRules } from "../lib/lanes";
 import { releaseRedoHolds } from "../lib/redoNow";
@@ -232,10 +233,10 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   const local = Object.fromEntries(inBufferRows.map((r) => [r.platform, r.n])) as Partial<Record<Platform, number>>;
   const used = queueUsed(local, buf.remoteQueue);
   const { results: plannedRows } = await env.DB.prepare(
-    `SELECT p.id, p.platform, p.scheduled_at, p.retries, c.id AS clip_id, c.caption, c.hashtags, c.media_token, c.hook_text,
+    `SELECT p.id, p.go_id, p.platform, p.scheduled_at, p.retries, c.id AS clip_id, c.caption, c.hashtags, c.media_token, c.hook_text,
             (SELECT COUNT(*) FROM narrations n WHERE n.clip_id = c.id AND n.mix_status = 'ready' AND n.ai_generated = 1) AS ai_voice, c.full_video, c.youtube, ${POST_TEXT_COLUMNS}, c.campaign_id, (SELECT k.disclosure FROM clip_campaigns k WHERE k.id = c.campaign_id) AS disclosure
      FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status = 'planned' AND ${POSTABLE_CLIP_SQL} AND c.redo_now IS NULL`,
-  ).all<{ campaign_id: string | null; disclosure: string | null;  id: string; platform: Platform; scheduled_at: string; retries: number; clip_id: string; caption: string; hashtags: string; media_token: string | null; hook_text: string; ai_voice: number; full_video: number; youtube: string | null; uses_ai_images: number | null; number: number | null; version: number | null; dump_created_at: string | null }>();
+  ).all<{ platform_text: string | null; link: string | null; go_id: string | null; campaign_id: string | null; disclosure: string | null;  id: string; platform: Platform; scheduled_at: string; retries: number; clip_id: string; caption: string; hashtags: string; media_token: string | null; hook_text: string; ai_voice: number; full_video: number; youtube: string | null; uses_ai_images: number | null; number: number | null; version: number | null; dump_created_at: string | null }>();
   // A full video Buffer can't post (landscape or over 3 minutes: Buffer posts YouTube Shorts only)
   // never goes to Buffer: it is hers to upload (Home: Upload it yourself), and it stays on the
   // Calendar as the day to do it. Sending it anyway failed twice and emailed her (staging, 26 Sep).
@@ -262,23 +263,30 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
       token = (await env.DB.prepare("SELECT media_token FROM clips WHERE id = ?").bind(row.clip_id).first<{ media_token: string }>())?.media_token ?? token;
     }
     // The check right before Buffer (per-studio switch postCheck): fix the words, or hold the post.
-    const checked = await checkClipBeforePosting(env, row, check, laneRules);
+    // Letter H: her own words for this platform (TikTok, Instagram, YouTube title and description), checked
+    // like the shared caption; blank = the shared caption goes.
+    const ov = overrideOf(row);
+    const checked = await checkClipBeforePosting(env, row, check, laneRules, ov.text);
     if (checked?.hold) {
       heldByCheck++;
       continue;
     }
-    if (checked?.changed) Object.assign(row, { caption: checked.caption, hashtags: checked.hashtags });
+    if (checked?.changed) {
+      if (ov.text !== undefined) ov.text = checked.caption;
+      else Object.assign(row, { caption: checked.caption, hashtags: checked.hashtags });
+    }
     // Layer 5: a clip made with AI (a voice over, an AI picture, or every clip where the studio says so)
-    // says so once, after the "—" line; the studio's link becomes this platform's tracking link.
-    const made = await clipPostText(env, row, row.platform);
-    const link = made.link;
+    // says so once, after the "—" line; the post's link becomes its /go address (clicks are counted per post).
     // A campaign clip leads with its campaign's disclosure in the text Buffer gets, checked here.
-    const text = row.campaign_id ? disclosedText(made.text, row.disclosure ?? "") : made.text;
-    if (text == null) {
-      await env.DB.prepare("UPDATE posts SET status = 'unscheduled', error = ? WHERE id = ?").bind("NO_DISCLOSURE: the caption could not start with the campaign's disclosure.", row.id).run();
+    const prep = await prepareSend(env, row, ov);
+    if (!prep.ok) {
+      if (prep.kind === "no_disclosure") await env.DB.prepare("UPDATE posts SET status = 'unscheduled', error = ? WHERE id = ?").bind(`NO_DISCLOSURE: ${prep.reason}`, row.id).run();
+      else await holdTooLong(env, row.id, row.clip_id, prep.reason);
+      heldByCheck += prep.kind === "too_long" ? 1 : 0;
       continue;
     }
-    const r = await client.createPost({ channelId: buf.channels[row.platform]!.id, platform: row.platform, title: row.hook_text, text, mediaUrl: `${env.PUBLIC_BASE_URL}/media/${token}`, scheduledAt: bufferDueAt(row.scheduled_at, now), aiGenerated: row.ai_voice > 0, ...fullVideoArgs(row) });
+    const link = prep.link;
+    const r = await client.createPost({ channelId: buf.channels[row.platform]!.id, platform: row.platform, title: prep.title, text: prep.text, mediaUrl: `${env.PUBLIC_BASE_URL}/media/${token}`, scheduledAt: bufferDueAt(row.scheduled_at, now), aiGenerated: row.ai_voice > 0, ...fullVideoArgs(row) });
     if (r.ok && r.id) {
       await env.DB.prepare("UPDATE posts SET status = 'in_buffer', buffer_post_id = ?, error = NULL, tracked_link = ? WHERE id = ?").bind(r.id, link, row.id).run();
       loaded++;
@@ -293,10 +301,10 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
 
   // 4. read back posts whose time has come
   const { results: waiting } = await env.DB.prepare(
-    `SELECT p.id, p.platform, p.scheduled_at, p.retries, p.buffer_post_id, c.id AS clip_id, c.caption, c.hashtags, c.media_token, c.hook_text,
+    `SELECT p.id, p.platform, p.scheduled_at, p.retries, p.buffer_post_id, p.go_id, c.id AS clip_id, c.caption, c.hashtags, c.media_token, c.hook_text,
             (SELECT COUNT(*) FROM narrations n WHERE n.clip_id = c.id AND n.mix_status = 'ready' AND n.ai_generated = 1) AS ai_voice, c.full_video, c.youtube, ${POST_TEXT_COLUMNS}, c.campaign_id, (SELECT k.disclosure FROM clip_campaigns k WHERE k.id = c.campaign_id) AS disclosure
      FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status = 'in_buffer'`,
-  ).all<{ campaign_id: string | null; disclosure: string | null;  id: string; platform: Platform; scheduled_at: string; retries: number; buffer_post_id: string | null; clip_id: string; caption: string; hashtags: string; media_token: string | null; hook_text: string; ai_voice: number; full_video: number; youtube: string | null; uses_ai_images: number | null; number: number | null; version: number | null; dump_created_at: string | null }>();
+  ).all<{ platform_text: string | null; link: string | null; go_id: string | null; campaign_id: string | null; disclosure: string | null;  id: string; platform: Platform; scheduled_at: string; retries: number; buffer_post_id: string | null; clip_id: string; caption: string; hashtags: string; media_token: string | null; hook_text: string; ai_voice: number; full_video: number; youtube: string | null; uses_ai_images: number | null; number: number | null; version: number | null; dump_created_at: string | null }>();
   let posted = 0;
   let retried = 0;
   let failed = 0;
@@ -322,15 +330,23 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
           await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL, retries = ?, error = ? WHERE id = ?").bind(d.retries, st.error, p.id).run();
           continue;
         }
-        const rechecked = await checkClipBeforePosting(env, p, check, laneRules);
+        const ovr = overrideOf(p);
+        const rechecked = await checkClipBeforePosting(env, p, check, laneRules, ovr.text);
         if (rechecked?.hold) {
           heldByCheck++;
           continue;
         }
-        if (rechecked?.changed) Object.assign(p, { caption: rechecked.caption, hashtags: rechecked.hashtags });
-        const plain = (await clipPostText(env, p, p.platform)).text;
-        const againText = p.campaign_id ? disclosedText(plain, p.disclosure ?? "") : plain;
-        const again = ready[p.platform] && ch && p.media_token && againText != null ? await client.createPost({ channelId: ch.id, platform: p.platform, title: p.hook_text, text: againText, mediaUrl: `${env.PUBLIC_BASE_URL}/media/${p.media_token}`, scheduledAt: bufferDueAt(p.scheduled_at, now), aiGenerated: p.ai_voice > 0, ...fullVideoArgs(p) }) : null;
+        if (rechecked?.changed) {
+          if (ovr.text !== undefined) ovr.text = rechecked.caption;
+          else Object.assign(p, { caption: rechecked.caption, hashtags: rechecked.hashtags });
+        }
+        const prepAgain = await prepareSend(env, p, ovr);
+        if (!prepAgain.ok && prepAgain.kind === "too_long") {
+          await holdTooLong(env, p.id, p.clip_id, prepAgain.reason);
+          heldByCheck++;
+          continue;
+        }
+        const again = ready[p.platform] && ch && p.media_token && prepAgain.ok ? await client.createPost({ channelId: ch.id, platform: p.platform, title: prepAgain.title, text: prepAgain.text, mediaUrl: `${env.PUBLIC_BASE_URL}/media/${p.media_token}`, scheduledAt: bufferDueAt(p.scheduled_at, now), aiGenerated: p.ai_voice > 0, ...fullVideoArgs(p) }) : null;
         if (again?.ok && again.id) await env.DB.prepare("UPDATE posts SET buffer_post_id = ?, retries = ?, error = ? WHERE id = ?").bind(again.id, d.retries, st.error, p.id).run();
         else await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL, retries = ?, error = ? WHERE id = ?").bind(d.retries, again?.error ?? st.error, p.id).run();
         continue;
