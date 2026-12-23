@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import { clearDate, originalsToken, readOriginalsToken, retentionStep, type RetentionDump } from "@worker/domain/retention";
 import { originalsRetention } from "@worker/lib/retention";
 import { originals } from "@worker/routes/originals";
+import { saveConnection } from "@worker/lib/connections";
 import { RAW_RETENTION_DAYS } from "@shared/constants";
 import { BASE_URL, harness } from "./helpers/studio-fix-env";
 
@@ -193,5 +194,36 @@ describe("Keep my originals (Settings, on by default)", () => {
     const r = await originalsRetention(h.env, at(30));
     expect(r.cleared_files).toBe(1);
     expect(await h.r2.FILES.head("raw/dmp_r/ast_r1")).toBeNull();
+  });
+});
+
+// Where a file lives decides its rule, not when it was uploaded (the 302 engineering check, 22 Dec 2026): files
+// uploaded before her storage was connected sat on the shared rule forever, so Move my files did not stop their clearing.
+describe("files moved to her own storage follow her rule, whatever day they were uploaded", () => {
+  const KEY = { endpoint: "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com", bucket: "her-bucket", access_key_id: "A", secret_access_key: "S" };
+  async function connected(states: Record<string, string>) {
+    const s = await studio({}, true); // Keep my originals ON
+    s.h.db.raw.exec(`UPDATE assets SET created_at = '2020-01-01T00:00:00.000Z' WHERE dump_id = 'dmp_r'`); // uploaded long before her storage
+    await saveConnection(s.h.env, "storage", JSON.stringify({ current: KEY, previous: [] }), "ok", { bucket: "her-bucket" });
+    for (const [id, state] of Object.entries(states)) s.h.db.raw.exec(`INSERT INTO file_moves (key, size_bytes, state) VALUES ('raw/dmp_r/${id}', 1, '${state}')`);
+    return s;
+  }
+  it("every original verified as moved: Keep my originals holds, nothing is warned about or cleared", async () => {
+    const { h, emails, stored } = await connected({ ast_r1: "verified", ast_r2: "verified" });
+    for (const d of [-14, -3, 0, 30, 400]) {
+      expect(await originalsRetention(h.env, at(RAW_RETENTION_DAYS + d))).toMatchObject({ warned14: 0, warned3: 0, cleared_files: 0, cleared_dumps: 0 });
+    }
+    expect(await stored()).toBe(2);
+    expect(emails()).toHaveLength(0);
+  });
+  it("one still on the old storage (copying, failed or not started): the dump keeps the shared rule, so it is not held back by Keep", async () => {
+    const { h, stored } = await connected({ ast_r1: "verified", ast_r2: "copying" });
+    let acted = 0;
+    for (const d of [60, 61, 65, 70]) {
+      const r = await originalsRetention(h.env, at(d));
+      acted += r.warned14 + r.warned3 + r.cleared_files;
+    }
+    expect(acted).toBeGreaterThan(0); // warned or cleared: Keep never held it, it still lives on the host
+    expect(await stored()).toBeLessThan(2);
   });
 });

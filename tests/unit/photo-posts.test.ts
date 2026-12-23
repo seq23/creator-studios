@@ -642,3 +642,16 @@ describe("review mode: photo posts not switched on for this studio", () => {
     expect(posts().every((p) => p.status === "waiting" && p.error === "review")).toBe(true);
   });
 });
+
+describe("the photo going-out-soon notice is never held in the digest", () => {
+  it("with the one-email-a-day digest on, the heads-up still goes out on its own, now, and no digest line is made for it", async () => {
+    env = makeEnv({ UPGRADES: JSON.stringify({ emailDigest: true }) });
+    await saveConnection(env, "buffer", "good-key-e2e-000", "ok", {});
+    await readyPack();
+    await tick(NOW + 3_600_000);
+    const sent = raw.prepare("SELECT provider_id FROM emails_sent WHERE kind = 'heads_up'").all() as { provider_id: string }[];
+    expect(sent.length).toBe(1);
+    expect(sent[0].provider_id.startsWith("digest_")).toBe(false);
+    expect((raw.prepare("SELECT COUNT(*) AS n FROM digest_items WHERE kind = 'heads_up'").get() as { n: number }).n).toBe(0);
+  });
+});

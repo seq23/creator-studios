@@ -85,16 +85,25 @@ export async function warningEmail(env: Env, days: 14 | 3, dumps: (DumpFacts & {
 }
 
 /**
- * Which rule each dump follows: the shared rule on the host's storage, and for originals uploaded
- * before she added her own storage (they are still on the host's); her own rule after. Null = this
- * studio clears nothing here (no storage at all). Pure apart from the read of her storage's date.
+ * Which rule each dump follows: the shared rule while any of its originals still lives on the host's
+ * storage (uploaded before she added her own and not yet verified as moved, Move my files); her own rule
+ * once every original is on her storage (uploaded after, or copied and read back). Decided by where a file
+ * lives, never by its upload date alone: a moved file is hers, so "Keep my originals" holds for it and
+ * nothing of it is cleared. Null = this studio clears nothing here (no storage at all).
  */
 export async function ruleFor(env: Env): Promise<((d: DumpFacts) => RetentionRule) | null> {
   const place = filesPlace(env);
   if (place === "none") return null;
   if (place === "host") return () => "shared";
   const since = (await ownStorageView(env))?.since ?? null;
-  return (d) => (since && (d.uploaded_at ?? d.created_at) < since ? "shared" : "own");
+  if (!since) return () => "own";
+  // Dumps with at least one live original still on the host's storage (old, and no verified copy on hers).
+  const { results } = await env.DB.prepare(
+    `SELECT DISTINCT a.dump_id FROM assets a WHERE a.upload_status = 'uploaded' AND a.raw_deleted_at IS NULL AND a.created_at < ?
+       AND NOT EXISTS (SELECT 1 FROM file_moves m WHERE m.key = a.r2_key AND m.state = 'verified')`,
+  ).bind(since).all<{ dump_id: string }>();
+  const onHost = new Set(results.map((r) => r.dump_id));
+  return (d) => (onHost.has(d.id) ? "shared" : "own");
 }
 
 /** The note after clearing. Pure. */
