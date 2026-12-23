@@ -2,7 +2,7 @@
 // Health panel. Connections have their own file.
 import { Hono } from "hono";
 import type { Env, Vars } from "../env";
-import { requireOwner, requireUser } from "../lib/auth";
+import { ownerEmail, requireOwner, requireUser } from "../lib/auth";
 import { getSetting, listHealth, recordEvent, setSetting } from "../lib/db";
 import { fail, isEmail, readJson } from "../lib/http";
 import { DEFAULT_FEATURES, DEFAULT_RECYCLE_COOLDOWN_DAYS, DEFAULT_RUNWAY_THRESHOLD_WEEKS, DEFAULT_WEEKLY_CAPS, PLATFORMS, PLATFORM_LABEL } from "@shared/constants";
@@ -30,7 +30,7 @@ export const settings = new Hono<{ Bindings: Env; Variables: Vars }>();
 settings.use("*", requireUser);
 
 export async function readSettings(env: Env): Promise<SettingsShape> {
-  const [weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails, posting_slots_source, features, recycle_cooldown_days, helper_email, pay_how, keep_originals, wording, youtube_category] = await Promise.all([
+  const [weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails, posting_slots_source, features, recycle_cooldown_days, helper_email, pay_how, keep_originals, wording, youtube_category, owner] = await Promise.all([
     getSetting(env.DB, "weekly_caps", DEFAULT_WEEKLY_CAPS),
     readBufferPlan(env),
     getSetting(env.DB, "runway_threshold_weeks", DEFAULT_RUNWAY_THRESHOLD_WEEKS),
@@ -43,8 +43,11 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
     readKeepOriginals(env),
     readWording(env),
     readYoutubeCategory(env),
+    ownerEmail(env),
   ]);
-  const emails = notify_emails.length ? notify_emails : [env.OWNER_EMAIL];
+  // No list of her own: the studio's owner, the claimed one first (lib/auth.ts ownerEmail). A claimed
+  // studio has no OWNER_EMAIL secret, and [undefined] made every notice throw (22 Dec 2026).
+  const emails = notify_emails.length ? notify_emails : owner ? [owner] : [];
   const upgrades = upgradesFor(env);
   const base: SettingsShape = {
     weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails: emails, posting_slots_source, features, recycle_cooldown_days, helper_email, audience_timezone: env.AUDIENCE_TIMEZONE, sound: await readSound(env),

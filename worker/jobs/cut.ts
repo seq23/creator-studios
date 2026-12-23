@@ -1475,7 +1475,7 @@ async function onFailure(env: Env, jobId: string, refId: string | null, safeErro
   // upload waits and is tried again by itself (retryWaitingCuts, hourly); she sees one plain line.
   if (/nomodelyet/i.test(safeError) && (await waitForModel(env, dumpId))) return;
   await env.DB.prepare("UPDATE dumps SET status = 'failed', error_summary = ? WHERE id = ?").bind(plainFailure(safeError), dumpId).run();
-  await clipCuttingLight(env, { status: "failed", at: nowIso() });
+  await clipCuttingLight(env, { status: "failed", at: nowIso(), jobId });
   log.warn("cut.failed", { len: safeError.length });
 }
 

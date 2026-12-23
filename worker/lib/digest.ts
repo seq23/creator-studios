@@ -12,6 +12,7 @@
 // A nudge ("Time to dump") never makes a day's news on its own; stale notices are expired, never sent.
 import type { Env } from "../env";
 import { getSetting } from "./db";
+import { ownerEmail } from "./auth";
 import { newId, nowIso } from "./ids";
 import { log } from "./log";
 import { localClock } from "./sentDigest";
@@ -42,7 +43,9 @@ export async function readDigestSchedule(env: Env): Promise<{ hour: number; days
 
 async function recipients(env: Env): Promise<string[]> {
   const list = await getSetting<string[]>(env.DB, "notify_emails", []);
-  return list.length ? list : env.OWNER_EMAIL ? [env.OWNER_EMAIL] : [];
+  if (list.length) return list;
+  const owner = await ownerEmail(env);
+  return owner ? [owner] : [];
 }
 
 /** A queued notice's body as email lines: "Label: https://..." lines become buttons. Pure. */

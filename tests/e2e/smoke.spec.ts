@@ -107,9 +107,9 @@ test.describe("home and dump", () => {
 
   test("add: four tabs; the kind is picked for her; old posts sit under More options; a small file uploads in chunks and goes at once (nothing held)", async ({ page }) => {
     await page.goto("/dump");
-    // Five tabs on a phone: Home, Add, Posts, Clipping and More. No Dump, Photos, Review or Calendar tab.
+    // Five tabs and More on a phone: Home, Add, Posts, Review, Clipping. Review is on the bar so a phone sees what is waiting.
     if (test.info().project.name === "phone") {
-      await expect(page.locator(".tabbar a")).toHaveText([/Home/, /Add/, /Posts/, /Clipping/]);
+      await expect(page.locator(".tabbar a")).toHaveText([/Home/, /Add/, /Posts/, /Review/, /Clipping/]);
       await expect(page.locator(".tabbar [data-menu]")).toContainText("More");
     }
     await expect(page.getByRole("heading", { name: "Add photos and videos" })).toBeVisible();

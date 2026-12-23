@@ -49,6 +49,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # long-video.spec.ts cuts a real test video with ffmpeg; the runner image does not have it.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: npm run build
       - name: Playwright (fake services, email-code login)
         run: npm run e2e
