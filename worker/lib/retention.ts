@@ -176,10 +176,11 @@ export async function originalsRetention(env: Env, now = new Date()): Promise<Re
     // Per file, never per upload: with her own storage, the shared rule reaches only a file still on the host (old, and
     // not read back as moved). A moved or verified file, and anything uploaded since she connected, lives in HER bucket:
     // it is never touched here, whatever the rest of its upload is doing. A failed lookup throws, so nothing is cleared.
-    const hostOnly = rule(d) === "shared" && since;
-    const { results: found } = await env.DB.prepare(
+    const hostOnly: boolean = rule(d) === "shared" && !!since;
+    type Found = { id: string; r2_key: string; size_bytes: number };
+    const { results: found }: { results: Found[] } = await env.DB.prepare(
       `SELECT id, r2_key, size_bytes FROM assets a WHERE dump_id = ? AND upload_status = 'uploaded' AND raw_deleted_at IS NULL${hostOnly ? " AND a.created_at < ? AND NOT EXISTS (SELECT 1 FROM file_moves m WHERE m.key = a.r2_key AND m.state = 'verified')" : ""}`,
-    ).bind(...(hostOnly ? [d.id, since] : [d.id])).all<{ id: string; r2_key: string; size_bytes: number }>();
+    ).bind(...(hostOnly ? [d.id, since as string] : [d.id])).all<Found>();
     const total = hostOnly ? ((await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE dump_id = ? AND upload_status = 'uploaded' AND raw_deleted_at IS NULL").bind(d.id).first<{ n: number }>())?.n ?? found.length) : found.length;
     out.held_files += total - found.length;
     // Never a file that sits only in a bucket she used before (hers, read-only), nor one in her bucket that did not answer.
