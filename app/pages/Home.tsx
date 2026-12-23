@@ -7,7 +7,7 @@ import { gbWords } from "@shared/bytes";
 import { plainDay } from "@shared/posts";
 import { makingLine } from "@shared/making";
 import { homeRows, postsLeftLine } from "@shared/home";
-import { DismissButton, Dot, HelpButton, Notice, PageHead, Skeleton, useLoad, useToast } from "../components/ui";
+import { DismissButton, Dot, HelpButton, Notice, PageHead, useLoad, useToast } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { useApp } from "../state";
 import "../styles/home.css";
@@ -18,7 +18,7 @@ import "../styles/home.css";
 export function Home() {
   const { me } = useApp();
   const toast = useToast();
-  const { data, loading, error, reload } = useLoad(() => get<HomeSummary>("/api/home"));
+  const { data, error, reload } = useLoad(() => get<HomeSummary>("/api/home"));
   const firstName = me?.role === "owner" ? me.ownerName || "" : (me?.email.split("@")[0] ?? "");
   const dismiss = (key: string, text?: string) => dismissWithUndo(toast, key, reload, text);
 
@@ -53,7 +53,23 @@ export function Home() {
         </p>
       ) : null}
 
-      {loading && !data ? <Skeleton blocks={3} /> : null}
+      {/* While Home loads, its own words are already here (never a blank page, never a number we do not have yet). */}
+      {!data && !error ? (
+        <>
+          <p className="home-left" data-home-loading>
+            <span data-needs-you>Checking what needs you…</span>
+          </p>
+          <p className="home-week" data-this-week>
+            <strong>This week</strong> ·{" "}
+            <Link to="/calendar" className="home-to-go">
+              See them on Posts ›
+            </Link>
+          </p>
+          <div className="home-voice">
+            <span className="card-label">Your voice overs</span>
+          </div>
+        </>
+      ) : null}
       {error ? <Notice tone="bad">Home could not load. Pull down to refresh, or check your connection.</Notice> : null}
 
       {data ? (

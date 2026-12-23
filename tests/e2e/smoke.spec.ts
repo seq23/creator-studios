@@ -244,8 +244,9 @@ test.describe("guard rails", () => {
       await page.goto("/dump");
       await page.locator("[data-more-options] > summary").click(); // new is picked for her; this opens the cutting choices
       await page.locator('input[type="file"]').setInputFiles({ name: "same.mp4", mimeType: "video/mp4", buffer: bytes });
-      await expect(page.getByText(/Uploaded|Failed/)).toBeVisible({ timeout: 20_000 });
-      return page.getByText("Uploaded").isVisible();
+      // The status label itself: a failed row now also says why ("You already uploaded this exact video"), which is not the label.
+      await expect(page.locator(".dump-pct").filter({ hasText: /^(Uploaded|Failed)$/ })).toBeVisible({ timeout: 20_000 });
+      return page.locator(".dump-pct").filter({ hasText: /^Uploaded$/ }).isVisible();
     };
     expect(await upload()).toBe(true);
     expect(await upload()).toBe(false);

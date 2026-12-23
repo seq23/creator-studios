@@ -3,6 +3,8 @@
 // line said back; "Make my posts". Old posts to reuse, a full video for YouTube, the voice notes and
 // every cutting choice are all still here, under "More options".
 // Phone-first: "Choose from camera roll", many files at once, resumable chunked uploads.
+import { UploadLine } from "../components/UploadLine";
+import { uploadFailureWords } from "../lib/uploadWords";
 import { NicheBriefLine } from "../components/NicheBriefLine";
 import { LooksLikeLine } from "../components/LooksLikeLine";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -197,7 +199,7 @@ export function Dump() {
           const h = await uploadFile(file, "video", id, (fraction) => setLocal((xs) => xs.map((x, j) => (j === pos ? { ...x, fraction } : x))));
           setLocal((xs) => xs.map((x, j) => (j === pos ? { ...x, status: "uploaded", fraction: 1, assetId: h.id } : x)));
         } catch (e) {
-          setLocal((xs) => xs.map((x, j) => (j === pos ? { ...x, status: "failed", error: e instanceof Error ? e.message : "failed" } : x)));
+          setLocal((xs) => xs.map((x, j) => (j === pos ? { ...x, status: "failed", error: uploadFailureWords(e) } : x)));
         }
       }
     };
@@ -441,15 +443,7 @@ export function Dump() {
               </div>
               <div className="list">
                 {local.map((l, i) => (
-                  <div key={`l${i}`} className="list-row">
-                    <div className="grow">
-                      <div className="title truncate">{l.file.name}</div>
-                      <div className={`meter dump-meter${l.status === "failed" ? " bad" : ""}`}>
-                        <span style={{ width: `${l.fraction * 100}%` }} />
-                      </div>
-                    </div>
-                    <span className="meta nums dump-pct">{l.status === "uploaded" ? "Uploaded" : l.status === "failed" ? "Failed" : `${Math.round(l.fraction * 100)}%`}</span>
-                  </div>
+                  <UploadLine key={`l${i}`} l={l} />
                 ))}
                 {assets
                   .filter((a) => !local.some((l) => l.assetId === a.id))
