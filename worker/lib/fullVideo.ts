@@ -42,6 +42,11 @@ export function extraVideoKeys(youtube: string | null, current: string): string[
 }
 
 export async function fullVideoRetention(env: Env, now = new Date()): Promise<{ deleted: number }> {
+  // Settings we could not read: the video may live only in her bucket. Unsure is keep (nothing deleted, nothing marked gone).
+  if (env.FILES_UNSURE === "1") {
+    log.warn("fullvideo.retention_unsure");
+    return { deleted: 0 };
+  }
   const { results } = await env.DB.prepare(`${SELECT} AND c.file_deleted_at IS NULL LIMIT 200`).all<Row>();
   let deleted = 0;
   for (const r of results) {
