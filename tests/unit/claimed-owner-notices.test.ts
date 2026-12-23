@@ -1,6 +1,6 @@
 // A claimed studio (owner_email in settings, no OWNER_EMAIL secret) still gets its notices: the digest
 // goes to the claimed owner and Settings shows that address, never [undefined] (back-ported from the
-// 302 studios, 22 Dec 2026). The real digestTick and settings route, Resend faked, in-memory D1.
+// the sibling studio repo, 22 Dec 2026). The real digestTick and settings route, Resend faked, in-memory D1.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "@worker/env";
 import { sqliteD1 } from "./helpers/sqlite-d1";

@@ -580,7 +580,7 @@ function invite(slug) {
 /**
  * fetch, retried while the network itself fails (DNS or TLS not ready on a brand-new hostname). An HTTP answer of any
  * status is returned at once: only "could not reach it" is retried, so a real 500 or 404 is still judged by the caller.
- * (Back-ported from 302-studios #64, 22 Dec 2026: a brand-new studio's first check ran before its address answered.)
+ * (Back-ported from the sibling studio repo, 22 Dec 2026: a brand-new studio's first check ran before its address answered.)
  */
 export async function fetchSoon(url, init, { tries = 12, waitMs = 10000, fetcher = fetch } = {}) {
   let last;
@@ -597,7 +597,7 @@ export async function fetchSoon(url, init, { tries = 12, waitMs = 10000, fetcher
 
 /**
  * The studio's page, read again while it answers 5xx (a brand-new Worker's static files can lag its /healthz by a
- * minute; 302-studios #72). Up to ~1 minute; a 500 that lasts is still returned and judged, a 404 or 200 at once.
+ * minute; sibling studio repo, 22 Dec 2026). Up to ~1 minute; a 500 that lasts is still returned and judged, a 404 or 200 at once.
  */
 export async function pageSoon(url, { tries = 12, waitMs = 5000, fetcher = fetch } = {}) {
   let res;
