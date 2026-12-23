@@ -329,6 +329,11 @@ export async function kitClipIds(env: Env): Promise<Set<string>> {
  * once that warning is at least 7 days old.
  */
 export async function clipFileRules(env: Env, now = new Date()): Promise<{ posted: number; drafts: number; warned: number }> {
+  // Settings we could not read: the clip may live only in her bucket. Unsure is keep, and no warning is started either.
+  if (env.FILES_UNSURE === "1") {
+    log.warn("storage.clip_rules_unsure");
+    return { posted: 0, drafts: 0, warned: 0 };
+  }
   const kit = await kitClipIds(env);
   const { results } = await env.DB.prepare(`${FACTS_SQL} LIMIT 3000`).all<ClipFactsRow>();
   let posted = 0;
@@ -376,6 +381,12 @@ async function clearMixes(env: Env, clipId: string): Promise<void> {
 export async function enforceBudget(env: Env, now = new Date()): Promise<{ cleared: number; enough: boolean; used: number }> {
   const r = await storageReport(env);
   const used = r.used_bytes;
+  // Settings we could not read: what we can see (the host's copy) says nothing about her bucket, so nothing is cleared or
+  // marked gone, whatever the meter says. The Storage light (storageHealth) already tells her to save them again.
+  if (env.FILES_UNSURE === "1") {
+    log.warn("storage.budget_unsure", { over: used > r.budget_bytes });
+    return { cleared: 0, enough: used <= r.budget_bytes, used };
+  }
   // Nowhere of her own and no host share: nothing here to hold under a ceiling (and nothing to delete).
   if (r.place === "none" || used <= r.budget_bytes) return { cleared: 0, enough: true, used };
   const kit = await kitClipIds(env);

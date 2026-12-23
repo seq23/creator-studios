@@ -108,8 +108,11 @@ export async function hydrate(env: Env): Promise<Env> {
   let rows: Row[] = [];
   try {
     rows = (await env.DB.prepare("SELECT service, status, secret_enc, meta FROM connections").all<Row>()).results ?? [];
-  } catch {
+  } catch (e) {
     rows = [];
+    // A fresh local D1 has no table yet (no storage to read). Any other failure means we could not look at her saved
+    // storage: unsure, never "she has none" (retention and the budget keep every file while unsure).
+    if (!/no such table/i.test(e instanceof Error ? e.message : String(e))) out.FILES_UNSURE = "1";
   }
   const stored = new Map<string, Row>();
   for (const r of rows) if (r.secret_enc && r.status !== "disconnected") stored.set(r.service, r);

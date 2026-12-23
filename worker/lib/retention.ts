@@ -31,7 +31,7 @@ import { readKeepOriginals } from "./creatorSettings";
 import { emailFrame, sendEmail } from "../services/email";
 import { originalsToken, retentionStep, type RetentionDump, type RetentionRule } from "../domain/retention";
 import { filesPlace, HOST_STORAGE } from "../domain/tidy";
-import { clearVerifiedHostCopies, mayClear } from "../services/s3files";
+import { clearVerifiedHostCopies, mayClear, STORAGE_UNSURE_WORDS } from "../services/s3files";
 import { gbWords } from "@shared/bytes";
 import { RAW_RETENTION_DAYS } from "@shared/constants";
 
@@ -133,6 +133,14 @@ export interface RetentionResult {
 }
 
 export async function originalsRetention(env: Env, now = new Date()): Promise<RetentionResult> {
+  // Her saved storage could not be read (worker/lib/practice.ts placeFiles): her originals may live only in a bucket we cannot
+  // see, and the host copy we CAN see says nothing about them. Unsure is keep: no warning, no clear, no file marked gone.
+  if (env.FILES_UNSURE === "1") {
+    const out: RetentionResult = { checked: 0, warned14: 0, warned3: 0, cleared_dumps: 0, cleared_files: 0, cleared_bytes: 0, paused: false, kept_waiting: 0, held_files: 0, host_copies: 0 };
+    await setHealth(env.DB, RETENTION_LIGHT, "yellow", `Nothing was cleared today: ${STORAGE_UNSURE_WORDS}`, "own-storage");
+    log.warn("file_retention.unsure", { place: filesPlace(env) });
+    return out;
+  }
   const rule = await ruleFor(env);
   if (!rule) {
     // No storage of her own and no share of the host's: nothing of hers is kept here to clear.
