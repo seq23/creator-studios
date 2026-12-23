@@ -36,6 +36,10 @@ concurrency:
   group: e2e-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege (security scan 22 Dec 2026, row 20): read-only unless a job below says otherwise.
+permissions:
+  contents: read
+
 jobs:
   e2e:
     if: ${{ !inputs.help_only }}

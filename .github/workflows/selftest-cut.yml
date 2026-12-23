@@ -37,6 +37,10 @@ env:
   GLOG_minloglevel: "2"   # MediaPipe's native logging: errors only
   HF_HUB_DISABLE_PROGRESS_BARS: "1"
 
+# Least privilege (security scan 22 Dec 2026, row 20): read-only unless a job below says otherwise.
+permissions:
+  contents: read
+
 jobs:
   selftest:
     runs-on: ubuntu-latest

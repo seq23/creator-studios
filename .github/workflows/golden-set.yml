@@ -22,6 +22,10 @@ concurrency:
   group: golden-set
   cancel-in-progress: false
 
+# Least privilege (security scan 22 Dec 2026, row 20): read-only unless a job below says otherwise.
+permissions:
+  contents: read
+
 jobs:
   golden:
     if: github.ref == 'refs/heads/main'

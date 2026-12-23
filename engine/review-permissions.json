@@ -1,0 +1,22 @@
+{
+  "env": {
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false"
+  },
+  "permissions": {
+    "allow": ["Read"],
+    "deny": [
+      "Agent",
+      "Bash",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "Task",
+      "Skill",
+      "WebFetch",
+      "WebSearch",
+      "SendMessage",
+      "CronCreate",
+      "EnterWorktree"
+    ]
+  }
+}
