@@ -32,4 +32,22 @@ describe("clip cutting light", () => {
     await serviceHealthRows(env);
     expect(cuttingRows()).toEqual([{ name: CLIP_CUTTING, light: "green", note: "Last job OK · 2026-09-25" }]);
   });
+
+  it("an old stuck cut reaped after a newer cut succeeded leaves the light green", async () => {
+    // j1 (running since morning) is the old stuck job; j2 started later and finished fine.
+    raw.prepare("UPDATE jobs SET created_at = '2026-12-22T17:06:55.000Z' WHERE id = 'j1'").run();
+    raw.prepare("INSERT INTO dumps (id, door, status) VALUES ('d2', 'new', 'ready')").run();
+    raw.prepare("INSERT INTO jobs (id, type, status, ref_id, nonce, created_at, finished_at) VALUES ('j2', 'cut', 'done', 'd2', 'n2', '2026-12-22T17:46:41.000Z', '2026-12-22T17:54:12.000Z')").run();
+    await cutJob.onFailure(env, "j1", "d1", "reaped: no report");
+    expect(cuttingRows()[0]).toMatchObject({ name: CLIP_CUTTING, light: "green" });
+    raw.prepare("UPDATE jobs SET status = 'failed', finished_at = '2026-12-22T18:00:48.000Z' WHERE id = 'j1'").run();
+    await serviceHealthRows(env);
+    expect(cuttingRows()[0]).toMatchObject({ name: CLIP_CUTTING, light: "green", note: "Last job OK · 2026-12-22" });
+  });
+
+  it("the newest cut failing still turns it red", async () => {
+    raw.prepare("INSERT INTO jobs (id, type, status, ref_id, nonce, created_at, finished_at) VALUES ('j0', 'cut', 'done', 'd1', 'n0', '2026-12-21T10:00:00.000Z', '2026-12-21T10:05:00.000Z')").run();
+    await cutJob.onFailure(env, "j1", "d1", "ffmpeg exited 1");
+    expect(cuttingRows()[0]).toMatchObject({ light: "red" });
+  });
 });

@@ -171,7 +171,7 @@ def sync_check(clip: Path, original: Path, source_start: float, seconds: float =
     lead = min(SYNC_SPAN_S, max(0.0, source_start))
     theirs = motion(original, source_start - lead, lead + seconds + SYNC_SPAN_S)
     if len(mine) < 10 or len(theirs) < len(mine):
-        return {"ok": False, "best_offset_s": 0.0, "d_stated": -1.0, "d_best": -1.0}
+        return {"ok": False, "readable": False, "best_offset_s": 0.0, "d_stated": -1.0, "d_best": -1.0}
     shift = int(round(lead * MOTION_FPS))
     best_off, best, stated = 0.0, -1.0, -1.0
     for k in range(-int(SYNC_SPAN_S * MOTION_FPS), int(SYNC_SPAN_S * MOTION_FPS) + 1):
@@ -184,8 +184,12 @@ def sync_check(clip: Path, original: Path, source_start: float, seconds: float =
         if c > best:
             best_off, best = k / MOTION_FPS, c
     ok = stated >= SYNC_MIN_CORRELATION and abs(best_off) <= SYNC_TOLERANCE_S
+    # readable: the rhythm matches SOMEWHERE in the span. A picture out of step shows a strong match at the
+    # wrong time; a picture that barely moves (a still talking head) matches nowhere, so it cannot say either
+    # way. ok stays False for it: a still picture never passes; the caller leans on the sound check instead.
+    readable = best >= SYNC_MIN_CORRELATION
     # d_* keep the report's names: here, how well the motion matches (1 = identical rhythm).
-    return {"ok": ok, "best_offset_s": round(best_off, 2), "d_stated": round(stated, 2), "d_best": round(best, 2)}
+    return {"ok": ok, "readable": readable, "best_offset_s": round(best_off, 2), "d_stated": round(stated, 2), "d_best": round(best, 2)}
 
 
 def side_by_side(clip: Path, original: Path, source_start: float, dst: Path, hold: float = 1.0, clip_at: float = 0.0) -> None:
@@ -202,7 +206,7 @@ def side_by_side(clip: Path, original: Path, source_start: float, dst: Path, hol
 
 def markdown(r: dict) -> str:
     rows = "\n".join(f"| {k} | {v} s |" for k, v in r["stage_seconds"].items())
-    sync = "\n".join(f"| clip {i} | its part from {x['source_start_s']} s of the original, {x['clip_at_s']} s in | sound found {x['best_offset_s']:+.1f} s from that, best match {x['best_offset_s']:+.1f} s | {'in step' if x['ok'] else 'OUT OF STEP'} |" for i, x in enumerate(r["sync"]))
+    sync = "\n".join(f"| clip {i} | its part from {x['source_start_s']} s of the original, {x['clip_at_s']} s in | sound found {x['best_offset_s']:+.1f} s from that, best match {x['best_offset_s']:+.1f} s | {'OUT OF STEP' if not x['ok'] else 'in step (picture too still to read; placed by its sound)' if x.get('picture_ok', True) is None else 'in step'} |" for i, x in enumerate(r["sync"]))
     clips = ", ".join(f"{c['recipe']} {c['seconds']} s" for c in r["clips"]) or "none"
     bad = "\n".join(f"- {p}" for p in r["problems"]) or "none"
     return (
@@ -316,7 +320,10 @@ def main() -> int:
             if (c.get("layout") or "") != "pip":
                 mv = sync_check(mp4, footage, at["at_s"] if at["match"] >= SYNC_MIN_LOUD else start, seconds, clip_at=clip_at)
                 res.update({"picture_ok": mv["ok"], "picture_offset_s": mv["best_offset_s"], "picture_match": mv["d_stated"]})
-                if not mv["ok"]:
+                if not mv["ok"] and not mv["readable"]:
+                    # Too still to read (its motion matches nowhere near): the sound check above placed it.
+                    res["picture_ok"] = None
+                elif not mv["ok"]:
                     res["ok"] = False
                     problems.append(f"clip {n}: its picture is out of step with its sound (best at {mv['best_offset_s']:+.1f}s)")
             res["best_offset_s"] = round(at["at_s"] - start, 2)
@@ -324,6 +331,9 @@ def main() -> int:
             side_by_side(mp4, footage, at["at_s"], out / "frames" / f"clip{n}_vs_original.jpg", clip_at=clip_at)
     if clips and not sync:
         problems.append("no clip could be checked for sync (none is one unbroken stretch of the original)")
+    pictures = [x for x in sync if "picture_ok" in x]
+    if pictures and all(x["picture_ok"] is None for x in pictures):
+        problems.append("no checked clip's picture moved enough to show it is in step with its sound")
     report = {
         "footage_gb": round(size / 2**30, 2), "footage_minutes": round(info["duration"] / 60, 1), "footage_size": f"{info['width']}x{info['height']}",
         "source": arg("--source"), "licence": arg("--licence"), "fetch_seconds": float(arg("--fetch-seconds", "0") or 0),

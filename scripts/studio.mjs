@@ -265,7 +265,7 @@ export function wranglerConfig({ studios, themes }) {
 
 // ------------------------------------------------------------------ shell helpers
 
-function run(cmd, args, { input, quiet, allowFail } = {}) {
+export function run(cmd, args, { input, quiet, allowFail } = {}) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const r = spawnSync(cmd, args, { cwd: ROOT, input, encoding: "utf8", env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID }, stdio: [input === undefined ? "inherit" : "pipe", "pipe", "pipe"] });
     const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
@@ -274,7 +274,8 @@ function run(cmd, args, { input, quiet, allowFail } = {}) {
       spawnSync("sleep", [String(attempt * 5)]);
       continue;
     }
-    if (!quiet) process.stdout.write(out.split("\n").filter((l) => !/^\s*$/.test(l)).slice(-12).join("\n") + "\n");
+    // A failed step always shows its last lines (quiet only hides success), so a named stop carries its cause.
+    if (!quiet || r.status !== 0) process.stdout.write(out.split("\n").filter((l) => !/^\s*$/.test(l)).slice(-12).join("\n") + "\n");
     if (r.status !== 0 && !allowFail) throw new Error(`${cmd} ${args.slice(0, 3).join(" ")} failed (exit ${r.status})`);
     return { ok: r.status === 0, out };
   }
@@ -576,12 +577,45 @@ function invite(slug) {
   return link;
 }
 
+/**
+ * fetch, retried while the network itself fails (DNS or TLS not ready on a brand-new hostname). An HTTP answer of any
+ * status is returned at once: only "could not reach it" is retried, so a real 500 or 404 is still judged by the caller.
+ * (Back-ported from 302-studios #64, 22 Dec 2026: a brand-new studio's first check ran before its address answered.)
+ */
+export async function fetchSoon(url, init, { tries = 12, waitMs = 10000, fetcher = fetch } = {}) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fetcher(url, init);
+    } catch (e) {
+      last = e;
+      if (i < tries - 1) await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+  throw new Error(`could not reach ${url} after ${tries} tries: ${String(last?.message ?? last)}`);
+}
+
+/**
+ * The studio's page, read again while it answers 5xx (a brand-new Worker's static files can lag its /healthz by a
+ * minute; 302-studios #72). Up to ~1 minute; a 500 that lasts is still returned and judged, a 404 or 200 at once.
+ */
+export async function pageSoon(url, { tries = 12, waitMs = 5000, fetcher = fetch } = {}) {
+  let res;
+  for (let i = 0; i < tries; i++) {
+    res = await fetchSoon(url, undefined, { fetcher });
+    if (res.status < 500) return res;
+    if (i < tries - 1) await new Promise((r) => setTimeout(r, waitMs));
+  }
+  return res;
+}
+
 async function smoke(s) {
   const want = `"studio":"${s.slug}"`;
   let body = "";
   // A brand-new Worker's workers.dev name can take a minute to answer (7 Oct 2026: sample2's first
-  // smoke read nothing at 40 s and 200 a minute later): read for up to ~2 minutes before judging.
-  for (let i = 0; i < 24; i++) {
+  // smoke read nothing at 40 s and 200 a minute later), and a brand-new custom hostname can take longer:
+  // read for up to ~5 minutes before judging.
+  for (let i = 0; i < 60; i++) {
     try {
       body = await (await fetch(`${s.url}/healthz`)).text();
     } catch {
@@ -592,13 +626,13 @@ async function smoke(s) {
   }
   const problems = [];
   if (!body.includes('"fake":false') || !body.includes(want) || !body.includes('"login":"code"')) problems.push(`/healthz: ${body.slice(0, 120)}`);
-  const me = await fetch(`${s.url}/api/me`);
+  const me = await fetchSoon(`${s.url}/api/me`);
   if (me.status !== 401) problems.push(`/api/me answered ${me.status} with no login (want 401: the login is on)`);
-  const page = await fetch(`${s.url}/`);
+  const page = await pageSoon(`${s.url}/`);
   if (page.status !== 200) problems.push(`/ answered ${page.status}`);
-  const css = await (await fetch(`${s.url}/studio-theme.css`)).text();
+  const css = await (await fetchSoon(`${s.url}/studio-theme.css`)).text();
   if (!css.includes(":root")) problems.push("/studio-theme.css has no theme");
-  const st = (await (await fetch(`${s.url}/api/studio`)).json().catch(() => ({})));
+  const st = (await (await fetchSoon(`${s.url}/api/studio`)).json().catch(() => ({})));
   if (st.appName !== s.appName) problems.push(`/api/studio names "${st.appName}", want "${s.appName}"`);
   // The old workers.dev address answers with a 301 to the studio's own hostname, path kept.
   const old = await fetch(`${s.workersDevUrl}/dump?x=1`, { redirect: "manual" }).catch(() => null);

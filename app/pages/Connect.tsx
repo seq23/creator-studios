@@ -925,7 +925,7 @@ function TikTokRow({ conn }: { conn: ConnectionView | null }) {
 
 /**
  * Connect YouTube (full videos): her own Google sign-in, once. The only thing she ever does is tap
- * the button, pick her Google account, Advanced, Go to workers.dev (unsafe), Continue (worker/routes/oauth.ts
+ * the button, pick her Google account, Advanced, Go to <the studio's address> (unsafe), Continue (worker/routes/oauth.ts
  * /api/oauth/youtube/start). Red when Google refused the sign-in: Reconnect YouTube.
  */
 function YouTubeDirectCard({
@@ -998,7 +998,7 @@ function YouTubeDirectCard({
             You sign in on Google's own page. Pick your account. Google then
             shows “Google hasn't verified this app”: that is expected (it's your
             own dashboard). Tap the small <strong>Advanced</strong> link, then{" "}
-            <strong>Go to workers.dev (unsafe)</strong>, then{" "}
+            <strong>Go to {window.location.hostname} (unsafe)</strong>, then{" "}
             <strong>Continue</strong>.
           </div>
         ) : null}
