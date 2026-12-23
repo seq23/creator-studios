@@ -132,7 +132,52 @@ home.get("/", async (c) => {
     listHealth(db),
     clearingSoon(c.env),
     fullVideoCards(c.env),
-    // A real error only: the built-in job failed, or ElevenLabs refused the key. Yellow (no cloning
+    // Deal emails due in the next two days (follow-ups, replies, reports, invoices, rebooks): the
+    // same list the Monday recap reads (worker/routes/deals.ts dueDealItems); archived deals are out.
+    dueDealItems(c.env, new Date(Date.now() + 2 * 86400_000)),
+    db
+      .prepare(
+        `SELECT d.id, CASE WHEN d.kind = 'full_video' THEN 'youtube' ELSE d.door END AS door, d.notes, d.status, d.error_summary, d.clips_made, d.created_at, d.ready_at,
+        (SELECT COUNT(*) FROM assets a WHERE a.dump_id = d.id AND a.upload_status != 'aborted') AS files,
+        (SELECT j.progress FROM jobs j WHERE j.ref_id = d.id AND j.type = 'cut' ORDER BY j.created_at DESC LIMIT 1) AS progress
+       FROM dumps d WHERE ${recentWhere} ORDER BY d.created_at DESC LIMIT ?`,
+      )
+      .bind(HOME_CAPS.recentDumps)
+      .all<Omit<DumpSummary, "progress"> & { progress: string | null }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM dumps d WHERE ${recentWhere}`).first<{ n: number }>(),
+    premiumState(c.env),
+    db.prepare(`SELECT version FROM brand_profile ${PROFILE_IN_USE}`).first().then((locked) => getSetUp(c.env, !!locked)),
+    makingNow(db),
+  ]);
+  const approved = n(approvedRow);
+  const { results: weekPosts } = weekRes;
+  const waitingClips = n(draftRow) + photoWaiting;
+  const waitingNew = n(newRow);
+  const cutting = n(cuttingRow);
+  const cards = ytCards.map((y) => ({ ...y, key: `yt:${y.kind}:${y.clip_id}` }));
+  const due = dueRaw.map((f) => ({ ...f, key: `due:${f.dealId}:${f.dueAt.slice(0, 10)}` }));
+  const { results: recent } = recentRes;
+  const recentTotal = n(recentTotalRow);
+  const perPlatform = Object.fromEntries(PLATFORMS.map((p) => [p, { posted: 0, cap: s.weekly_caps[p] }])) as Record<Platform, { posted: number; cap: number }>;
+  for (const p of weekPosts) if (p.status === "posted") perPlatform[p.platform].posted++;
+
+  // "Needs you": the most urgent first, one on Home at a time; each dismissable (a new brief, a
+  // worse light, another batch of drafts, another video comes back).
+  const storage = health.find((h) => h.name === "Storage");
+  const notices: HomeNotice[] = [];
+  // Own storage (owner, 21 Dec 2026): until this studio connects its own, one calm step sits first. It is never hidden by a
+  // dismissal (nothing new can be added until it is done), and it says nothing when the saved settings could not be read.
+  const connectStorage = connectStorageNotice(c.env);
+  // Only while the studio knows nothing about her: a profile she drafted is put to use by itself.
+  if (!profileLocked && !anyProfile) notices.push({ key: "notice:profile", kind: "profile" });
+  if (storage?.light === "red") notices.push({ key: "notice:storage:red", kind: "storage", light: "red", line: storage.note });
+  for (const y of cards.filter((x) => x.kind === "removal_soon")) notices.push({ key: y.key, kind: "youtube", card: y });
+  if (soon) notices.push({ kind: "clearing", ...soon });
+  for (const y of cards.filter((x) => x.kind !== "removal_soon")) notices.push({ key: y.key, kind: "youtube", card: y });
+  if (briefNew) notices.push({ key: `notice:brief:${briefNew.version}`, kind: "brief" });
+  if (storage?.light === "yellow") notices.push({ key: "notice:storage:yellow", kind: "storage", light: "yellow", line: storage.note });
+
+  // A real error only: the built-in job failed, or ElevenLabs refused the key. Yellow (no cloning
   // on her plan, low credits) is not a problem here; the built-in voice covers it.
   const bad = health.find((h) => (h.name === "Voice" || h.name === "Voice · ElevenLabs") && h.light === "red");
   const voice = homeVoiceCard({ hasSample: pv.hasSample, engine: chooseEngine(pv).engine, connection: pv.connection, problem: bad ? { note: bad.note, fix: bad.fix_guide } : null });
