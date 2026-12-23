@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router-dom";
 import { Hono } from "hono";
 import type { Env, Vars } from "@worker/env";
 import { fakeServices } from "@worker/env";
-import { home } from "@worker/routes/home";
+import { home, getSetUp } from "@worker/routes/home";
 import { sqliteD1 } from "./helpers/sqlite-d1";
 import { memoryR2 } from "./helpers/r2-memory";
 import { ownerCookie } from "./helpers/owner-session";
@@ -66,6 +66,15 @@ describe("Home is fast", () => {
     expect(d.calls()).toBeGreaterThan(20);
     expect(d.peak()).toBeGreaterThan(20); // one after another the route peaked at 13 (its helpers ask a few together); asked together, 33
     expect(ms).toBeLessThan(d.calls() * 25 * 0.5);
+  });
+
+  it("the Get set up checks ask their three questions together and still answer from the rows", async () => {
+    const d = slowDb();
+    const env = { DB: d.DB } as unknown as Env;
+    const steps = await getSetUp(env, false);
+    expect(d.calls()).toBe(3);
+    expect(d.peak()).toBe(3);
+    expect(steps?.map((x) => x.done)).toEqual([false, false, false]);
   });
 
   it("a read that fails fails Home honestly: an error answer, never a 200 with a zero in its place", async () => {
