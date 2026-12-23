@@ -33,10 +33,10 @@ describe("workflow tokens", () => {
     }
     expect(writes).toEqual([]);
   });
-  it("the two that may write are the ones that run git push or gh pr", () => {
+  it("the two that may write are the ones that open a PR (git push, gh pr create or scripts/land-data-pr.sh)", () => {
     for (const name of MAY_WRITE) {
       const text = readFileSync(path.join(DIR, name), "utf8");
-      expect(text).toMatch(/gh pr create|git push/);
+      expect(text).toMatch(/land-data-pr\.sh|gh pr create|git push/);
     }
   });
 });
