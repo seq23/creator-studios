@@ -64,8 +64,8 @@ describe("Home is fast", () => {
     expect(body.voice.line.length).toBeGreaterThan(0);
     // One after another it would take calls x 25 ms; together it is a few rounds (a wide margin, so a slow machine passes).
     expect(d.calls()).toBeGreaterThan(20);
-    expect(d.peak()).toBeGreaterThan(8);
-    expect(ms).toBeLessThan(d.calls() * 25 * 0.6);
+    expect(d.peak()).toBeGreaterThan(20); // one after another the route peaked at 13 (its helpers ask a few together); asked together, 33
+    expect(ms).toBeLessThan(d.calls() * 25 * 0.5);
   });
 
   it("a read that fails fails Home honestly: an error answer, never a 200 with a zero in its place", async () => {
