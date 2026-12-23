@@ -26,6 +26,16 @@ describe("a failed upload tells her why", () => {
     expect(uploadFailureWords(new ApiFailure(500, { error: "  " }))).toBe(UPLOAD_DROPPED);
     expect(UPLOAD_DROPPED).not.toMatch(/\(\d{3}\)|part \d/);
   });
+  it("never shows the raw code when the server's answer could not be read", () => {
+    // app/lib/api.ts fills this in itself when an error answer is not JSON (a 502 page, a cut-off reply).
+    expect(readFileSync("app/lib/api.ts", "utf8")).toContain("error: `Something went wrong (${res.status}).`");
+    for (const status of [413, 500, 502]) {
+      expect(uploadFailureWords(new ApiFailure(status, { error: `Something went wrong (${status}).` }))).toBe(UPLOAD_DROPPED);
+    }
+    // The Worker's own plain sentence has no code in it, so it still comes through as written.
+    const plain = "Something went wrong on our side. Try again in a moment.";
+    expect(uploadFailureWords(new ApiFailure(500, { error: plain }))).toBe(plain);
+  });
   it("the list row shows the reason under the file name, next to Failed", () => {
     const html = renderToString(createElement(UploadLine, { l: { file: { name: "IMG_0412.mov" }, fraction: 0, status: "failed", error: "You already uploaded this exact video before." } }));
     expect(html).toContain("IMG_0412.mov");
