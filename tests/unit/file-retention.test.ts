@@ -7,12 +7,13 @@ import { describe, expect, it } from "vitest";
 import { Hono } from "hono";
 import { clearDate, originalsToken, readOriginalsToken, retentionStep, type RetentionDump } from "@worker/domain/retention";
 import { originalsRetention } from "@worker/lib/retention";
+import { enforceBudget } from "@worker/lib/storage";
 import { originals } from "@worker/routes/originals";
 import { saveConnection } from "@worker/lib/connections";
 import { RAW_RETENTION_DAYS } from "@shared/constants";
 import { BASE_URL, harness } from "./helpers/studio-fix-env";
 import { memoryR2 } from "./helpers/r2-memory";
-import { StudioFiles } from "@worker/services/s3files";
+import { clearVerifiedHostCopies, mayClear, StudioFiles } from "@worker/services/s3files";
 import type { Env } from "@worker/env";
 
 const DAY = 86400_000;
@@ -200,49 +201,148 @@ describe("Keep my originals (Settings, on by default)", () => {
   });
 });
 
-// Where a file lives decides its rule, not when it was uploaded (the 302 engineering check, 22 Dec 2026): files
-// uploaded before her storage was connected sat on the shared rule forever, so Move my files did not stop their clearing.
-describe("files moved to her own storage follow her rule, whatever day they were uploaded", () => {
+// Where a file lives decides what may happen to it, never when it was uploaded and never a date that moves (the
+// 302 engineering check, 22 Dec 2026, and its re-review of this PR): a studio on its own storage is on her own rule,
+// and the clean-up asks about each file in her real buckets.
+describe("her own storage: the rule is by where each file lives", () => {
   const KEY = { endpoint: "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com", bucket: "her-bucket", access_key_id: "A", secret_access_key: "S" };
-  async function connected(states: Record<string, string>) {
-    const s = await studio({}, true); // Keep my originals ON
-    s.h.db.raw.exec(`UPDATE assets SET created_at = '2020-01-01T00:00:00.000Z' WHERE dump_id = 'dmp_r'`); // uploaded long before her storage
-    await saveConnection(s.h.env, "storage", JSON.stringify({ current: KEY, previous: [] }), "ok", { bucket: "her-bucket" });
+  /** A studio on her own storage, connected AFTER its originals were uploaded (so a date rule would call them old). */
+  async function connected(states: Record<string, string>, keepMyOriginals = true) {
+    const s = await studio({}, keepMyOriginals);
+    s.h.db.raw.exec(`UPDATE assets SET created_at = '2020-01-01T00:00:00.000Z' WHERE dump_id = 'dmp_r'`);
+    await saveConnection(s.h.env, "storage", JSON.stringify({ current: KEY, previous: [] }), "ok", { bucket: "her-bucket", saved_at: "2026-12-01T00:00:00.000Z" });
     for (const [id, state] of Object.entries(states)) s.h.db.raw.exec(`INSERT INTO file_moves (key, size_bytes, state) VALUES ('raw/dmp_r/${id}', 1, '${state}')`);
-    return s;
+    const hers = memoryR2();
+    const old = memoryR2();
+    const env = { ...s.h.env, FILES: new StudioFiles({ write: hers.FILES, own: true, host: s.h.r2.FILES, readOnly: [old.FILES] }) as unknown as R2Bucket } as Env;
+    return { ...s, hers: hers.FILES, old: old.FILES, host: s.h.r2.FILES, env };
   }
-  it("every original verified as moved: Keep my originals holds, nothing is warned about or cleared", async () => {
-    const { h, emails, stored } = await connected({ ast_r1: "verified", ast_r2: "verified" });
-    for (const d of [-14, -3, 0, 30, 400]) {
-      expect(await originalsRetention(h.env, at(RAW_RETENTION_DAYS + d))).toMatchObject({ warned14: 0, warned3: 0, cleared_files: 0, cleared_dumps: 0 });
-    }
-    expect(await stored()).toBe(2);
-    expect(emails()).toHaveLength(0);
-  });
-  it("one still on the old storage (copying, failed or not started): the dump keeps the shared rule, so it is not held back by Keep", async () => {
-    const { h, stored } = await connected({ ast_r1: "verified", ast_r2: "copying" });
+  const k = (id: string) => `raw/dmp_r/${id}`;
+  const rawDeleted = (h: { one: <T>(sql: string) => T }, id: string) => h.one<{ d: string | null }>(`SELECT raw_deleted_at AS d FROM assets WHERE id = '${id}'`).d;
+
+  it("never takes the shared rule: Keep my originals holds the dump even with a half-moved upload, and nothing is marked gone", async () => {
+    const c = await connected({ ast_r1: "verified", ast_r2: "copying" });
+    await c.hers.put(k("ast_r1"), new Uint8Array((await c.host.head(k("ast_r1")))!.size)); // checked copy, same size
     let acted = 0;
     for (const d of [60, 61, 65, 70]) {
-      const r = await originalsRetention(h.env, at(d));
-      acted += r.warned14 + r.warned3 + r.cleared_files;
+      const r = await originalsRetention(c.env, at(d));
+      acted += r.warned14 + r.warned3 + r.cleared_files + r.cleared_dumps;
     }
-    expect(acted).toBeGreaterThan(0); // warned or cleared: Keep never held it, it still lives on the host
-    expect(await stored()).toBeLessThan(2);
+    expect(acted).toBe(0);
+    expect(rawDeleted(c.h, "ast_r1")).toBeNull();
+    expect(rawDeleted(c.h, "ast_r2")).toBeNull();
+    expect(await c.host.head(k("ast_r2"))).not.toBeNull(); // not verified: the host copy stays
+    expect(c.emails()).toHaveLength(0);
   });
-  it("the shared rule only ever clears the HOST copy: a verified file in her bucket survives with Keep on, whatever its upload mate is doing", async () => {
-    const { h, stored } = await connected({ ast_r1: "verified", ast_r2: "copying" });
-    const her = memoryR2();
-    await her.FILES.put("raw/dmp_r/ast_r1", new Uint8Array(100)); // the verified copy, in HER bucket
-    await her.FILES.put("raw/dmp_r/ast_r2", new Uint8Array(40)); // a half-copied one, also hers
-    const env = { ...h.env, FILES: new StudioFiles({ write: her.FILES, own: true, host: h.r2.FILES, readOnly: [] }) as unknown as R2Bucket } as Env;
-    let cleared = 0;
-    for (const d of [60, 61, 65, 70]) cleared += (await originalsRetention(env, at(d))).cleared_files;
-    expect(cleared).toBe(1); // only the one still on the host
-    expect(await her.FILES.head("raw/dmp_r/ast_r1")).not.toBeNull(); // her verified copy: untouched
-    expect(await her.FILES.head("raw/dmp_r/ast_r2")).not.toBeNull(); // her bucket is never touched by the host's rule
-    expect(await h.r2.FILES.head("raw/dmp_r/ast_r1")).not.toBeNull(); // a verified file is not cleared from the host either (not cleared at all)
-    expect(await h.r2.FILES.head("raw/dmp_r/ast_r2")).toBeNull(); // the host's own copy of the unmoved one follows the host's rule
-    expect(h.one<{ raw_deleted_at: string | null }>("SELECT raw_deleted_at FROM assets WHERE id = 'ast_r1'").raw_deleted_at).toBeNull();
-    expect(await stored()).toBe(1);
+  it("re-saving her storage (keys rotated) moves a date but not a file: files only in her bucket stay, shown as kept", async () => {
+    const c = await connected({}); // no move rows: she uploaded straight to her bucket, before the re-save
+    for (const id of ["ast_r1", "ast_r2"]) {
+      await c.hers.put(k(id), new Uint8Array(5));
+      await c.host.delete(k(id));
+    }
+    let acted = 0;
+    for (const d of [-14, -3, 0, 30, 60, 400]) acted += (await originalsRetention(c.env, at(RAW_RETENTION_DAYS + d))).cleared_files;
+    expect(acted).toBe(0);
+    expect(rawDeleted(c.h, "ast_r1")).toBeNull();
+    expect(rawDeleted(c.h, "ast_r2")).toBeNull();
+    expect(await c.hers.head(k("ast_r1"))).not.toBeNull();
+  });
+  it("the host copy of a verified file clears on the shared timing, only the host's, only when both are the same size", async () => {
+    const c = await connected({ ast_r1: "verified", ast_r2: "verified" });
+    const size = (await c.host.head(k("ast_r1")))!.size;
+    await c.hers.put(k("ast_r1"), new Uint8Array(size)); // same size: our copy may go
+    await c.hers.put(k("ast_r2"), new Uint8Array(size + 3)); // read back a different size: our copy stays
+    let copies = 0;
+    for (const d of [60, 61, 65]) copies += (await originalsRetention(c.env, at(d))).host_copies;
+    expect(copies).toBe(1);
+    expect(await c.host.head(k("ast_r1"))).toBeNull();
+    expect(await c.host.head(k("ast_r2"))).not.toBeNull();
+    expect(await c.hers.head(k("ast_r1"))).not.toBeNull(); // her bucket is never touched
+    expect(await c.hers.head(k("ast_r2"))).not.toBeNull();
+    expect(rawDeleted(c.h, "ast_r1")).toBeNull(); // the original is still hers and still shown
+  });
+  it("a host listing that does not answer clears nothing, and a file with no verified move row is never cleared", async () => {
+    const c = await connected({ ast_r1: "verified", ast_r2: "copying" });
+    const size = (await c.host.head(k("ast_r1")))!.size;
+    await c.hers.put(k("ast_r1"), new Uint8Array(size));
+    await c.hers.put(k("ast_r2"), new Uint8Array(size));
+    const real = c.host.list.bind(c.host);
+    c.host.list = (async () => { throw new Error("down"); }) as typeof c.host.list;
+    expect((await originalsRetention(c.env, at(60))).host_copies).toBe(0);
+    expect(await c.host.head(k("ast_r1"))).not.toBeNull();
+    c.host.list = real;
+    expect((await originalsRetention(c.env, at(61))).host_copies).toBe(1); // answers again: only the verified one
+    expect(await c.host.head(k("ast_r1"))).toBeNull();
+    expect(await c.host.head(k("ast_r2"))).not.toBeNull(); // the move of this one did not finish: no row says verified
+  });
+  it("clearVerifiedHostCopies itself deletes nothing without a verified row, whatever keys it is handed", async () => {
+    const c = await connected({ ast_r1: "copying", ast_r2: "failed" });
+    const size = (await c.host.head(k("ast_r1")))!.size;
+    for (const id of ["ast_r1", "ast_r2"]) await c.hers.put(k(id), new Uint8Array(size)); // same size, but the move never checked out
+    expect(await clearVerifiedHostCopies(c.env.FILES, [k("ast_r1"), k("ast_r2")], c.h.env.DB)).toBe(0);
+    expect(await c.host.head(k("ast_r1"))).not.toBeNull();
+    expect(await c.host.head(k("ast_r2"))).not.toBeNull();
+    c.h.db.raw.exec(`UPDATE file_moves SET state = 'verified' WHERE key = '${k("ast_r1")}'`);
+    expect(await clearVerifiedHostCopies(c.env.FILES, [k("ast_r1"), k("ast_r2")], c.h.env.DB)).toBe(1); // control: the verified one goes
+  });
+  it("decides per file: no when the only good copy is on the host, in a bucket she used before, or a bucket does not answer; yes when hers holds it", async () => {
+    const c = await connected({}, false);
+    const may = (key: string) => mayClear(c.env.FILES, key, c.h.env.DB);
+    await c.host.put("raw/x/host-only", new Uint8Array(3));
+    await c.old.put("raw/x/old-only", new Uint8Array(3));
+    await c.hers.put("raw/x/hers", new Uint8Array(3));
+    expect(await may("raw/x/host-only")).toBe(false);
+    expect(await may("raw/x/old-only")).toBe(false);
+    expect(await may("raw/x/hers")).toBe(true);
+    expect(await may("raw/x/nowhere")).toBe(true);
+    c.h.db.raw.exec(`INSERT INTO file_moves (key, size_bytes, state) VALUES ('raw/x/hers', 3, 'copying')`);
+    expect(await may("raw/x/hers")).toBe(false); // a move that did not check out can leave a damaged object
+    c.h.db.raw.exec(`UPDATE file_moves SET state = 'verified' WHERE key = 'raw/x/hers'`);
+    expect(await may("raw/x/hers")).toBe(true);
+    // a bucket that does not answer is "unsure", never "nowhere"
+    const down = { head: async () => { throw new Error("down"); } } as unknown as R2Bucket;
+    const w = (o: { write?: R2Bucket; host?: R2Bucket; readOnly?: R2Bucket[] }) => new StudioFiles({ write: o.write ?? c.hers, own: true, host: o.host ?? c.host, readOnly: o.readOnly ?? [c.old] }) as unknown as R2Bucket;
+    expect(await mayClear(w({ write: down }), "raw/x/hers", c.h.env.DB)).toBe(false);
+    expect(await mayClear(w({ host: down }), "raw/x/nowhere", c.h.env.DB)).toBe(false);
+    expect(await mayClear(w({ readOnly: [down] }), "raw/x/nowhere", c.h.env.DB)).toBe(false);
+  });
+  it("an upload is warned about or cleared only when every file in it may be: one file only on the host holds the whole upload", async () => {
+    const c = await connected({}, false); // Keep my originals OFF
+    await c.hers.put(k("ast_r1"), new Uint8Array(5)); // hers holds one; the other lives only on the host
+    await c.host.delete(k("ast_r1"));
+    let acted = 0;
+    let held = 0;
+    for (const d of [-14, -3, 0, 1]) {
+      const r = await originalsRetention(c.env, at(RAW_RETENTION_DAYS + d));
+      acted += r.warned14 + r.warned3 + r.cleared_files + r.cleared_dumps;
+      held += r.held_files;
+    }
+    expect(acted).toBe(0);
+    expect(held).toBeGreaterThan(0);
+    expect(c.emails()).toHaveLength(0);
+    expect(await c.hers.head(k("ast_r1"))).not.toBeNull();
+    expect(rawDeleted(c.h, "ast_r1")).toBeNull();
+    // the same studio once her bucket holds the other file too: warned, then cleared
+    await c.hers.put(k("ast_r2"), new Uint8Array(5));
+    await c.host.delete(k("ast_r2"));
+    expect((await originalsRetention(c.env, at(RAW_RETENTION_DAYS - 14))).warned14).toBe(1);
+    await originalsRetention(c.env, at(RAW_RETENTION_DAYS - 3));
+    expect((await originalsRetention(c.env, at(RAW_RETENTION_DAYS))).cleared_files).toBe(2);
+  });
+  it("the budget clear asks per file too: an original only in a bucket she used before, or only on the host, is never cleared or marked gone", async () => {
+    const c = await connected({}, false);
+    c.h.db.raw.exec(`UPDATE assets SET size_bytes = ${11 * 1024 ** 3} WHERE dump_id = 'dmp_r'; INSERT INTO file_notices (dump_id, stage, batch_id, sent_at) VALUES ('dmp_r', '3', 'fnb_budget1', '2026-10-02T00:00:00.000Z')`);
+    await c.old.put(k("ast_r1"), new Uint8Array(5)); // only in a bucket she used before
+    await c.host.delete(k("ast_r1"));
+    // ast_r2 stays only on the host (never moved)
+    const r = await enforceBudget(c.env, at(60));
+    expect(r.cleared).toBe(0);
+    expect(rawDeleted(c.h, "ast_r1")).toBeNull();
+    expect(rawDeleted(c.h, "ast_r2")).toBeNull();
+    expect(await c.old.head(k("ast_r1"))).not.toBeNull();
+    expect(await c.host.head(k("ast_r2"))).not.toBeNull();
+    // control: once her bucket holds them they may go, so the guard is the only thing that held them
+    for (const id of ["ast_r1", "ast_r2"]) await c.hers.put(k(id), new Uint8Array(5));
+    expect((await enforceBudget(c.env, at(60))).cleared).toBeGreaterThan(0);
   });
 });

@@ -385,7 +385,7 @@ export async function enforceBudget(env: Env, now = new Date()): Promise<{ clear
   const { results: raws } = keepOwn ? { results: [] as { id: string; key?: string; bytes: number; at: string }[] } : await env.DB.prepare(
     r.place === "own"
       ? // Her own storage: only originals she was already warned about (the 3-day email went: worker/lib/retention.ts), never a kept dump.
-        "SELECT a.id, a.size_bytes AS bytes, COALESCE(d.ready_at, d.created_at) AS at FROM assets a JOIN dumps d ON d.id = a.dump_id WHERE a.raw_deleted_at IS NULL AND a.upload_status = 'uploaded' AND d.status IN ('ready','reviewed') AND d.kind = 'clips' AND d.originals_kept = 0 AND EXISTS (SELECT 1 FROM file_notices n WHERE n.dump_id = d.id AND n.stage = '3')"
+        "SELECT a.id, a.r2_key AS key, a.size_bytes AS bytes, COALESCE(d.ready_at, d.created_at) AS at FROM assets a JOIN dumps d ON d.id = a.dump_id WHERE a.raw_deleted_at IS NULL AND a.upload_status = 'uploaded' AND d.status IN ('ready','reviewed') AND d.kind = 'clips' AND d.originals_kept = 0 AND EXISTS (SELECT 1 FROM file_notices n WHERE n.dump_id = d.id AND n.stage = '3')"
       : // The host's shared storage: any original already cut into clips (the shared rule clears them within
         // days anyway), except a dump she kept before, until its heads-up email has stood its full days.
         `SELECT a.id, a.r2_key AS key, a.size_bytes AS bytes, COALESCE(d.ready_at, d.created_at) AS at FROM assets a JOIN dumps d ON d.id = a.dump_id WHERE a.raw_deleted_at IS NULL AND a.upload_status = 'uploaded' AND d.status IN ('ready','reviewed') AND d.kind = 'clips' AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.ref_id = d.id AND j.status IN ('queued','dispatched','running'))
@@ -401,7 +401,7 @@ export async function enforceBudget(env: Env, now = new Date()): Promise<{ clear
     .bind(weekAgo)
     .all<{ id: string; bytes: number; at: string }>();
   const clearable: typeof raws = [];
-  for (const x of raws) if (!x.key || (await mayClear(env.FILES, x.key))) clearable.push(x);
+  for (const x of raws) if (!x.key || (await mayClear(env.FILES, x.key, env.DB))) clearable.push(x);
   const candidates: BudgetCandidate[] = [
     ...clearable.map(({ key: _key, ...x }) => ({ kind: "raw" as const, ...x })),
     ...rejected.map((x) => ({ kind: "rejected_clip" as const, ...x })),
@@ -499,13 +499,10 @@ export async function tidyDaily(env: Env, now = new Date()): Promise<{ dumps: nu
 }
 
 /**
- * Does Keep my originals protect the originals of a dump uploaded at `uploadedAt`? Only on her OWN
- * storage with the switch on (the default), and not for originals uploaded before she added it
- * (those still sit on the host's shared storage and keep the shared rule). Anything unsure is "keep".
+ * Does Keep my originals protect her originals? Only on her OWN storage with the switch on (the
+ * default), whenever they were uploaded: what is still ours is decided per file (worker/services/s3files.ts
+ * mayClear, worker/lib/retention.ts). Anything unsure is "keep".
  */
-export async function keepsOwnOriginals(env: Env, uploadedAt: string | null): Promise<boolean> {
-  if (filesPlace(env) !== "own") return false;
-  if (!(await readKeepOriginals(env))) return false;
-  const since = (await ownStorageView(env))?.since ?? null;
-  return !(since && uploadedAt && uploadedAt < since);
+export async function keepsOwnOriginals(env: Env): Promise<boolean> {
+  return filesPlace(env) === "own" && (await readKeepOriginals(env));
 }

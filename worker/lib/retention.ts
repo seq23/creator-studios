@@ -15,8 +15,10 @@
 // That is the rule for HER OWN storage. On the host's shared storage (owner, 21 Nov 2026) originals
 // clear 7 days after their clips or 14 days after upload, whichever comes first, with one heads-up 3
 // days before when the studio has email; no studio email does not pause it (the host's storage must
-// rotate). With her own storage, originals uploaded before she added it are still on the host's and
-// keep the shared rule. A studio with no storage at all (Hadiyah before she adds hers) clears
+// rotate). With her own storage every file is decided by where its verified copy lives, never by its
+// upload date: a dump is warned about or cleared under her rule only when her bucket holds every file
+// of it, checked. Until then nothing of it is cleared. The one thing that goes on the shared timing is
+// OUR host copy of a file Move my files verified into her bucket (same size). A studio with no storage at all (Hadiyah before she adds hers) clears
 // nothing here: the host empties that bucket by hand, and measureStorage stops counting what is gone.
 import type { Env } from "../env";
 import { fakeServices } from "../env";
@@ -29,8 +31,7 @@ import { readKeepOriginals } from "./creatorSettings";
 import { emailFrame, sendEmail } from "../services/email";
 import { originalsToken, retentionStep, type RetentionDump, type RetentionRule } from "../domain/retention";
 import { filesPlace, HOST_STORAGE } from "../domain/tidy";
-import { ownStorageView } from "./storage";
-import { deleteFromHost, mayClear } from "../services/s3files";
+import { clearVerifiedHostCopies, mayClear } from "../services/s3files";
 import { gbWords } from "@shared/bytes";
 import { RAW_RETENTION_DAYS } from "@shared/constants";
 
@@ -85,25 +86,23 @@ export async function warningEmail(env: Env, days: 14 | 3, dumps: (DumpFacts & {
 }
 
 /**
- * Which rule each dump follows: the shared rule while any of its originals still lives on the host's
- * storage (uploaded before she added her own and not yet verified as moved, Move my files); her own rule
- * once every original is on her storage (uploaded after, or copied and read back). Decided by where a file
- * lives, never by its upload date alone: a moved file is hers, so "Keep my originals" holds for it and
- * nothing of it is cleared. Null = this studio clears nothing here (no storage at all).
+ * Which rule this studio's originals follow: the shared rule on the host's storage, her own rule with
+ * her own storage (whenever they were uploaded: worker/services/s3files.ts mayClear then decides per
+ * file). Null = this studio clears nothing here (no storage at all). Pure.
  */
 export async function ruleFor(env: Env): Promise<((d: DumpFacts) => RetentionRule) | null> {
   const place = filesPlace(env);
   if (place === "none") return null;
-  if (place === "host") return () => "shared";
-  const since = (await ownStorageView(env))?.since ?? null;
-  if (!since) return () => "own";
-  // Dumps with at least one live original still on the host's storage (old, and no verified copy on hers).
-  const { results } = await env.DB.prepare(
-    `SELECT DISTINCT a.dump_id FROM assets a WHERE a.upload_status = 'uploaded' AND a.raw_deleted_at IS NULL AND a.created_at < ?
-       AND NOT EXISTS (SELECT 1 FROM file_moves m WHERE m.key = a.r2_key AND m.state = 'verified')`,
-  ).bind(since).all<{ dump_id: string }>();
-  const onHost = new Set(results.map((r) => r.dump_id));
-  return (d) => (onHost.has(d.id) ? "shared" : "own");
+  const rule: RetentionRule = place === "host" ? "shared" : "own";
+  return () => rule;
+}
+
+/** A dump's originals still stored, and the ones of them the clean-up may clear. */
+async function originalsOf(env: Env, dumpId: string) {
+  const { results: found } = await env.DB.prepare("SELECT id, r2_key, size_bytes FROM assets WHERE dump_id = ? AND upload_status = 'uploaded' AND raw_deleted_at IS NULL").bind(dumpId).all<{ id: string; r2_key: string; size_bytes: number }>();
+  const clearable: typeof found = [];
+  for (const a of found) if (await mayClear(env.FILES, a.r2_key, env.DB)) clearable.push(a);
+  return { found, clearable };
 }
 
 /** The note after clearing. Pure. */
@@ -127,21 +126,23 @@ export interface RetentionResult {
   paused: boolean;
   /** dumps she kept before the shared storage rotated, waiting because studio email is not set up */
   kept_waiting: number;
-  /** originals left alone: only in a bucket she used before, or her bucket did not answer */
+  /** originals left alone: her bucket has no checked copy of them, or a bucket did not answer */
   held_files: number;
+  /** our host copies cleared because her bucket holds the checked one (her files stay) */
+  host_copies: number;
 }
 
 export async function originalsRetention(env: Env, now = new Date()): Promise<RetentionResult> {
   const rule = await ruleFor(env);
   if (!rule) {
     // No storage of her own and no share of the host's: nothing of hers is kept here to clear.
-    const out: RetentionResult = { checked: 0, warned14: 0, warned3: 0, cleared_dumps: 0, cleared_files: 0, cleared_bytes: 0, paused: false, kept_waiting: 0, held_files: 0 };
+    const out: RetentionResult = { checked: 0, warned14: 0, warned3: 0, cleared_dumps: 0, cleared_files: 0, cleared_bytes: 0, paused: false, kept_waiting: 0, held_files: 0, host_copies: 0 };
     await setHealth(env.DB, RETENTION_LIGHT, "green", "Your files go in your own storage once you add it (Settings → Storage). Nothing to clear here.");
     log.info("OUTPUT", { job: "file_retention", place: "none", ...out });
     return out;
   }
   const { results } = await env.DB.prepare(DUMPS_SQL).all<DumpFacts>();
-  const out: RetentionResult = { checked: results.length, warned14: 0, warned3: 0, cleared_dumps: 0, cleared_files: 0, cleared_bytes: 0, paused: false, kept_waiting: 0, held_files: 0 };
+  const out: RetentionResult = { checked: results.length, warned14: 0, warned3: 0, cleared_dumps: 0, cleared_files: 0, cleared_bytes: 0, paused: false, kept_waiting: 0, held_files: 0, host_copies: 0 };
   const settings = await readSettings(env);
   const tz = settings.audience_timezone || env.AUDIENCE_TIMEZONE || "America/New_York";
   // Named stop (her own storage only): with no studio email her warnings cannot reach her, so nothing of hers is cleared.
@@ -150,6 +151,15 @@ export async function originalsRetention(env: Env, now = new Date()): Promise<Re
   // keeps its rule. Retention only ever skips deletes, so an unreadable switch reads as on.
   const keepOwn = await readKeepOriginals(env);
   const steps = results.map((d) => ({ d, r: rule(d), s: keepOwn && rule(d) === "own" ? ({ do: "none", why: "kept" } as const) : retentionStep(d, now, rule(d), canTell) }));
+  // Her own rule takes a dump only when every file of it may go: its warnings must name every file they
+  // will take, so a half-moved dump is neither warned about nor cleared.
+  for (const x of steps) {
+    if (x.r !== "own" || x.s.do === "none") continue;
+    const { found, clearable } = await originalsOf(env, x.d.id);
+    if (clearable.length === found.length) continue;
+    out.held_files += found.length - clearable.length;
+    x.s = { do: "none", why: "held" };
+  }
   const ownDue = steps.filter((x) => x.r === "own" && x.s.do !== "none");
   const due = steps.filter((x) => x.s.do !== "none" && (canTell || x.r === "shared"));
   if (ownDue.length && !canTell) out.paused = true;
@@ -167,29 +177,16 @@ export async function originalsRetention(env: Env, now = new Date()): Promise<Re
     else out.warned3 += batch.length;
   }
   const clear = due.filter((x) => x.s.do === "clear").map((x) => x.d);
-  const since = filesPlace(env) === "own" && clear.length ? ((await ownStorageView(env))?.since ?? null) : null;
   const cleared: DumpFacts[] = [];
   for (const d of clear) {
     // A last warning still waiting in the digest queue (its email failed) has not reached her: the files stay.
     const untold = await env.DB.prepare("SELECT 1 AS x FROM file_notices n JOIN digest_items i ON i.ref_id = n.batch_id WHERE n.dump_id = ? AND n.stage = '3' AND i.digest_id IS NULL").bind(d.id).first();
     if (untold) continue;
-    // Per file, never per upload: with her own storage, the shared rule reaches only a file still on the host (old, and
-    // not read back as moved). A moved or verified file, and anything uploaded since she connected, lives in HER bucket:
-    // it is never touched here, whatever the rest of its upload is doing. A failed lookup throws, so nothing is cleared.
-    const hostOnly: boolean = rule(d) === "shared" && !!since;
-    type Found = { id: string; r2_key: string; size_bytes: number };
-    const { results: found }: { results: Found[] } = await env.DB.prepare(
-      `SELECT id, r2_key, size_bytes FROM assets a WHERE dump_id = ? AND upload_status = 'uploaded' AND raw_deleted_at IS NULL${hostOnly ? " AND a.created_at < ? AND NOT EXISTS (SELECT 1 FROM file_moves m WHERE m.key = a.r2_key AND m.state = 'verified')" : ""}`,
-    ).bind(...(hostOnly ? [d.id, since as string] : [d.id])).all<Found>();
-    const total = hostOnly ? ((await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE dump_id = ? AND upload_status = 'uploaded' AND raw_deleted_at IS NULL").bind(d.id).first<{ n: number }>())?.n ?? found.length) : found.length;
-    out.held_files += total - found.length;
-    // Never a file that sits only in a bucket she used before (hers, read-only), nor one in her bucket that did not answer.
-    const assets: typeof found = [];
-    for (const a of found) if (await mayClear(env.FILES, a.r2_key)) assets.push(a);
+    // Asked again at the moment of deleting: never a file whose only good copy is not in her bucket.
+    const { found, clearable: assets } = await originalsOf(env, d.id);
     out.held_files += found.length - assets.length;
     if (!assets.length) continue;
-    if (hostOnly) await deleteFromHost(env.FILES, assets.map((a) => a.r2_key));
-    else await env.FILES.delete(assets.map((a) => a.r2_key));
+    await env.FILES.delete(assets.map((a) => a.r2_key));
     await env.DB.batch(assets.map((a) => env.DB.prepare("UPDATE assets SET raw_deleted_at = ? WHERE id = ?").bind(at, a.id)));
     cleared.push(d);
     out.cleared_dumps++;
@@ -201,6 +198,12 @@ export async function originalsRetention(env: Env, now = new Date()): Promise<Re
     const mail = clearedEmail(env, cleared, tz);
     await sendEmail(env, { kind: "heads_up", to: settings.notify_emails, subject: mail.subject, html: mail.html, text: mail.text, refId: batchId });
     await env.DB.batch(cleared.map((d) => env.DB.prepare("INSERT OR IGNORE INTO file_notices (dump_id, stage, batch_id, sent_at) VALUES (?, 'done', ?, ?)").bind(d.id, batchId, at)));
+  }
+  // Our host copies of files she now holds checked, on the shared storage's timing. No notice: she loses nothing.
+  if (filesPlace(env) === "own") {
+    const keys: string[] = [];
+    for (const d of results.filter((x) => retentionStep({ ...x, kept: 0 }, now, "shared", false).do === "clear")) keys.push(...(await originalsOf(env, d.id)).clearable.map((a) => a.r2_key));
+    out.host_copies = await clearVerifiedHostCopies(env.FILES, keys, env.DB);
   }
   const kept = steps.filter((x) => x.s.do === "none" && x.s.why === "kept").length;
   // Kept dumps on the shared storage with no studio email: they stay, and the Storage light says so (storageHealth).

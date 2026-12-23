@@ -400,9 +400,9 @@ describe("her own bucket stays safe", () => {
     expect(await hers.head("photos/her-wedding.jpg")).not.toBeNull();
     expect(await old.head("raw/d/before")).not.toBeNull();
     expect((await files.get("raw/d/before"))!.size).toBe(20);
-    expect(await mayClear(files, "raw/d/before")).toBe(false);
-    expect(await mayClear(files, "raw/d/a")).toBe(true);
     const h = await harness({ FILES_PLACE: "own" });
+    expect(await mayClear(files, "raw/d/before", h.env.DB)).toBe(false);
+    expect(await mayClear(files, "raw/d/a", h.env.DB)).toBe(true);
     const r = await measureStorage({ ...h.env, FILES: files });
     expect(r.listed).toBe(10 + 20);
   });
