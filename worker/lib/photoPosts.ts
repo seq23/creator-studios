@@ -707,9 +707,10 @@ export async function sendHeadsUp(env: Env, now = Date.now()): Promise<number> {
   const mail = await headsUpEmail(env, going);
   // Sent on its own, never in the digest: a digest line for a post is expired unsent once the post is out (digest.ts), so the owner would never have been told.
   const r = await sendEmail(env, { kind: "heads_up", to: [to], subject: mail.subject, html: mail.html, text: mail.text, refId: going[0].id, direct: true });
-  for (const p of going) await env.DB.prepare("UPDATE social_posts SET heads_up_at = ? WHERE id = ?").bind(nowIso(), p.id).run();
+  // Marked told only when the send went out: a failed one is tried again on the next tick.
+  if (r.ok) for (const p of going) await env.DB.prepare("UPDATE social_posts SET heads_up_at = ? WHERE id = ?").bind(nowIso(), p.id).run();
   log.info("photos.heads_up", { posts: going.length, ok: r.ok });
-  return going.length;
+  return r.ok ? going.length : 0;
 }
 
 /**

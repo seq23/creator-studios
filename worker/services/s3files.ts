@@ -390,6 +390,10 @@ export class StudioFiles {
     }
     await this.o.host.delete(list);
   }
+  /** Only the host's copy: the shared rule's clear never reaches her bucket (a verified or half-copied file of hers stays). */
+  async deleteFromHost(keys: string[]): Promise<void> {
+    await this.o.host.delete(keys);
+  }
   list(options?: R2ListOptions): Promise<R2Objects> {
     return (this.o.write ?? this.o.host).list(options);
   }
@@ -397,6 +401,13 @@ export class StudioFiles {
     for (const b of this.readers()) if (await b.head(key).catch(() => null)) return signedDownload(b, key, seconds, fileName);
     return null;
   }
+}
+
+/** The shared rule's clear: the host's copy only when the studio has her own bucket; a plain bucket (tests, no layers) deletes as usual. */
+export async function deleteFromHost(files: R2Bucket, keys: string[]): Promise<void> {
+  const f = files as unknown;
+  if (f instanceof StudioFiles) await f.deleteFromHost(keys);
+  else await files.delete(keys);
 }
 
 /**

@@ -11,6 +11,9 @@ import { originals } from "@worker/routes/originals";
 import { saveConnection } from "@worker/lib/connections";
 import { RAW_RETENTION_DAYS } from "@shared/constants";
 import { BASE_URL, harness } from "./helpers/studio-fix-env";
+import { memoryR2 } from "./helpers/r2-memory";
+import { StudioFiles } from "@worker/services/s3files";
+import type { Env } from "@worker/env";
 
 const DAY = 86400_000;
 const READY = "2026-10-01T12:00:00.000Z";
@@ -225,5 +228,21 @@ describe("files moved to her own storage follow her rule, whatever day they were
     }
     expect(acted).toBeGreaterThan(0); // warned or cleared: Keep never held it, it still lives on the host
     expect(await stored()).toBeLessThan(2);
+  });
+  it("the shared rule only ever clears the HOST copy: a verified file in her bucket survives with Keep on, whatever its upload mate is doing", async () => {
+    const { h, stored } = await connected({ ast_r1: "verified", ast_r2: "copying" });
+    const her = memoryR2();
+    await her.FILES.put("raw/dmp_r/ast_r1", new Uint8Array(100)); // the verified copy, in HER bucket
+    await her.FILES.put("raw/dmp_r/ast_r2", new Uint8Array(40)); // a half-copied one, also hers
+    const env = { ...h.env, FILES: new StudioFiles({ write: her.FILES, own: true, host: h.r2.FILES, readOnly: [] }) as unknown as R2Bucket } as Env;
+    let cleared = 0;
+    for (const d of [60, 61, 65, 70]) cleared += (await originalsRetention(env, at(d))).cleared_files;
+    expect(cleared).toBe(1); // only the one still on the host
+    expect(await her.FILES.head("raw/dmp_r/ast_r1")).not.toBeNull(); // her verified copy: untouched
+    expect(await her.FILES.head("raw/dmp_r/ast_r2")).not.toBeNull(); // her bucket is never touched by the host's rule
+    expect(await h.r2.FILES.head("raw/dmp_r/ast_r1")).not.toBeNull(); // a verified file is not cleared from the host either (not cleared at all)
+    expect(await h.r2.FILES.head("raw/dmp_r/ast_r2")).toBeNull(); // the host's own copy of the unmoved one follows the host's rule
+    expect(h.one<{ raw_deleted_at: string | null }>("SELECT raw_deleted_at FROM assets WHERE id = 'ast_r1'").raw_deleted_at).toBeNull();
+    expect(await stored()).toBe(1);
   });
 });

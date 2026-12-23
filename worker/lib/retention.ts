@@ -30,7 +30,7 @@ import { emailFrame, sendEmail } from "../services/email";
 import { originalsToken, retentionStep, type RetentionDump, type RetentionRule } from "../domain/retention";
 import { filesPlace, HOST_STORAGE } from "../domain/tidy";
 import { ownStorageView } from "./storage";
-import { mayClear } from "../services/s3files";
+import { deleteFromHost, mayClear } from "../services/s3files";
 import { gbWords } from "@shared/bytes";
 import { RAW_RETENTION_DAYS } from "@shared/constants";
 
@@ -167,18 +167,28 @@ export async function originalsRetention(env: Env, now = new Date()): Promise<Re
     else out.warned3 += batch.length;
   }
   const clear = due.filter((x) => x.s.do === "clear").map((x) => x.d);
+  const since = filesPlace(env) === "own" && clear.length ? ((await ownStorageView(env))?.since ?? null) : null;
   const cleared: DumpFacts[] = [];
   for (const d of clear) {
     // A last warning still waiting in the digest queue (its email failed) has not reached her: the files stay.
     const untold = await env.DB.prepare("SELECT 1 AS x FROM file_notices n JOIN digest_items i ON i.ref_id = n.batch_id WHERE n.dump_id = ? AND n.stage = '3' AND i.digest_id IS NULL").bind(d.id).first();
     if (untold) continue;
-    const { results: found } = await env.DB.prepare("SELECT id, r2_key, size_bytes FROM assets WHERE dump_id = ? AND upload_status = 'uploaded' AND raw_deleted_at IS NULL").bind(d.id).all<{ id: string; r2_key: string; size_bytes: number }>();
+    // Per file, never per upload: with her own storage, the shared rule reaches only a file still on the host (old, and
+    // not read back as moved). A moved or verified file, and anything uploaded since she connected, lives in HER bucket:
+    // it is never touched here, whatever the rest of its upload is doing. A failed lookup throws, so nothing is cleared.
+    const hostOnly = rule(d) === "shared" && since;
+    const { results: found } = await env.DB.prepare(
+      `SELECT id, r2_key, size_bytes FROM assets a WHERE dump_id = ? AND upload_status = 'uploaded' AND raw_deleted_at IS NULL${hostOnly ? " AND a.created_at < ? AND NOT EXISTS (SELECT 1 FROM file_moves m WHERE m.key = a.r2_key AND m.state = 'verified')" : ""}`,
+    ).bind(...(hostOnly ? [d.id, since] : [d.id])).all<{ id: string; r2_key: string; size_bytes: number }>();
+    const total = hostOnly ? ((await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE dump_id = ? AND upload_status = 'uploaded' AND raw_deleted_at IS NULL").bind(d.id).first<{ n: number }>())?.n ?? found.length) : found.length;
+    out.held_files += total - found.length;
     // Never a file that sits only in a bucket she used before (hers, read-only), nor one in her bucket that did not answer.
     const assets: typeof found = [];
     for (const a of found) if (await mayClear(env.FILES, a.r2_key)) assets.push(a);
     out.held_files += found.length - assets.length;
     if (!assets.length) continue;
-    await env.FILES.delete(assets.map((a) => a.r2_key));
+    if (hostOnly) await deleteFromHost(env.FILES, assets.map((a) => a.r2_key));
+    else await env.FILES.delete(assets.map((a) => a.r2_key));
     await env.DB.batch(assets.map((a) => env.DB.prepare("UPDATE assets SET raw_deleted_at = ? WHERE id = ?").bind(at, a.id)));
     cleared.push(d);
     out.cleared_dumps++;
