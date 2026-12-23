@@ -6,6 +6,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+# Least privilege (security scan 22 Dec 2026, row 20): read-only unless a job below says otherwise.
+permissions:
+  contents: read
+
 jobs:
   ship-ready-baseline:
     uses: seq23/seq-bin/.github/workflows/ship-ready-baseline.yml@v1

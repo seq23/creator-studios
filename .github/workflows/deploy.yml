@@ -20,6 +20,10 @@ concurrency:
   group: deploy-studios
   cancel-in-progress: false
 
+# Least privilege (security scan 22 Dec 2026, row 20): read-only unless a job below says otherwise.
+permissions:
+  contents: read
+
 jobs:
   check:
     uses: ./.github/workflows/check.yml

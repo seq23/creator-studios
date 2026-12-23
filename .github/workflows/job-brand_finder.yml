@@ -11,6 +11,10 @@ concurrency:
   group: job-brand_finder-${{ github.event.client_payload.job_id }}
   cancel-in-progress: false
 
+# Least privilege (security scan 22 Dec 2026, row 20): read-only unless a job below says otherwise.
+permissions:
+  contents: read
+
 jobs:
   run:
     if: github.ref == 'refs/heads/main'

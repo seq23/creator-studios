@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { reviewClaudeArgs } from "./review-lock.mjs";
 
 const run = promisify(execFile);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -39,7 +40,7 @@ async function reviewOne(piece) {
   if (!existsSync(path.join(dir, "manifest.json"))) return { id: piece.id, verdict: "MISSING" };
   if (existsSync(out) && !again) return { id: piece.id, ...JSON.parse(readFileSync(out, "utf8")) };
   const files = piece.format === "carousel" ? ["sheet.jpg", ...JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")).files] : ["sheet.jpg", "cover.jpg"];
-  const { stdout } = await run("claude", ["-p", brief(plan, piece, dir, files), "--allowedTools", "Read", "--output-format", "json"], { cwd: dir, maxBuffer: 20 * 1024 * 1024, timeout: 600_000 });
+  const { stdout } = await run("claude", reviewClaudeArgs(brief(plan, piece, dir, files)), { cwd: dir, maxBuffer: 20 * 1024 * 1024, timeout: 600_000 });
   const answer = JSON.parse(stdout);
   const text = answer.result ?? "";
   const m = text.match(/\{[\s\S]*\}/);

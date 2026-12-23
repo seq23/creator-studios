@@ -16,6 +16,10 @@ concurrency:
 env:
   JOB_HEAVY: "0"          # ffmpeg only, no transcript
 
+# Least privilege (security scan 22 Dec 2026, row 20): read-only unless a job below says otherwise.
+permissions:
+  contents: read
+
 jobs:
   run:
     if: github.ref == 'refs/heads/main'
