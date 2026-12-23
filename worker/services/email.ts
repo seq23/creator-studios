@@ -29,6 +29,8 @@ export interface OutgoingEmail {
   refId?: string | null;
   /** A send the host developer asked for by pressing a button (the [Test] heads-up). Not a notice. */
   requested?: boolean;
+  /** Must reach her on its own, now, never as a line in the digest (a notice that is stale once its moment passes). */
+  direct?: boolean;
   /** Needs her before the next weekly digest (worker/lib/digestQueue.ts); unset = decided by the kind. */
   urgent?: boolean;
 }

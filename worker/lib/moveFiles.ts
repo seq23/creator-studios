@@ -141,7 +141,12 @@ async function fail(env: Env, key: string, words: string): Promise<void> {
   await env.DB.prepare("UPDATE file_moves SET state = 'failed', error = ?, lease_until = NULL, updated_at = ? WHERE key = ?").bind(words, nowIso(), key).run();
 }
 
-const save = (env: Env, key: string, set: string, ...vals: unknown[]) => env.DB.prepare(`UPDATE file_moves SET ${set}, lease_until = NULL, updated_at = ? WHERE key = ?`).bind(...vals, nowIso(), key).run();
+// A save inside a step keeps (and renews) the lease: clearing it mid-copy let a second tab or the daily run claim
+// the same file while this one was still copying it. stepMove releases it when the step for the file ends.
+const save = (env: Env, key: string, set: string, ...vals: unknown[]) =>
+  env.DB.prepare(`UPDATE file_moves SET ${set}, lease_until = ?, updated_at = ? WHERE key = ?`).bind(...vals, new Date(Date.now() + LEASE_MS).toISOString(), nowIso(), key).run();
+
+const release = (env: Env, key: string) => env.DB.prepare("UPDATE file_moves SET lease_until = NULL WHERE key = ?").bind(key).run();
 
 /** Copy and check one file as far as the byte budget allows. Returns the bytes used. */
 async function work(env: Env, b: { host: R2Bucket; own: R2Bucket }, row: Row, budget: number): Promise<number> {
@@ -253,6 +258,8 @@ export async function stepMove(env: Env, target: string, budget = STEP_BYTES, ma
     } catch (e) {
       log.warn("move.file_failed", { status: e instanceof S3Error ? e.status : 0 });
       await fail(env, row.key, moveWords(e));
+    } finally {
+      await release(env, row.key); // the step for this file is over: the next caller may take it
     }
   }
   return moveView(env);

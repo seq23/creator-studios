@@ -209,6 +209,34 @@ describe("Move my files", () => {
     expect((await moveView(env)).state).toBe("done");
   });
 
+  it("a second tab or the daily run cannot claim a file that is still being copied: the lease holds across the saves inside one step", async () => {
+    const counting = memoryR2();
+    const real = counting.FILES.resumeMultipartUpload.bind(counting.FILES);
+    const uploaded: number[] = [];
+    let nested: Awaited<ReturnType<typeof stepMove>> | null = null;
+    let ctx: { env: Env; target: string } | null = null;
+    counting.FILES.resumeMultipartUpload = ((key: string, id: string) => {
+      const mp = real(key, id);
+      const up = mp.uploadPart.bind(mp);
+      mp.uploadPart = (async (n: number, body: ArrayBuffer) => {
+        uploaded.push(n);
+        // Part 2 is being copied: the save after part 1 has already happened. Another caller arrives now.
+        if (n === 2 && !nested && ctx) nested = await stepMove(ctx.env, ctx.target, 100 * MB);
+        return up(n, new Uint8Array(body));
+      }) as typeof mp.uploadPart;
+      return mp;
+    }) as typeof counting.FILES.resumeMultipartUpload;
+    const { h, env, target } = await setup(counting.FILES);
+    ctx = { env, target };
+    await h.r2.FILES.put("raw/dmp_1/ast_1", bytesOf(UPLOAD_PART_SIZE * 2 + 5 * MB));
+    await startMove(env, target);
+    let v = await stepMove(env, target, 100 * MB);
+    for (let i = 0; i < 5 && v.state === "working"; i++) v = await stepMove(env, target, 100 * MB);
+    expect(nested).not.toBeNull();
+    expect(uploaded).toEqual([1, 2, 3]); // every part sent once: the second caller found the file taken
+    expect(v).toMatchObject({ state: "done", verified: 1, failed: 0 });
+  });
+
   it("a different storage than the move began with: the old checks are dropped and nothing is stepped", async () => {
     const { h, env, target } = await setup();
     await h.r2.FILES.put("raw/dmp_1/ast_1", bytesOf(MB));

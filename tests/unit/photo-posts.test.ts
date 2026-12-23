@@ -4,6 +4,7 @@
 // platform flag, content rules re-checked at the moment of posting, the photo check gate, and a
 // platform with no token waiting as a named "Connect Facebook" stop instead of failing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as emailService from "@worker/services/email";
 import worker from "@worker/index";
 import type { Env } from "@worker/env";
 import { sqliteD1 } from "./helpers/sqlite-d1";
@@ -640,5 +641,30 @@ describe("review mode: photo posts not switched on for this studio", () => {
     env = makeEnv({ PHOTO_POSTS: "{not json" });
     await readyPack(["main"]);
     expect(posts().every((p) => p.status === "waiting" && p.error === "review")).toBe(true);
+  });
+});
+
+describe("the photo going-out-soon notice is never held in the digest", () => {
+  it("with the one-email-a-day digest on, the heads-up still goes out on its own, now, and no digest line is made for it", async () => {
+    env = makeEnv({ UPGRADES: JSON.stringify({ emailDigest: true }) });
+    await saveConnection(env, "buffer", "good-key-e2e-000", "ok", {});
+    await readyPack();
+    await tick(NOW + 3_600_000);
+    const sent = raw.prepare("SELECT provider_id FROM emails_sent WHERE kind = 'heads_up'").all() as { provider_id: string }[];
+    expect(sent.length).toBe(1);
+    expect(sent[0].provider_id.startsWith("digest_")).toBe(false);
+    expect((raw.prepare("SELECT COUNT(*) AS n FROM digest_items WHERE kind = 'heads_up'").get() as { n: number }).n).toBe(0);
+  });
+  it("a notice that failed to send is not marked as sent: the next tick tries again", async () => {
+    env = makeEnv();
+    await saveConnection(env, "buffer", "good-key-e2e-000", "ok", {});
+    await readyPack();
+    const send = vi.spyOn(emailService, "sendEmail").mockResolvedValue({ ok: false, providerId: null, error: "Resend is not connected." });
+    await tick(NOW + 3_600_000);
+    expect(send).toHaveBeenCalled(); // the notice was tried, and failed
+    send.mockRestore();
+    expect((raw.prepare("SELECT COUNT(*) AS n FROM social_posts WHERE status = 'scheduled'").get() as { n: number }).n).toBeGreaterThan(0); // there was something to tell
+    expect((raw.prepare("SELECT COUNT(*) AS n FROM social_posts WHERE heads_up_at IS NOT NULL").get() as { n: number }).n).toBe(0);
+    expect((raw.prepare("SELECT COUNT(*) AS n FROM emails_sent WHERE kind = 'heads_up'").get() as { n: number }).n).toBe(0);
   });
 });

@@ -92,7 +92,7 @@ export async function dumpFiles(env: Env, dumpId: string): Promise<DumpFilesView
       uses.set(id, list);
     }
   }
-  const kept = !!dump.originals_kept || (await keepsOwnOriginals(env, dump.created_at));
+  const kept = !!dump.originals_kept || (await keepsOwnOriginals(env));
   const clear = kept ? null : clearsOn(dump.ready_at);
   const files: DumpFile[] = assets.map((a) => ({
     id: a.id,

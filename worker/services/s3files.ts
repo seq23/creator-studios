@@ -400,22 +400,58 @@ export class StudioFiles {
 }
 
 /**
- * Whether the clean-up may clear this file: yes on the host's storage or in her bucket's studio
- * folders; never when it sits only in a bucket she used before (hers, read-only). A file found
- * nowhere is fine to mark cleared (nothing is lost).
+ * Whether the clean-up may clear this file from every place it lives. On the host's storage: yes. With
+ * her own storage it is decided PER FILE by where that file's verified copy is:
+ *   yes  her current bucket holds it and no move of it is unfinished or failed (or it is nowhere)
+ *   no   the only good copy is ours (never moved, or the move did not check out) or in a bucket she
+ *        used before (hers, read-only), or a bucket did not answer
  */
-export async function mayClear(files: R2Bucket, key: string): Promise<boolean> {
+export async function mayClear(files: R2Bucket, key: string, db: D1Database): Promise<boolean> {
   const f = files as unknown;
   if (!(f instanceof StudioFiles)) return true;
   if (f.o.own && f.o.write && inOwnFolders(key)) {
-    // her bucket did not answer: unknown, so not cleared today
-    const h = await f.o.write.head(key).catch(() => undefined);
-    if (h === undefined) return false;
-    if (h) return true;
-  }
-  if (await f.o.host.head(key).catch(() => null)) return true;
-  for (const b of f.o.readOnly) if (await b.head(key).catch(() => null)) return false;
+    const hers = await f.o.write.head(key).catch(() => undefined);
+    if (hers === undefined) return false;
+    if (hers) {
+      // A move that did not check out can leave a damaged object under the same name.
+      const move = await db.prepare("SELECT state FROM file_moves WHERE key = ?").bind(key).first<{ state: string }>();
+      return !move || move.state === "verified" || move.state === "gone";
+    }
+    if ((await f.o.host.head(key).catch(() => undefined)) !== null) return false;
+  } else if (await f.o.host.head(key).catch(() => null)) return true;
+  for (const b of f.o.readOnly) if ((await b.head(key).catch(() => undefined)) !== null) return false;
   return true;
+}
+
+/**
+ * Clears OUR host copy of each of these files that Move my files checked into her current bucket (its
+ * row says verified, and both copies are the same size). Only the host layer is ever deleted from here,
+ * never a bucket of hers. A listing or bucket that does not answer clears nothing (tried again tomorrow).
+ */
+export async function clearVerifiedHostCopies(files: R2Bucket, keys: string[], db: D1Database): Promise<number> {
+  const f = files as unknown;
+  if (!(f instanceof StudioFiles) || !f.o.own || !f.o.write) return 0;
+  const want = new Set(keys.filter(inOwnFolders));
+  if (!want.size) return 0;
+  const onHost: { key: string; size: number }[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page: R2Objects | null = await f.o.host.list({ prefix: "raw/", cursor, limit: 1000 }).catch(() => null);
+    if (!page) return 0;
+    for (const o of page.objects) if (want.has(o.key)) onHost.push({ key: o.key, size: o.size });
+    if (!page.truncated) break;
+    cursor = page.cursor;
+  }
+  let cleared = 0;
+  for (const o of onHost) {
+    const move = await db.prepare("SELECT 1 AS x FROM file_moves WHERE key = ? AND state = 'verified'").bind(o.key).first();
+    if (!move) continue;
+    const hers = await f.o.write.head(o.key).catch(() => null);
+    if (hers?.size !== o.size) continue;
+    await f.o.host.delete(o.key);
+    cleared++;
+  }
+  return cleared;
 }
 
 /** Each place the studio's files live, for the meter and "the bucket is the truth": her bucket and old ones only in OWN_PREFIXES. */
