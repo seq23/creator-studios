@@ -353,6 +353,8 @@ export interface EnginePackInput {
    * re-run after a crash never posts twice. Optional: a piece without keys behaves as before.
    */
   posts: { platform: Social; item_kind: ItemKind; caption: string; scheduled_at: string; idem_key?: string }[];
+  /** Every post waits for her OK in Review and cannot go out before it. Anything but false or absent holds. */
+  hold?: boolean;
 }
 
 export const ENGINE_PREFIX = "engine/";
@@ -365,7 +367,7 @@ const SLOT_KEY = /^[a-z]+:[A-Za-z0-9][A-Za-z0-9:#._-]{0,95}$/;
  * every caption keeps the studio's content rules, every time is at least 10 minutes away, and no
  * channel goes over the weekly cap. A piece already queued is never queued twice (its key).
  */
-export async function importEnginePack(env: Env, input: EnginePackInput, now = Date.now()): Promise<{ ok: true; pack_id: string; posts: number } | { ok: false; status: 400 | 409 | 422; error: string }> {
+export async function importEnginePack(env: Env, input: EnginePackInput, now = Date.now()): Promise<{ ok: true; pack_id: string; posts: number; held: boolean } | { ok: false; status: 400 | 409 | 422; error: string }> {
   const bad = (error: string, status: 400 | 409 | 422 = 422) => ({ ok: false as const, status, error });
   if (!ENGINE_KEY.test(String(input.key ?? ""))) return bad("The piece needs a key of lowercase letters, digits and dashes.", 400);
   if (input.review?.verdict !== "PASS" || !input.review.by || !input.review.looked_at) return bad("Nothing is queued that did not pass review.");
@@ -414,11 +416,12 @@ export async function importEnginePack(env: Env, input: EnginePackInput, now = D
     const cap = planCap(plan, p.platform);
     if ((load.get(k) ?? 0) > cap) return bad(`${SOCIAL_LABEL[p.platform]} would go over ${cap} posts that week (${planWords(plan)}).`);
   }
+  const held = input.hold !== undefined && input.hold !== false;
   const review = JSON.stringify({ verdict: "PASS", by: String(input.review.by).slice(0, 80), looked_at: String(input.review.looked_at).slice(0, 400), at: String(input.review.at ?? nowIso()).slice(0, 40) });
   const stmts = [
     env.DB.prepare("INSERT INTO photo_packs (id, status, note, privacy, privacy_detail, captions, ready_at, made_by, format, review) VALUES (?, 'ready', ?, 'clean', '{}', '[]', ?, 'engine', ?, ?)").bind(packId, String(input.note ?? "").slice(0, 2000), nowIso(), String(input.format ?? "").slice(0, 40), review),
     ...items.map((it) => env.DB.prepare("INSERT INTO pack_items (id, pack_id, kind, r2_key, cover_r2_key, images, media_token, ai_made) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(newId("pki"), packId, it.kind, it.r2_key, it.cover_r2_key, JSON.stringify(it.images ?? []), mediaToken(), input.ai_scene ? 1 : 0)),
-    ...posts.map((p) => env.DB.prepare("INSERT INTO social_posts (id, pack_id, item_kind, platform, caption, scheduled_at, status, idem_key) VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?)").bind(newId("spo"), packId, p.item_kind, p.platform, p.caption.trim(), new Date(Date.parse(p.scheduled_at)).toISOString(), p.idem_key == null ? null : String(p.idem_key))),
+    ...posts.map((p) => env.DB.prepare("INSERT INTO social_posts (id, pack_id, item_kind, platform, caption, scheduled_at, status, error, idem_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(newId("spo"), packId, p.item_kind, p.platform, p.caption.trim(), new Date(Date.parse(p.scheduled_at)).toISOString(), held ? "waiting" : "scheduled", held ? REVIEW_HOLD : null, p.idem_key == null ? null : String(p.idem_key))),
   ];
   try {
     await env.DB.batch(stmts);
@@ -428,7 +431,25 @@ export async function importEnginePack(env: Env, input: EnginePackInput, now = D
     throw e;
   }
   log.info("photos.engine_queued", { posts: posts.length });
-  return { ok: true, pack_id: packId, posts: posts.length };
+  return { ok: true, pack_id: packId, posts: posts.length, held };
+}
+
+/**
+ * Her OK for held engine pieces in one step, after she has looked: the named pieces' posts that
+ * wait for it go back on at their own times. A post whose time has passed (or is within the hour)
+ * stays held and is listed, so a late OK never sends a pile of posts at once.
+ */
+export async function releaseEnginePacks(env: Env, keys: unknown, actor: string, now = Date.now()): Promise<{ released: number; late: { id: string; platform: string; scheduled_at: string }[] } | null> {
+  if (!Array.isArray(keys) || keys.length > 50 || !keys.every((k) => typeof k === "string" && ENGINE_KEY.test(k))) return null;
+  const out = { released: 0, late: [] as { id: string; platform: string; scheduled_at: string }[] };
+  for (const key of keys as string[]) {
+    const { results } = await env.DB.prepare("SELECT id, platform, scheduled_at FROM social_posts WHERE pack_id = ? AND status = 'waiting' AND error = ? AND deleted_at IS NULL").bind(`pck_eng_${key}`, REVIEW_HOLD).all<{ id: string; platform: string; scheduled_at: string }>();
+    for (const p of results) {
+      if (Date.parse(p.scheduled_at) <= now + 3_600_000) out.late.push(p);
+      else if (await approvePost(env, p.id, actor, now)) out.released++;
+    }
+  }
+  return out;
 }
 
 /**
@@ -454,12 +475,12 @@ export async function skipPost(env: Env, postId: string, actor: string): Promise
 
 /** Undo a Skip while there is still time: it goes back on at its time, or the next free day. */
 export async function unskipPost(env: Env, postId: string, now = Date.now()): Promise<boolean> {
-  const p = await env.DB.prepare("SELECT scheduled_at FROM social_posts WHERE id = ? AND status = 'skipped' AND deleted_at IS NULL").bind(postId).first<{ scheduled_at: string }>();
+  const p = await env.DB.prepare("SELECT scheduled_at, error FROM social_posts WHERE id = ? AND status = 'skipped' AND deleted_at IS NULL").bind(postId).first<{ scheduled_at: string; error: string | null }>();
   if (!p) return false;
   const cfg = photoConfig(env);
   const at = Date.parse(p.scheduled_at) > now + 3_600_000 ? p.scheduled_at : new Date(now + cfg.headsUpHours * 3_600_000).toISOString();
-  // Where photo posts are not switched on, taking back a "No thanks" puts the piece back in Review: it is never posted without her OK.
-  if (!cfg.on) {
+  // A post that was waiting for her OK when skipped (and every post where photo posts are not switched on) goes back to Review: it is never posted without her OK.
+  if (!cfg.on || p.error === REVIEW_HOLD) {
     await env.DB.prepare("UPDATE social_posts SET status = 'waiting', error = ?, skipped_at = NULL, heads_up_at = NULL, scheduled_at = ? WHERE id = ?").bind(REVIEW_HOLD, at, postId).run();
     return true;
   }

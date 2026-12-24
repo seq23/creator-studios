@@ -12,7 +12,7 @@ import { fakeServices } from "@worker/env";
 import { sqliteD1 } from "./helpers/sqlite-d1";
 import { memoryR2 } from "./helpers/r2-memory";
 import { ops } from "@worker/routes/ops";
-import { importEnginePack, labelFor, photoPostsTick, type EnginePackInput } from "@worker/lib/photoPosts";
+import { importEnginePack, labelFor, photoPostsTick, releaseEnginePacks, skipPost, unskipPost, type EnginePackInput } from "@worker/lib/photoPosts";
 import { FakeFacebook } from "@worker/services/facebook";
 import { fakePostMetadata, resetFakeBuffer } from "@worker/services/buffer";
 import { saveConnection } from "@worker/lib/connections";
@@ -276,5 +276,79 @@ describe("posting an engine piece", () => {
     const out = await photoPostsTick(await hydrate(env), Date.parse(SAT_EVENING) + 60_000);
     expect(out.posted).toBe(0);
     expect(out.held).toBe(3);
+  });
+});
+
+// A held plan (25 Dec 2026, the January set): nothing goes out before her OK.
+describe("a held piece", () => {
+  const LATER = Date.parse(SAT_EVENING) + 3 * 86_400_000;
+  const rows = () => raw.prepare("SELECT status, error FROM social_posts").all() as { status: string; error: string | null }[];
+  const held = { status: "waiting", error: "review" };
+  const queue = async (hold: unknown, key = "jan-held") => {
+    await stored(key, "reel.mp4", "cover.jpg");
+    return importEnginePack(env, piece(key, { hold: hold as boolean }), NOW);
+  };
+
+  it("waits for her OK and never goes out by itself, long after its time", async () => {
+    expect(await queue(true)).toMatchObject({ ok: true, held: true });
+    expect(rows()).toEqual([held, held, held]);
+    expect(await photoPostsTick(await hydrate(env), LATER)).toMatchObject({ posted: 0, headsUp: 0, replanned: 0 });
+    expect(rows()).toEqual([held, held, held]);
+    expect(FakeFacebook.posted).toEqual([]);
+  });
+
+  it("holds on anything but false or no hold at all", async () => {
+    expect(await queue("false", "jan-string")).toMatchObject({ held: true });
+    expect(await queue(0, "jan-zero")).toMatchObject({ held: true });
+    expect(await queue(false, "jan-off")).toMatchObject({ held: false });
+  });
+
+  it("stays held when a Skip is undone, and still never goes out", async () => {
+    await queue(true);
+    for (const { id } of raw.prepare("SELECT id FROM social_posts").all() as { id: string }[]) {
+      expect(await skipPost(env, id, "owner")).toBe(true);
+      expect(await unskipPost(env, id, NOW)).toBe(true);
+    }
+    expect(rows()).toEqual([held, held, held]);
+    expect((await photoPostsTick(await hydrate(env), LATER)).posted).toBe(0);
+  });
+
+  it("an ordinary skipped post still goes back on the plan", async () => {
+    await queue(undefined);
+    const { id } = raw.prepare("SELECT id FROM social_posts LIMIT 1").get() as { id: string };
+    await skipPost(env, id, "owner");
+    await unskipPost(env, id, NOW);
+    expect(raw.prepare("SELECT status FROM social_posts WHERE id = ?").get(id)).toEqual({ status: "scheduled" });
+  });
+
+  it("her OK releases only the named pieces, never a skipped post, and never a pile of late ones", async () => {
+    await queue(true);
+    await queue(true, "jan-other");
+    const { id } = raw.prepare("SELECT id FROM social_posts WHERE pack_id = 'pck_eng_jan-held' LIMIT 1").get() as { id: string };
+    await skipPost(env, id, "owner");
+    expect(await releaseEnginePacks(env, ["jan-held"], "ops", NOW)).toMatchObject({ released: 2, late: [] });
+    expect(count("SELECT COUNT(*) AS n FROM social_posts WHERE status = 'scheduled' AND pack_id = 'pck_eng_jan-held'")).toBe(2);
+    expect(count("SELECT COUNT(*) AS n FROM social_posts WHERE status = 'skipped'")).toBe(1);
+    const late = await releaseEnginePacks(env, ["jan-other"], "ops", Date.parse(SAT_EVENING) - 30 * 60_000);
+    expect(late!.released).toBe(0);
+    expect(late!.late).toHaveLength(3);
+    expect(count("SELECT COUNT(*) AS n FROM social_posts WHERE status = 'waiting' AND pack_id = 'pck_eng_jan-other'")).toBe(3);
+  });
+
+  it("releases only through the signed door, and only for well-formed keys", async () => {
+    await queue(true);
+    const url = "http://w.example/api/ops/engine-release";
+    const sign = (msg: string) => {
+      const ts = Math.floor(Date.now() / 1000);
+      return { "x-ops-timestamp": String(ts), "x-ops-signature": createHmac("sha256", SECRET).update(`${ts}.${msg}`).digest("hex") };
+    };
+    const send = async (body: string, headers?: Record<string, string>) => (await app.request(url, { method: "POST", body, headers }, env)).status;
+    const body = JSON.stringify({ keys: ["jan-held"] });
+    expect(await send(body)).toBe(401);
+    expect(await send(body, sign(body))).toBe(401);
+    for (const bad of ['{"keys":"jan-held"}', '{"keys":["%"]}', "{}"]) expect(await send(bad, sign(`ops:${bad}`))).toBe(400);
+    expect(rows()).toEqual([held, held, held]);
+    const none = '{"keys":[]}';
+    expect(await send(none, sign(`ops:${none}`))).toBe(200);
   });
 });
