@@ -28,6 +28,11 @@ export interface PlanPic {
   label?: string;
 }
 
+/** The pictures that get a slide of their own, after the cover: all of them, or all but the first when the cover is "once". */
+export const slidePics = <T,>(p: { pics: T[]; cover?: string }): T[] => (p.cover === "once" ? p.pics.slice(1) : p.pics);
+/** Carousel slides: a cover, one per picture that gets its own, and the closing slide. */
+export const carouselSlides = (p: { pics: unknown[]; cover?: string }): number => slidePics(p).length + 2;
+
 export interface PlanPiece {
   id: string;
   format: string;
@@ -41,8 +46,10 @@ export interface PlanPiece {
   hook: string;
   lines?: string[];
   count?: number;
-  /** Carousel cover: the first picture full-bleed (default) or the first two side by side, tagged 1 and 2 ("pick one" sets). */
-  cover?: "pair";
+  /** Carousel cover: the first picture full-bleed (default), the first two side by side tagged 1 and 2 ("pick one" sets), or
+   *  "once": the first picture is the cover only (no second slide of it), and the wordmark sits right, above Swipe, so the
+   *  picture's left foreground stays clear. */
+  cover?: "pair" | "once";
   spots?: { fx: number; fy: number; label: string }[];
   endLine?: string;
   captions: Partial<Record<Platform, string>>;

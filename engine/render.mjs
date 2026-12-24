@@ -29,7 +29,7 @@ if (!planPath || planPath.startsWith("--")) {
 const { build } = await import("esbuild");
 const planJs = path.join(os.tmpdir(), `engine-plan-${process.pid}.mjs`);
 await build({ entryPoints: [path.join(HERE, "src/plan.ts")], bundle: true, format: "esm", platform: "node", outfile: planJs, logLevel: "error" });
-const { validatePlan, aiScene, localToUtc } = await import(planJs);
+const { validatePlan, aiScene, localToUtc, carouselSlides } = await import(planJs);
 
 const plan = JSON.parse(readFileSync(planPath, "utf8"));
 const problems = validatePlan(plan, Date.now());
@@ -110,7 +110,7 @@ for (const { p, props } of prepared) {
   mkdirSync(dir, { recursive: true });
   const files = [];
   if (p.format === "carousel") {
-    const slides = p.pics.length + 2;
+    const slides = carouselSlides(p);
     for (let i = 0; i < slides; i++) {
       const inputProps = { ...props, slide: i };
       const comp = await selectComposition({ serveUrl, ...shared, id: "Piece", inputProps });
