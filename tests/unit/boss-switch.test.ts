@@ -28,7 +28,7 @@ function makeEnv(name: string | undefined): Env {
     DB: d.DB, FILES: memoryR2().FILES, ASSETS: { fetch: async () => new Response("") }, APP_NAME: "Demo Studio",
     OWNER_EMAIL: "owner@studio.example", STUDIO_SLUG: "demo", FAKE_SERVICES: "1", PUBLIC_BASE_URL: BASE,
     AUDIENCE_TIMEZONE: "America/Chicago", SESSION_SECRET: "s", SECRETS_KEY: "YcLVEjArFviauClfN6thsYumeyr3wqfUT9D2VnMNTm0=",
-    JOB_SHARED_SECRET: "j", UPGRADES: "pausePosting", BOSS_SWITCH: name,
+    JOB_SHARED_SECRET: "j", UPGRADES: JSON.stringify({ pausePosting: true }), BOSS_SWITCH: name,
   } as unknown as Env;
 }
 

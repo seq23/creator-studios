@@ -4,6 +4,7 @@ import type { Env } from "../env";
 import { getSetting, recordEvent } from "./db";
 import { readStudioRules } from "./studioRules";
 import { bossSwitch, slideHeld, type Window } from "./bossSwitch";
+import { log } from "./log";
 import { parseUpgrades, type Upgrades } from "@shared/upgrades";
 import { checkPost, cleanTagList, type CheckResult, type CheckRules } from "@shared/postCheck";
 import { cleanLongEdit, LONG_EDIT_KEY, type LongEditChoice } from "@shared/longEdit";
