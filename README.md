@@ -78,8 +78,10 @@ Evidence was read from the Sheila repo's docs, the secret NAMES bound on the `sh
 ## Storage: every studio connects its own (owner, 21 Dec 2026)
 
 Owner, 21 Dec 2026: "all studios should have to connect their own storage too. i dont want them on my
-storage cloudflare anymore". Every registry entry now has `hostStorageGb: 0`, so no studio writes a new
-file to the host's storage. Until the owner connects hers (**Settings → Storage**, free Backblaze B2, no
+storage cloudflare anymore". One exception: **Porch & Party Studio** (`sample1`), the owner's own
+business, has `hostStorageGb: 1` (the owner's yes, 24 Dec 2026); its new files go to the host until it connects storage of its own, and
+the normal clear-out is unchanged. Every other registry entry has `hostStorageGb: 0`, so none of them writes
+a new file to the host's storage. Until the owner connects hers (**Settings → Storage**, free Backblaze B2, no
 card; numbered steps on the screen and in `help/guides/own-storage.md`), anything that would make a file
 is refused or held with one plain line pointing there: uploads, clips and cuts, voice overs (including the
 premium voice, before any paid call), photo posts, thumbnails, media kit, briefs and brand documents

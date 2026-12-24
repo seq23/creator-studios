@@ -58,7 +58,8 @@ paste-ready command, and nothing else waits on it (the feature runs in practice 
    email nothing there is cleared. The host's shared storage never pauses (its originals clear on the
    day, with the 3-day email when there is one). Fix: Setup → Email (or the host's `RESEND_API_KEY`
    file + `npm run studio:secrets <slug>`).
-7. **No storage yet** (every studio since 21 Dec 2026; light "Storage", yellow, guide `own-storage`). No
+7. **No storage yet** (every studio since 21 Dec 2026 except Porch & Party, which has a 1 GB share on the owner's yes of 24 Dec 2026; light
+   "Storage", yellow, guide `own-storage`). No other
    studio has a share of the host's storage, so uploads, clips, voice overs and photo posts wait for the
    owner's own bucket. Only she can make it (her own account): Settings → Storage walks her through free
    Backblaze B2 with no card, then **Move my files** copies the old files. Nothing for the host to run.

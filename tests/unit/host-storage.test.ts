@@ -2,7 +2,8 @@
 // stored there… in the studios u can add a section where creators can add their own storage", and
 // "im fine wth mercedes and sheila stuff being stored for a while but it needs to rotate out often
 // and keep my storage way below free max".
-//   - the registry's host shares: zero in every studio (owner, 21 Dec 2026); the old caps stay for tests only
+//   - the registry's host shares: zero in every studio (owner, 21 Dec 2026), except Porch & Party
+//     (sample1, the owner's own business), which may hold 1 GB and no more
 //   - a studio with no share and no storage of its own writes NOTHING to the host (HostReadOnly)
 //   - an upload past the share is refused with a pointer to Use your own storage
 //   - originals on the shared storage clear 7 days after their clips or 14 days after upload
@@ -40,15 +41,23 @@ const registry = () =>
     .map((f) => JSON.parse(readFileSync(path.join(root, "studios", f), "utf8")) as { slug: string; hostStorageGb?: number });
 
 describe("the host's storage shares (registry)", () => {
-  it("every studio's host share is ZERO (owner, 21 Dec 2026: \"all studios should have to connect their own storage\"); each env carries it", () => {
+  it("every studio's host share is ZERO (owner, 21 Dec 2026: \"all studios should have to connect their own storage\") except sample1 at exactly 1 GB; each env carries its own", () => {
     const studios = registry();
     expect(studios.length).toBeGreaterThanOrEqual(7);
     const cfg = readFileSync(path.join(root, "wrangler.jsonc"), "utf8");
+    const envOf = (slug: string) => {
+      const at = cfg.indexOf(`\n    "${slug}": {`);
+      const next = cfg.slice(at + 1).search(/\n    "[a-z0-9]+": \{/);
+      expect(at, slug).toBeGreaterThan(-1);
+      return cfg.slice(at, next < 0 ? undefined : at + 1 + next);
+    };
+    // Porch & Party is the owner's own business; no other studio may ever be given a share here.
     for (const s of studios) {
-      expect(s.hostStorageGb, s.slug).toBe(0);
-      expect(cfg).toContain(`"HOST_STORAGE_GB": "0"`);
+      const gb = s.slug === "sample1" ? 1 : 0;
+      expect(s.hostStorageGb, s.slug).toBe(gb);
+      expect(envOf(s.slug), s.slug).toContain(`"HOST_STORAGE_GB": "${gb}"`);
     }
-    expect(cfg).not.toMatch(/"HOST_STORAGE_GB": "(?!0")/);
+    expect((cfg.match(/"HOST_STORAGE_GB": "(?!0")/g) ?? []).length).toBe(1);
   });
 
   it("the share in bytes: never above 1.5 GB whatever the var says; 0 and nonsense are none", () => {

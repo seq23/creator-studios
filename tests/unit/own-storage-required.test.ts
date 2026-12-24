@@ -138,9 +138,10 @@ describe("every writer says what to connect and makes nothing", () => {
 });
 
 describe("the deploy does not mind the files still on the host", () => {
-  it("every registry entry is host share zero, and the generated config carries it, with the old host files untouched by any deploy step", () => {
+  it("six registry entries are host share zero and one (sample1) is 1 GB, the generated config carries it, with the old host files untouched by any deploy step", () => {
     const cfg = readFileSync("wrangler.jsonc", "utf8");
-    expect((cfg.match(/"HOST_STORAGE_GB": "0"/g) ?? []).length).toBe(7);
+    expect((cfg.match(/"HOST_STORAGE_GB": "0"/g) ?? []).length).toBe(6);
+    expect((cfg.match(/"HOST_STORAGE_GB": "1"/g) ?? []).length).toBe(1);
     const deploy = readFileSync("scripts/studio.mjs", "utf8");
     expect(deploy).not.toMatch(/r2 object delete|r2 bucket delete|--remote.*DELETE FROM/i);
   });
