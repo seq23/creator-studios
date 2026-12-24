@@ -32,7 +32,7 @@ export interface PieceProps {
   /** Carousel only: which slide this still is. */
   slide?: number;
   /** Carousel cover: the first picture full-bleed (default) or the first two side by side, tagged 1 and 2. */
-  cover?: "pair";
+  cover?: "pair" | "once";
 }
 
 const beat = (bpm: number) => Math.round((FPS * 60) / bpm);
