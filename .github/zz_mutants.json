@@ -1,0 +1,176 @@
+{
+ "node": "22",
+ "install": true,
+ "base": "HEAD~1",
+ "baseline": [
+  [
+   "npx",
+   "vitest",
+   "run",
+   "tests/unit/boss-switch.test.ts"
+  ],
+  [
+   "npx",
+   "vitest",
+   "run"
+  ]
+ ],
+ "mutants": {
+  "C1": [
+   "status check removed",
+   "worker/lib/bossSwitch.ts",
+   "if (!res.ok) return { state: \"unreadable\", held: [] };",
+   "",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C2": [
+   "window shape check removed",
+   "worker/lib/bossSwitch.ts",
+   " || !body.held.every(isWindow)",
+   "",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C3": [
+   "time limit ignored",
+   "worker/lib/bossSwitch.ts",
+   "AbortSignal.timeout(timeoutMs)",
+   "AbortSignal.timeout(60000)",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C4": [
+   "sender floor removed",
+   "worker/lib/bossSwitch.ts",
+   "const start = from > OBEYS_FROM ? from : OBEYS_FROM;",
+   "const start = from;",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C5": [
+   "moved posts moved again",
+   "worker/lib/bossSwitch.ts",
+   "NOT EXISTS (SELECT 1 FROM settings WHERE key = ?)",
+   "? IS NOT NULL",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C6": [
+   "no slide before sending",
+   "worker/lib/upgrades.ts",
+   "await slideHeld(env.DB, held);",
+   "void held;",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C7": [
+   "unreadable pulls Buffer back",
+   "worker/crons/buffer-sync.ts",
+   "if (stop === \"off\" || stop === \"held\") {",
+   "if (paused) {",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C8": [
+   "held leaves Buffer loaded",
+   "worker/crons/buffer-sync.ts",
+   "if (stop === \"off\" || stop === \"held\") {",
+   "if (stop === \"off\") {",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C9": [
+   "failed slide sends anyway",
+   "worker/lib/upgrades.ts",
+   "    return \"unreadable\";\n  }\n  return \"on\";",
+   "    return \"on\";\n  }\n  return \"on\";",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C10": [
+   "photo posts ignore the stop",
+   "worker/lib/upgrades.ts",
+   "return (await postingStop(env)) !== \"on\";",
+   "return (await postingStop(env)) === \"off\";",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C11": [
+   "unnamed studio answers the page",
+   "worker/index.ts",
+   "if (!switchUrl(c.env)) return c.json({ error: \"not found\" }, 404);",
+   "",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C12": [
+   "clips studio loses its name",
+   "studios/clips.json",
+   "\"bossSwitch\": \"https:",
+   "\"bossSwitchOff\": \"https:",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ],
+  "C13": [
+   "Settings never says held",
+   "worker/routes/settings.ts",
+   "return { ...base, posting_hold, ",
+   "return { ...base, ",
+   [
+    "npx",
+    "vitest",
+    "run",
+    "tests/unit/boss-switch.test.ts"
+   ]
+  ]
+ }
+}
