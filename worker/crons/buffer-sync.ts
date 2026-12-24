@@ -44,7 +44,7 @@ import { planCap, type BufferPlan, type BufferPlanRead } from "@shared/bufferPla
 import { bufferPlanFromMeta } from "../lib/bufferPlan";
 import { weeklyCutProof } from "../lib/cuttingProof";
 import { holdCampaignPosts } from "../lib/clipping";
-import { checkClipBeforePosting, checkRules, postingPaused, upgradesFor } from "../lib/upgrades";
+import { checkClipBeforePosting, checkRules, postingStop, upgradesFor } from "../lib/upgrades";
 import { activeLaneRules } from "../lib/lanes";
 import { releaseRedoHolds } from "../lib/redoNow";
 
@@ -209,12 +209,15 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   // Buffer too: the last moment before it posts that the studio controls (lib/clipping.ts).
   const campaignHeld = await holdCampaignPosts(env, client);
 
-  // Posting off (Settings, per-studio switch pausePosting): nothing new goes to Buffer, and what is
-  // waiting there comes back out to the calendar, keeping its slot. Posts due in the next ten
-  // minutes stay, since Buffer may already be sending them; read-back below still records them.
-  const paused = await postingPaused(env);
+  // Posting off (Settings, per-studio switch pausePosting) or stopped from Boss OS: nothing new goes to
+  // Buffer, and what is waiting there comes back out to the calendar, keeping its slot. Posts due in
+  // the next ten minutes stay, since Buffer may already be sending them; read-back below still records
+  // them. A switch that could not be read holds new sends only: a moment's outage must not pull back
+  // and re-send everything.
+  const stop = await postingStop(env);
+  const paused = stop !== "on";
   let pausedBack = 0;
-  if (paused) {
+  if (stop === "off" || stop === "held") {
     const soon = new Date(Date.parse(now) + 10 * 60_000).toISOString();
     const { results: queued } = await env.DB.prepare("SELECT id, buffer_post_id FROM posts WHERE status = 'in_buffer' AND scheduled_at > ?").bind(soon).all<{ id: string; buffer_post_id: string | null }>();
     for (const p of queued) {

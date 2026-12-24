@@ -3,6 +3,7 @@
 import type { Env } from "../env";
 import { getSetting, recordEvent } from "./db";
 import { readStudioRules } from "./studioRules";
+import { bossSwitch, slideHeld, type Window } from "./bossSwitch";
 import { parseUpgrades, type Upgrades } from "@shared/upgrades";
 import { checkPost, cleanTagList, type CheckResult, type CheckRules } from "@shared/postCheck";
 import { cleanLongEdit, LONG_EDIT_KEY, type LongEditChoice } from "@shared/longEdit";
@@ -15,10 +16,32 @@ export const upgradesFor = (env: Env): Upgrades => parseUpgrades(env.UPGRADES);
 export const POSTING_ON_KEY = "posting_on";
 export const APPROVED_TAGS_KEY = "approved_hashtags";
 
-/** True when this studio has the switch and the owner turned posting off. Defaults on. */
+/**
+ * What stands between a waiting post and the world, read without changing anything: "off" = the
+ * studio's own Posting switch; "held" / "unreadable" = the owner's stop in Boss OS (her studios only;
+ * an answer that cannot be read holds).
+ */
+export async function readStop(env: Env): Promise<{ state: "on" | "off" | "held" | "unreadable"; held: Window[] }> {
+  if (upgradesFor(env).pausePosting && (await getSetting<boolean>(env.DB, POSTING_ON_KEY, true)) === false) return { state: "off", held: [] };
+  return bossSwitch(env);
+}
+
+/** readStop, for a run that is about to send: a stop that has ended first moves what waited through it. */
+export async function postingStop(env: Env): Promise<"on" | "off" | "held" | "unreadable"> {
+  const { state, held } = await readStop(env);
+  if (state !== "on") return state;
+  try {
+    await slideHeld(env.DB, held);
+  } catch {
+    log.warn("switch.slide_failed");
+    return "unreadable";
+  }
+  return "on";
+}
+
+/** True when nothing new may go out. */
 export async function postingPaused(env: Env): Promise<boolean> {
-  if (!upgradesFor(env).pausePosting) return false;
-  return (await getSetting<boolean>(env.DB, POSTING_ON_KEY, true)) === false;
+  return (await postingStop(env)) !== "on";
 }
 
 export async function approvedTags(env: Env): Promise<string[]> {
