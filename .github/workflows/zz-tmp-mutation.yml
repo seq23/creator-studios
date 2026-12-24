@@ -1,0 +1,38 @@
+name: tmp mutation proof
+# One-off: the tests as built, then each guard undone and its test seen red. Never merged.
+on:
+  push:
+    branches: ['tmp/posting-switch-proof*']
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - none
+          - C1
+          - C2
+          - C3
+          - C4
+          - C5
+          - C6
+          - C7
+          - C8
+          - C9
+          - C10
+          - C11
+          - C12
+          - C13
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: python3 .github/zz_mutate.py "${{ matrix.leg }}"
