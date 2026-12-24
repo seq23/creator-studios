@@ -57,7 +57,7 @@ const plan = (pieces: PlanPiece[]): Plan => ({ studio: "sample1", brand: "pnp", 
 const DROPPED_FORMATS = new Set(["countdown", "wait-for-it"]);
 describe("every committed plan", () => {
   it("is one of the plans these checks know about", () => {
-    expect(COMMITTED).toEqual(["pnp-2026-11-21.json", "pnp-2026-12-05.json"]);
+    expect(COMMITTED).toEqual(["pnp-2026-11-21.json", "pnp-2026-12-05.json", "pnp-2027-01.json"]);
   });
   it.each(COMMITTED)("%s passes every hard rule", (f) => {
     const p = planFile(f);
