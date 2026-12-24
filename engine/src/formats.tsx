@@ -581,7 +581,7 @@ export const CarouselSlide: React.FC<PieceProps> = (p) => {
     <AbsoluteFill>
       <Photo pic={pic} dur={1} still />
       {pic.label ? (
-        <div style={{ position: "absolute", left: 56 * scale, top: width * 1.25 * 0.66, maxWidth: width * 0.66, fontFamily: BODY, fontWeight: 700, fontSize: 48 * scale, lineHeight: 1.15, color: b.colors.ink, backgroundColor: b.colors.ground, borderRadius: 14 * scale, padding: `${16 * scale}px ${28 * scale}px`, boxShadow: "0 8px 24px rgba(0,0,0,.25)", whiteSpace: "pre-line", textWrap: "balance" }}>{pic.label}</div>
+        <div style={{ position: "absolute", left: 56 * scale, top: pic.labelY !== undefined ? frameH * pic.labelY : width * 1.25 * 0.66, maxWidth: width * 0.66, fontFamily: BODY, fontWeight: 700, fontSize: 48 * scale, lineHeight: 1.15, color: b.colors.ink, backgroundColor: b.colors.ground, borderRadius: 14 * scale, padding: `${16 * scale}px ${28 * scale}px`, boxShadow: "0 8px 24px rgba(0,0,0,.25)", whiteSpace: "pre-line", textWrap: "balance" }}>{pic.label}</div>
       ) : null}
     </AbsoluteFill>
   );

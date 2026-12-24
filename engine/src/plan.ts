@@ -26,6 +26,8 @@ export interface PlanPic {
   fx?: number;
   fy?: number;
   label?: string;
+  /** Carousel only: the label's top, as a share of the height (parts.tsx Pic.labelY). */
+  labelY?: number;
 }
 
 /** The pictures that get a slide of their own, after the cover: all of them, or all but the first when the cover is "once". */

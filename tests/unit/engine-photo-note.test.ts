@@ -125,6 +125,29 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
     for (const h of slides) expect(count(h, PHOTO_NOTE)).toBe(1);
   });
 
+  it("a carousel picture can move its label off the subject (labelY)", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    const p = { ...propsFor("carousel"), pics: [{ src: "in/a.jpg" }, { src: "in/b.jpg", label: "Moved", labelY: 0.04 }], cover: "once" as const };
+    stage.frame = 0;
+    stage.config = { ...stage.config, ...SIZES.feed, durationInFrames: 1, props: p };
+    expect(renderToStaticMarkup(React.createElement(formats.Piece, { ...p, slide: 1 }))).toContain(`top:${SIZES.feed.height * 0.04}px`);
+  });
+
+  it("the end card's web address stays clear of the right-hand buttons", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    // about as wide as the brand's bold body font: 0.55 em a letter
+    const canvas = { font: "", measureText: (t: string) => ({ width: t.length * parseFloat(/(\d+(\.\d+)?)px/.exec(canvas.font)![1]) * 0.55 }) };
+    vi.stubGlobal("document", { fonts: { add: () => {} }, createElement: () => ({ getContext: () => canvas }) });
+    const p = propsFor("pov");
+    stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: 300, props: p };
+    stage.frame = 299;
+    const html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+    const url = BRANDS.pnp.ctaUrl;
+    const size = Number(new RegExp(`font-size:([\\d.]+)px[^>]*>${url.replace(/\./g, "\\.")}<`).exec(html)![1]);
+    expect(size * url.length * 0.55).toBeLessThanOrEqual(SIZES.reel.width * (1 - 2 * SAFE.right));
+    expect(size).toBeGreaterThanOrEqual(36); // still readable on a phone
+  });
+
   it.each([1, 10])("every slide of a %i-picture carousel: cover, each picture, the closing slide", async (n) => {
     const { React, renderToStaticMarkup, formats } = await engine();
     const p = { ...propsFor("carousel"), pics: pics(n) };

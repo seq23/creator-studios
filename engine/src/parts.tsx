@@ -15,6 +15,8 @@ export interface Pic {
   fy?: number;
   /** A short label some formats show ("Baby shower"). */
   label?: string;
+  /** Carousel only: where that label sits, as a share of the height, when the usual spot covers the subject. */
+  labelY?: number;
 }
 
 const handle = delayRender("brand fonts");
@@ -171,6 +173,8 @@ export const EndCard: React.FC<{ brand: Brand; line?: string }> = ({ brand, line
   const b = useIn(-4, 8);
   const c = useIn(-2, 8);
   const scale = width / 1080;
+  // the address stays clear of the platforms' right-hand buttons: centred, so both sides give up SAFE.right
+  const url = fitSize(brand.ctaUrl, BODY, 800, 62 * scale, width * (1 - 2 * SAFE.right));
   return (
     <AbsoluteFill style={{ backgroundColor: brand.colors.ground, alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 70 * scale, paddingBottom: height * 0.1 }}>
       <div style={{ opacity: a, transform: `translateY(${(1 - a) * 16}px)` }}>
@@ -179,7 +183,7 @@ export const EndCard: React.FC<{ brand: Brand; line?: string }> = ({ brand, line
       <div style={{ opacity: b, fontFamily: BODY, fontWeight: 700, fontSize: 66 * scale, color: brand.colors.ink, textAlign: "center", maxWidth: width * 0.84, lineHeight: 1.22, whiteSpace: "pre-line" }}>{line ?? brand.line}</div>
       <div style={{ opacity: c, transform: `translateY(${(1 - c) * 14}px)`, display: "flex", flexDirection: "column", alignItems: "center", gap: 30 * scale }}>
         <div style={{ backgroundColor: brand.colors.accent, color: brand.colors.ink, fontFamily: BODY, fontWeight: 800, fontSize: 70 * scale, padding: `${30 * scale}px ${60 * scale}px`, borderRadius: 18 * scale, border: `${3 * scale}px solid ${brand.colors.ink}`, boxShadow: `0 ${6 * scale}px 0 ${brand.colors.ink}` }}>{brand.cta}</div>
-        <div style={{ fontFamily: BODY, fontWeight: 800, fontSize: 62 * scale, color: brand.colors.ink }}>{brand.ctaUrl}</div>
+        <div style={{ fontFamily: BODY, fontWeight: 800, fontSize: url, color: brand.colors.ink, whiteSpace: "nowrap" }}>{brand.ctaUrl}</div>
       </div>
     </AbsoluteFill>
   );
