@@ -112,7 +112,8 @@ describe("a stop from Boss OS", () => {
 
 describe("a switch that cannot be read holds", () => {
   const bad: [string, () => Response | Promise<Response>][] = [
-    ["a server error", () => new Response("no", { status: 500 })],
+    // A good body on a bad status: only the status check can refuse it.
+    ["a server error", () => new Response('{"v":1,"post":true,"held":[]}', { status: 500 })],
     ["an unknown name", () => new Response("no", { status: 404 })],
     ["a network failure", () => Promise.reject(new Error("offline"))],
     ["a page instead of an answer", () => new Response("<html></html>")],
