@@ -29,6 +29,21 @@
     "f-rnb-105": {
       "seed": 6, "seconds": 105, "bpm": 84, "key": "A minor", "lyrics": "lyrics.txt",
       "prompt": "slow modern R&B story song, solo female lead singer, warm natural close-up voice, very clear diction, every word easy to understand, soft piano chords, finger snaps, sparse intimate verses, full drum beat and deep bass on the chorus, clean mix, vocal up front"
+    },
+    "g-halves-4": {
+      "seed": 4, "bpm": 72, "key": "A minor",
+      "halves": [{ "lyrics": "half1.txt", "seconds": 60 }, { "lyrics": "half2.txt", "seconds": 70 }],
+      "prompt": "slow modern R&B story song, solo female lead singer, warm natural close-up voice, very clear diction, every word easy to understand, soft piano chords, finger snaps, sparse intimate verses, full drum beat and deep bass on the chorus, clean mix, vocal up front"
+    },
+    "h-halves-7": {
+      "seed": 7, "bpm": 72, "key": "A minor",
+      "halves": [{ "lyrics": "half1.txt", "seconds": 60 }, { "lyrics": "half2.txt", "seconds": 70 }],
+      "prompt": "slow modern R&B story song, solo female lead singer, warm natural close-up voice, very clear diction, every word easy to understand, soft piano chords, finger snaps, sparse intimate verses, full drum beat and deep bass on the chorus, clean mix, vocal up front"
+    },
+    "i-halves-8": {
+      "seed": 8, "bpm": 72, "key": "A minor",
+      "halves": [{ "lyrics": "half1.txt", "seconds": 60 }, { "lyrics": "half2.txt", "seconds": 70 }],
+      "prompt": "slow modern R&B story song, solo female lead singer, warm natural close-up voice, very clear diction, every word easy to understand, soft piano chords, finger snaps, sparse intimate verses, full drum beat and deep bass on the chorus, clean mix, vocal up front"
     }
   }
 }

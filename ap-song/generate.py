@@ -55,50 +55,63 @@ def main():
         sys.exit("INIT_FAILED")
     loaded = time.time()
 
-    params = GenerationParams(
-        task_type="text2music",
-        caption=take["prompt"],
-        lyrics=(HERE / take["lyrics"]).read_text(),
-        vocal_language="en",
-        bpm=take["bpm"],
-        keyscale=take["key"],
-        timesignature="4",
-        duration=take["seconds"],
-        inference_steps=8,
-        shift=3.0,
-        seed=take["seed"],
-        thinking=False,
-        use_cot_metas=False,
-        use_cot_caption=False,
-        use_cot_language=False,
-    )
-    config = GenerationConfig(batch_size=1, use_random_seed=False, seeds=[take["seed"]], allow_lm_batch=False)
-    result = generate_music(dit, LLMHandler(), params, config, save_dir=None)
-    stop.set()
-    if not result.success or not result.audios or result.audios[0].get("tensor") is None:
-        print(result.status_message)
-        sys.exit(f"GENERATION_FAILED {result.error}")
+    # A take in halves: the second half is given the first as its voice reference.
+    parts = take.get("halves") or [take]
+    reference = None
+    for number, part in enumerate(parts, 1):
+        stem = f"{name}-h{number}" if len(parts) > 1 else name
+        # The maker returns None, and carries on with no voice reference, if it cannot read the file.
+        if reference and dit.process_reference_audio(reference) is None:
+            sys.exit("REFERENCE_UNREAD")
+        params = GenerationParams(
+            task_type="text2music",
+            caption=take["prompt"],
+            lyrics=(HERE / part["lyrics"]).read_text(),
+            reference_audio=reference,
+            vocal_language="en",
+            bpm=take["bpm"],
+            keyscale=take["key"],
+            timesignature="4",
+            duration=part["seconds"],
+            inference_steps=8,
+            shift=3.0,
+            seed=take["seed"],
+            thinking=False,
+            use_cot_metas=False,
+            use_cot_caption=False,
+            use_cot_language=False,
+        )
+        config = GenerationConfig(batch_size=1, use_random_seed=False, seeds=[take["seed"]], allow_lm_batch=False)
+        began = time.time()
+        result = generate_music(dit, LLMHandler(), params, config, save_dir=None)
+        if not result.success or not result.audios or result.audios[0].get("tensor") is None:
+            print(result.status_message)
+            sys.exit(f"GENERATION_FAILED {result.error}")
 
-    audio = result.audios[0]["tensor"]
-    rate = result.audios[0].get("sample_rate", 48000)
-    sf.write(out_dir / f"{name}.flac", audio.numpy().T, rate, subtype="PCM_24")
-    meta = {
-        "take": name,
-        **take,
-        "model": "acestep-v15-turbo, no planner model, CPU float32",
-        "code": cfg["code"],
-        "weights": cfg["weights"],
-        "steps": 8,
-        "shift": 3.0,
-        "made_utc": time.strftime("%Y-%m-%d %H:%M", time.gmtime()),
-        "audio_seconds": round(audio.shape[-1] / rate, 2),
-        "load_seconds": round(loaded - started),
-        "make_seconds": round(time.time() - loaded),
-        "peak_ram_plus_swap_gb": round(max(peak["ram_plus_swap"], status_gb("VmHWM")), 1),
-        "peak_swap_gb": round(peak["swap"], 1),
-    }
-    (out_dir / f"{name}.json").write_text(json.dumps(meta, indent=1))
-    print("RESULT " + json.dumps(meta))
+        audio = result.audios[0]["tensor"]
+        rate = result.audios[0].get("sample_rate", 48000)
+        sf.write(out_dir / f"{stem}.flac", audio.numpy().T, rate, subtype="PCM_24")
+        meta = {
+            "take": stem,
+            **{key: value for key, value in take.items() if key != "halves"},
+            **part,
+            "voice_reference": Path(reference).name if reference else None,
+            "model": "acestep-v15-turbo, no planner model, CPU float32",
+            "code": cfg["code"],
+            "weights": cfg["weights"],
+            "steps": 8,
+            "shift": 3.0,
+            "made_utc": time.strftime("%Y-%m-%d %H:%M", time.gmtime()),
+            "audio_seconds": round(audio.shape[-1] / rate, 2),
+            "load_seconds": round(loaded - started),
+            "make_seconds": round(time.time() - began),
+            "peak_ram_plus_swap_gb": round(max(peak["ram_plus_swap"], status_gb("VmHWM")), 1),
+            "peak_swap_gb": round(peak["swap"], 1),
+        }
+        (out_dir / f"{stem}.json").write_text(json.dumps(meta, indent=1))
+        print("RESULT " + json.dumps(meta))
+        reference = str((out_dir / f"{stem}.flac").resolve())
+    stop.set()
 
 
 if __name__ == "__main__":
