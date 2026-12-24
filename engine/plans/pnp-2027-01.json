@@ -25,7 +25,8 @@
   "valentine-hotel-window.jpg": "A real photograph of a modern upscale hotel room at blue hour, warm bedside lamps, taken from the foot of the bed. A king bed with crisp white bedding, a large heart outline of red rose petals in the middle of the bed, a cluster of shiny red heart balloons floating at one side, two LED pillar candles on the nightstand with steady warm glow, a big window showing city lights behind.",
   "birthday-morning.jpg": "A real photograph of a bedroom decorated for a birthday in bright morning sunlight, taken from the doorway. A neatly made bed with a mustard yellow throw and one wrapped gift box, the ceiling filled with floating teal, white and gold balloons with long ribbons hanging down, more balloons resting on the wooden floor around the bed, sheer curtains at a sunny window.",
   "floor-date-night.jpg": "A real photograph of a living room floor set for a date night at home, warm low light, taken from standing height looking down slightly. A low wooden table set for two with plates, two glasses and a small vase of red roses, large rust and cream floor cushions on both sides on a woven rug, red rose petals around the table, LED pillar candles with steady warm glow grouped on the floor.",
-  "shower-chair.jpg": "A real photograph of a living room set for a baby shower, soft warm afternoon light, taken at standing height. One high-back cream velvet armchair in the centre, a full balloon arch of sage green, cream and gold balloons framing the chair, a small side table with white flowers, a stack of wrapped gifts in cream paper with green ribbon on the floor beside the chair."
+  "shower-chair.jpg": "A real photograph of a living room set for a baby shower, soft warm afternoon light, taken at standing height. One high-back cream velvet armchair in the centre, a full balloon arch of sage green, cream and gold balloons framing the chair, a small side table with white flowers, a stack of wrapped gifts in cream paper with green ribbon on the floor beside the chair.",
+  "valentine-bed.jpg": "A real photograph of an upscale hotel room at night set for Valentine's, warm amber lamp light, taken from the foot of the bed at standing height. A king bed with crisp white bedding, one large solid heart of deep red rose petals in the middle of the frame on the duvet, smooth empty white duvet in the foreground below it, red heart balloons with ribbons floating against the ceiling, two LED pillar candles with steady warm glow on the nightstands only, nothing else on the bed."
  },
  "pieces": [
   {
@@ -136,12 +137,13 @@
      "fx": 0.56
     },
     {
-     "src": "real:baby-shower-table-setting.jpg",
+     "src": "real:baby-shower-table-setting-soft.jpg",
      "label": "And a table to match",
+     "labelY": 0.04,
      "fx": 0.4
     }
    ],
-   "hook": "A baby shower\nwith a view",
+   "hook": "Her shower,\nspelled out",
    "captions": {
     "tiktok": "Our real setup: BABY blocks, balloons, fresh blooms and a set table. Tell us your shower date: porchandparty901.com/request #babyshower #memphis",
     "instagram": "Our real setup: BABY blocks, balloons, blue and white blooms and a table set for your people. Planning a shower in the Memphis area? Tell us your shower date: porchandparty901.com/request #babyshower #memphis",
@@ -190,9 +192,7 @@
    "music": "slow-glow",
    "pics": [
     {
-     "src": "ai:celebrations/romantic-bedroom-experience.jpg",
-     "fx": 0.37,
-     "fy": 0.55
+     "src": "gen:valentine-bed.jpg"
     }
    ],
    "hook": "POV: you open\nthe hotel room door",
@@ -200,7 +200,7 @@
     "What we can set up for you."
    ],
    "captions": {
-    "tiktok": "What we can set up for you: the petals, the balloons, the glow, all done before you walk in. Valentine's is Sunday, Feb 14. Check your date: porchandparty901.com/request #valentines #memphis",
+    "tiktok": "What we can set up for you: petals on the bed, heart balloons overhead and a soft glow, ready when you walk in. Valentine's is Sunday, Feb 14. Check your date: porchandparty901.com/request #valentines #memphis",
     "instagram": "What we can set up for you: a hotel room with petals, balloons and a soft glow, done before you walk in. Valentine's Day is Sunday, February 14. Check your date: porchandparty901.com/request #valentines #memphis",
     "facebook": "What we can set up for you: a hotel room with rose petals, balloons and a soft glow, done before you walk in. Valentine's Day is Sunday, February 14. Check your date: porchandparty901.com/request"
    }
