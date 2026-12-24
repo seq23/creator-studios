@@ -261,6 +261,40 @@ describe("Posting on switch (pausePosting)", () => {
     await bufferSync(env, { force: true });
     expect(posts().find((p) => p.id === "pst_a")!.status).toBe("in_buffer");
   });
+
+  it("a pause with a return day sends nothing before it, then sends by itself; her own tap clears the day", async () => {
+    env = makeEnv(only("pausePosting"));
+    resetFakeBuffer();
+    await saveConnection(env, "buffer", "good-key-000000", "ok", {});
+    await seedClips(1);
+    raw.exec(`INSERT INTO posts (id, clip_id, platform, scheduled_at) VALUES ('pst_a', 'clp_0', 'tiktok', '${new Date(Date.now() + 3 * 3600_000).toISOString()}')`);
+    const day = (shift: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date(Date.now() + shift * DAY));
+    const back = (value: string) => raw.prepare("INSERT INTO settings (key, value) VALUES ('posting_back_on', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(value);
+    const says = async () => (await call<{ posting_on: boolean; posting_back_on: string | null }>("GET", "/api/settings")).json;
+    const status = async () => {
+      await bufferSync(env, { force: true });
+      return posts().find((p) => p.id === "pst_a")!.status;
+    };
+    raw.exec("INSERT INTO settings (key, value) VALUES ('posting_on', 'false') ON CONFLICT(key) DO UPDATE SET value = 'false'");
+
+    back(JSON.stringify(day(2)));
+    expect(await says()).toMatchObject({ posting_on: false, posting_back_on: day(2) });
+    expect(await status()).toBe("planned");
+    // A day that cannot be read never turns posting on.
+    for (const bad of ['"soon"', "{broken", "20261228"]) {
+      back(bad);
+      expect(await says()).toMatchObject({ posting_on: false, posting_back_on: null });
+    }
+    expect(await status()).toBe("planned");
+
+    back(JSON.stringify(day(0)));
+    expect(await says()).toMatchObject({ posting_on: true, posting_back_on: null });
+    expect(await status()).toBe("in_buffer");
+
+    // Turned off by hand after that day: it stays off.
+    await call("PATCH", "/api/settings", { posting_on: false });
+    expect(await says()).toMatchObject({ posting_on: false, posting_back_on: null });
+  });
 });
 
 describe("the check runs right before Buffer (postCheck)", () => {

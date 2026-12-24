@@ -284,6 +284,8 @@ export interface SettingsShape {
   upgrades: import("./upgrades").Upgrades;
   /** Posting on (upgrades.pausePosting): false = nothing goes out, every slot kept. Defaults on. */
   posting_on: boolean;
+  /** Paused with a return day ("YYYY-MM-DD"): posting starts again by itself then. Null = no day set. */
+  posting_back_on: string | null;
   /** Held from outside this studio: stopped in Boss OS, or its switch could not be read. Null = not held. */
   posting_hold: "held" | "unreadable" | null;
   /** The brand's approved hashtags (upgrades.postCheck). Empty = any tag that is not generic. */

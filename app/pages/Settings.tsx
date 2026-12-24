@@ -95,7 +95,7 @@ export function Settings() {
                   label={draft.posting_on !== false && draft.posting_hold ? "Your own posting switch" : "Posting on"}
                   hint={draft.posting_on !== false && draft.posting_hold === "held" ? "Stopped from Boss OS: nothing new goes out until it is started again there, whatever this switch says. Every post keeps its place in line."
                     : draft.posting_on !== false && draft.posting_hold === "unreadable" ? "Waiting: the Boss OS stop switch could not be checked, so nothing new goes out until it can, whatever this switch says."
-                    : draft.posting_on === false ? "Paused. Nothing new goes out to TikTok, Instagram or YouTube. Posts loaded into Buffer came back to your calendar and wait there. Turn it on and they go out again." : "On = posts go out on their own at their times. Turn it off to stop all posting at once; nothing is lost."}
+                    : draft.posting_on === false ? `${draft.posting_back_on ? `Paused until ${new Date(`${draft.posting_back_on}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}, then it turns on by itself.` : "Paused."} Nothing new goes out to TikTok, Instagram or YouTube. Posts loaded into Buffer came back to your calendar and wait there. Turn it on and they go out again.` : "On = posts go out on their own at their times. Turn it off to stop all posting at once; nothing is lost."}
                   checked={draft.posting_on !== false}
                   onChange={(v) => owner && save({ posting_on: v })}
                 />

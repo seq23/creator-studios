@@ -3,6 +3,7 @@
 import type { Env } from "../env";
 import { getSetting, recordEvent } from "./db";
 import { readStudioRules } from "./studioRules";
+import { localDate } from "../domain/sync";
 import { bossSwitch, slideHeld, type Window } from "./bossSwitch";
 import { log } from "./log";
 import { parseUpgrades, type Upgrades } from "@shared/upgrades";
@@ -15,7 +16,17 @@ export const upgradesFor = (env: Env): Upgrades => parseUpgrades(env.UPGRADES);
 
 /** Settings keys these switches use (owner choices: written only by the owner, never by a deploy). */
 export const POSTING_ON_KEY = "posting_on";
+/** The day a pause ends by itself ("YYYY-MM-DD", the studio's own days). Any tap of the switch clears it. */
+export const POSTING_BACK_ON_KEY = "posting_back_on";
 export const APPROVED_TAGS_KEY = "approved_hashtags";
+
+/** The studio's own Posting switch: off until its return day, if it has one. A return day that cannot be read leaves it off. */
+export async function ownPosting(env: Env): Promise<{ on: boolean; backOn: string | null }> {
+  if (!upgradesFor(env).pausePosting || (await getSetting<boolean>(env.DB, POSTING_ON_KEY, true)) !== false) return { on: true, backOn: null };
+  const day = await getSetting<unknown>(env.DB, POSTING_BACK_ON_KEY, null);
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return { on: false, backOn: null };
+  return localDate(new Date().toISOString(), env.AUDIENCE_TIMEZONE) >= day ? { on: true, backOn: null } : { on: false, backOn: day };
+}
 
 /**
  * What stands between a waiting post and the world, read without changing anything: "off" = the
@@ -23,7 +34,7 @@ export const APPROVED_TAGS_KEY = "approved_hashtags";
  * an answer that cannot be read holds).
  */
 export async function readStop(env: Env): Promise<{ state: "on" | "off" | "held" | "unreadable"; held: Window[] }> {
-  if (upgradesFor(env).pausePosting && (await getSetting<boolean>(env.DB, POSTING_ON_KEY, true)) === false) return { state: "off", held: [] };
+  if (!(await ownPosting(env)).on) return { state: "off", held: [] };
   return bossSwitch(env);
 }
 
