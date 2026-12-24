@@ -50,6 +50,8 @@ import { brandExamples } from "./routes/brandExamples";
 import { ops } from "./routes/ops";
 import { clipping } from "./routes/clipping";
 import { runCron } from "./crons/index";
+import { switchUrl } from "./lib/bossSwitch";
+import { readStop } from "./lib/upgrades";
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
@@ -63,6 +65,16 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/healthz", (c) => c.json({ ok: true, fake: fakeServices(c.env), env: envName(c.env), studio: studioSlug(c.env), login: "code", build: c.env.BUILD_SHA ?? "" }));
+
+// Boss OS's On and off page asks each of the owner's studios what it is doing: one state word, no data.
+app.get("/api/posting-switch", async (c) => {
+  if (!switchUrl(c.env)) return c.json({ error: "not found" }, 404);
+  const { state } = await readStop(c.env);
+  const word = state === "off" ? "held" : state;
+  c.header("x-posting-switch", word);
+  c.header("Cache-Control", "no-store");
+  return c.json({ posting: word });
+});
 
 // ROUTE LEDGER (collision slot): every route module is mounted here, one line each.
 // scripts/validators/routes-mounted.mjs checks that every file in worker/routes is mounted.

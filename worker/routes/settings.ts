@@ -13,7 +13,7 @@ import { cleanSound, soundSettings, type SoundSettings } from "@shared/sound";
 import { cleanRules, rulesProblem } from "@shared/studioRules";
 import { defaultStudioRules, readStudioRules } from "../lib/studioRules";
 import { stream } from "./media";
-import { APPROVED_TAGS_KEY, approvedTags, POSTING_ON_KEY, readLongEdit, readVoiceMode, upgradesFor } from "../lib/upgrades";
+import { APPROVED_TAGS_KEY, approvedTags, POSTING_ON_KEY, readLongEdit, readStop, readVoiceMode, upgradesFor } from "../lib/upgrades";
 import { cleanLongEdit, LONG_EDIT_DEFAULT, LONG_EDIT_KEY } from "@shared/longEdit";
 import { cleanVoiceMode, VOICE_MODE_KEY } from "@shared/voiceMode";
 import { cleanTagList } from "@shared/postCheck";
@@ -53,6 +53,7 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
     weekly_caps, buffer_plan, runway_threshold_weeks, notify_emails: emails, posting_slots_source, features, recycle_cooldown_days, helper_email, audience_timezone: env.AUDIENCE_TIMEZONE, sound: await readSound(env),
     upgrades,
     posting_on: true,
+    posting_hold: null,
     approved_hashtags: [],
     digest_hour: DEFAULT_DIGEST_HOUR,
     digest_days: DEFAULT_DIGEST_DAYS,
@@ -66,12 +67,14 @@ export async function readSettings(env: Env): Promise<SettingsShape> {
   // The phase 1 settings are read only where the studio has their switch, so a studio without them
   // reads exactly what it read before.
   if (!upgrades.pausePosting && !upgrades.postCheck && !upgrades.emailDigest) return base;
-  const [posting_on, approved_hashtags, digest] = await Promise.all([
+  const [posting_on, approved_hashtags, digest, stop] = await Promise.all([
     upgrades.pausePosting ? getSetting<boolean>(env.DB, POSTING_ON_KEY, true) : true,
     upgrades.postCheck ? approvedTags(env) : [],
     upgrades.emailDigest ? readDigestSchedule(env) : { hour: DEFAULT_DIGEST_HOUR, days: DEFAULT_DIGEST_DAYS },
+    readStop(env),
   ]);
-  return { ...base, posting_on: posting_on !== false, approved_hashtags, digest_hour: digest.hour, digest_days: digest.days };
+  const posting_hold = stop.state === "held" || stop.state === "unreadable" ? stop.state : null;
+  return { ...base, posting_hold, posting_on: posting_on !== false, approved_hashtags, digest_hour: digest.hour, digest_days: digest.days };
 }
 
 settings.get("/", async (c) => c.json(await readSettings(c.env)));

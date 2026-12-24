@@ -37,6 +37,8 @@ export interface Env {
   HOST_KEYS?: string;
   /** "host-first": the host's OpenRouter key first, her pasted key as the backup (registry openrouterOrder; worker/lib/hostKeys.ts hostFirst). Else her pasted key wins. */
   OPENROUTER_ORDER?: string;
+  /** The owner's studios only: the address of this studio's Boss OS stop switch (registry bossSwitch; worker/lib/bossSwitch.ts). */
+  BOSS_SWITCH?: string;
   /** Hugging Face token for realistic motion (Setup → Realistic motion, or a Worker secret). */
   HF_TOKEN?: string;
   /** A free Google AI Studio key: Gemini Flash goes first in the jobs when set and the studio's pinnedModels upgrade is on (worker/lib/models.ts). */

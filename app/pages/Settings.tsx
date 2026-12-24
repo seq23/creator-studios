@@ -92,8 +92,10 @@ export function Settings() {
               <Card>
                 {/* The studio-wide stop (phase 1): off = nothing new goes out anywhere; Buffer gives back what it holds. */}
                 <Switch
-                  label="Posting on"
-                  hint={draft.posting_on === false ? "Paused. Nothing new goes out to TikTok, Instagram or YouTube. Posts loaded into Buffer came back to your calendar and wait there. Turn it on and they go out again." : "On = posts go out on their own at their times. Turn it off to stop all posting at once; nothing is lost."}
+                  label={draft.posting_on !== false && draft.posting_hold ? "Your own posting switch" : "Posting on"}
+                  hint={draft.posting_on !== false && draft.posting_hold === "held" ? "Stopped from Boss OS: nothing new goes out until it is started again there, whatever this switch says. Every post keeps its place in line."
+                    : draft.posting_on !== false && draft.posting_hold === "unreadable" ? "Waiting: the Boss OS stop switch could not be checked, so nothing new goes out until it can, whatever this switch says."
+                    : draft.posting_on === false ? "Paused. Nothing new goes out to TikTok, Instagram or YouTube. Posts loaded into Buffer came back to your calendar and wait there. Turn it on and they go out again." : "On = posts go out on their own at their times. Turn it off to stop all posting at once; nothing is lost."}
                   checked={draft.posting_on !== false}
                   onChange={(v) => owner && save({ posting_on: v })}
                 />

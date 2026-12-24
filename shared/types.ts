@@ -284,6 +284,8 @@ export interface SettingsShape {
   upgrades: import("./upgrades").Upgrades;
   /** Posting on (upgrades.pausePosting): false = nothing goes out, every slot kept. Defaults on. */
   posting_on: boolean;
+  /** Held from outside this studio: stopped in Boss OS, or its switch could not be read. Null = not held. */
+  posting_hold: "held" | "unreadable" | null;
   /** The brand's approved hashtags (upgrades.postCheck). Empty = any tag that is not generic. */
   approved_hashtags: string[];
   /** The one digest email (upgrades.emailDigest): the local hour it goes, and Mondays (the default) or every day. */

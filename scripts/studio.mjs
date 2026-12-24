@@ -172,6 +172,8 @@ export function envBlock(s, themes) {
       // "host-first": the host's OpenRouter key first, her pasted key the backup (registry openrouterOrder,
       // pinned per studio by validator host-keys-host-only). Always present; anything else = her pasted key wins.
       OPENROUTER_ORDER: s.kind === "host-accounts" && s.openrouterOrder === "host-first" ? "host-first" : "pasted-first",
+      // The owner's own studios ask her Boss OS stop switches before anything goes out (worker/lib/bossSwitch.ts).
+      ...(s.bossSwitch ? { BOSS_SWITCH: s.bossSwitch } : {}),
       STUDIO_THEME: JSON.stringify(themeFor(s, themes)),
       FAKE_SERVICES: "0",
       PUBLIC_BASE_URL: s.url,
