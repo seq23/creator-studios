@@ -1,0 +1,31 @@
+name: tmp settings pictures
+# One-off: the Settings posting card at phone and desktop sizes. Never merged.
+on:
+  push:
+    branches: ['tmp/posting-switch-proof*']
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npx playwright test zz-shots --project=phone --project=desktop
+        env:
+          SESSION_SECRET: ci-session-secret
+          SECRETS_KEY: 3Azr0CP6a687IwEqn9ZTM7gF9VgieHdcyXDvKd9Yo24=
+          JOB_SHARED_SECRET: ci-job-secret
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zz-shots
+          path: zz-shots
+          retention-days: 3
