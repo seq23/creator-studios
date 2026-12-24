@@ -28,7 +28,7 @@ function makeEnv(name: string | undefined): Env {
     DB: d.DB, FILES: memoryR2().FILES, ASSETS: { fetch: async () => new Response("") }, APP_NAME: "Demo Studio",
     OWNER_EMAIL: "owner@studio.example", STUDIO_SLUG: "demo", FAKE_SERVICES: "1", PUBLIC_BASE_URL: BASE,
     AUDIENCE_TIMEZONE: "America/Chicago", SESSION_SECRET: "s", SECRETS_KEY: "YcLVEjArFviauClfN6thsYumeyr3wqfUT9D2VnMNTm0=",
-    JOB_SHARED_SECRET: "j", UPGRADES: JSON.stringify({ pausePosting: true }), BOSS_SWITCH: name,
+    JOB_SHARED_SECRET: "j", UPGRADES: JSON.stringify({ pausePosting: true }), BOSS_SWITCH: name && URL_OF(name),
   } as unknown as Env;
 }
 
@@ -61,17 +61,17 @@ async function oneClip() {
 const postA = () => raw.prepare("SELECT status, buffer_post_id FROM posts WHERE id = 'pst_a'").get() as { status: string; buffer_post_id: string | null };
 
 describe("which studios ask", () => {
-  it("only the owner's two studios carry a Boss OS name", () => {
+  it("only the owner's two studios carry a Boss OS address", () => {
     const named = Object.fromEntries(
       readdirSync("studios").filter((f) => f.endsWith(".json") && f !== "themes.json")
         .map((f) => JSON.parse(readFileSync(`studios/${f}`, "utf8")) as { slug: string; bossSwitch?: string })
         .filter((s) => s.bossSwitch).map((s) => [s.slug, s.bossSwitch]),
     );
-    expect(named).toEqual({ clips: "clips-studio", sample1: "pnp-studio" });
-    expect(readFileSync("wrangler.jsonc", "utf8").match(/"BOSS_SWITCH": "[a-z-]+"/g)).toEqual([`"BOSS_SWITCH": "clips-studio"`, `"BOSS_SWITCH": "pnp-studio"`]);
+    expect(named).toEqual({ clips: URL_OF("clips-studio"), sample1: URL_OF("pnp-studio") });
+    expect(readFileSync("wrangler.jsonc", "utf8").match(/"BOSS_SWITCH": "[^"]+"/g)).toEqual([`"BOSS_SWITCH": "${URL_OF("clips-studio")}"`, `"BOSS_SWITCH": "${URL_OF("pnp-studio")}"`]);
   });
 
-  it("a studio with no name never calls Boss OS and is never held by it", async () => {
+  it("a studio with no address never calls Boss OS and is never held by it", async () => {
     env = makeEnv(undefined);
     const asked = boss(says(false));
     await oneClip();

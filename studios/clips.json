@@ -6,7 +6,7 @@
   "ownerName": "",
   "_ownerEmail": "Never in this file (public repo). Set at deploy time from the 0600 file <secrets dir>/clips/OWNER_EMAIL by `npm run studio:create clips` (README \"Owner email\").",
   "_why": "The host's own clipping studio (owner, 11 Dec 2026: \"do it for me for clipping\"; spry brain: clipping is for making money, one master switch, off until she starts her clipping career). Clipping is on as a feature but not running (running false): nothing is found, cut or posted until she taps the switch on the Clipping tab.",
-  "bossSwitch": "clips-studio",
+  "bossSwitch": "https://boss.sequoiataylor.com/api/public/posting/clips-studio",
   "theme": "slate",
   "kind": "host-accounts",
   "_hostAccounts": "The host's own studio, so its AI writing (the host's OpenRouter, free models only: the moment picker and the buyer read) and studio email run on the host's accounts, plus the host's job runner. Only the keys in hostKeys; validator host-keys-host-only pins the list. Everything else (Buffer and the channels) is pasted on Setup.",

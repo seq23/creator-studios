@@ -37,7 +37,7 @@ export interface Env {
   HOST_KEYS?: string;
   /** "host-first": the host's OpenRouter key first, her pasted key as the backup (registry openrouterOrder; worker/lib/hostKeys.ts hostFirst). Else her pasted key wins. */
   OPENROUTER_ORDER?: string;
-  /** The owner's studios only: the name Boss OS's stop switches know this studio by (registry bossSwitch; worker/lib/bossSwitch.ts). */
+  /** The owner's studios only: the address of this studio's Boss OS stop switch (registry bossSwitch; worker/lib/bossSwitch.ts). */
   BOSS_SWITCH?: string;
   /** Hugging Face token for realistic motion (Setup → Realistic motion, or a Worker secret). */
   HF_TOKEN?: string;

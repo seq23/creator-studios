@@ -1,10 +1,9 @@
 // The owner's stop switches in Boss OS (24 Dec 2026). Only her own studios ask: a studio whose registry
-// entry has no bossSwitch name (var BOSS_SWITCH) never calls Boss OS and is never held by it. Protocol: GET /api/public/posting/<name> →
+// entry has no bossSwitch address (var BOSS_SWITCH) never calls Boss OS and is never held by it. The address lives only in her own
+// studios' registry entries, so a client studio's code names nobody. Protocol: GET <BOSS_SWITCH> →
 // { v: 1, post, held: [[fromDay, toDay | null], ...] } in Chicago days. An answer that cannot be read holds.
 import type { Env } from "../env";
 import { zonedToUtc } from "../domain/slotting";
-
-const SWITCH_ROOT = "https://boss.sequoiataylor.com/api/public/posting/";
 
 /** The first day this studio listens to Boss OS. A stop window that opened earlier counts from here. */
 export const OBEYS_FROM = "2026-12-24";
@@ -12,18 +11,18 @@ export const OBEYS_FROM = "2026-12-24";
 export type Window = [string, string | null];
 export type BossSwitch = { state: "on" | "held" | "unreadable"; held: Window[] };
 
-/** The name Boss OS knows this studio by (registry bossSwitch). */
-export const switchName = (env: Env): string | null => env.BOSS_SWITCH || null;
+/** Where this studio asks Boss OS about its stop switch (registry bossSwitch). */
+export const switchUrl = (env: Env): string | null => env.BOSS_SWITCH || null;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isWindow = (w: unknown): w is Window =>
   Array.isArray(w) && w.length === 2 && typeof w[0] === "string" && DAY.test(w[0]) && (w[1] === null || (typeof w[1] === "string" && DAY.test(w[1])));
 
 export async function bossSwitch(env: Env, timeoutMs = 3000): Promise<BossSwitch> {
-  const name = switchName(env);
-  if (!name) return { state: "on", held: [] };
+  const url = switchUrl(env);
+  if (!url) return { state: "on", held: [] };
   try {
-    const res = await fetch(SWITCH_ROOT + name, { signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return { state: "unreadable", held: [] };
     const body = (await res.json()) as { v?: unknown; post?: unknown; held?: unknown };
     if (body?.v !== 1 || typeof body.post !== "boolean" || !Array.isArray(body.held) || !body.held.every(isWindow)) return { state: "unreadable", held: [] };

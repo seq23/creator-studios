@@ -50,7 +50,7 @@ import { brandExamples } from "./routes/brandExamples";
 import { ops } from "./routes/ops";
 import { clipping } from "./routes/clipping";
 import { runCron } from "./crons/index";
-import { switchName } from "./lib/bossSwitch";
+import { switchUrl } from "./lib/bossSwitch";
 import { readStop } from "./lib/upgrades";
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -68,7 +68,7 @@ app.get("/healthz", (c) => c.json({ ok: true, fake: fakeServices(c.env), env: en
 
 // Boss OS's On and off page asks each of the owner's studios what it is doing: one state word, no data.
 app.get("/api/posting-switch", async (c) => {
-  if (!switchName(c.env)) return c.json({ error: "not found" }, 404);
+  if (!switchUrl(c.env)) return c.json({ error: "not found" }, 404);
   const { state } = await readStop(c.env);
   const word = state === "off" ? "held" : state;
   c.header("x-posting-switch", word);
