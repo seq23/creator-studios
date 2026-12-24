@@ -111,6 +111,20 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
     }
   });
 
+  it("a cover-once carousel shows its first picture on the cover only, with the wordmark on the right", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    const two = [{ src: "in/cover-only.jpg" }, { src: "in/second.jpg" }];
+    const p = { ...propsFor("carousel"), pics: two, cover: "once" as const };
+    expect(formats.carouselSlides(p)).toBe(3);
+    stage.frame = 0;
+    stage.config = { ...stage.config, ...SIZES.feed, durationInFrames: 1, props: p };
+    const slides = [0, 1, 2].map((slide) => renderToStaticMarkup(React.createElement(formats.Piece, { ...p, slide })));
+    expect(slides.map((h) => h.includes("cover-only.jpg"))).toEqual([true, false, false]);
+    expect(slides.map((h) => h.includes("second.jpg"))).toEqual([false, true, false]);
+    expect(slides[0]).not.toContain("position:absolute;left:56px;bottom:");
+    for (const h of slides) expect(count(h, PHOTO_NOTE)).toBe(1);
+  });
+
   it.each([1, 10])("every slide of a %i-picture carousel: cover, each picture, the closing slide", async (n) => {
     const { React, renderToStaticMarkup, formats } = await engine();
     const p = { ...propsFor("carousel"), pics: pics(n) };

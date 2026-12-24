@@ -4,6 +4,7 @@ import React from "react";
 import { AbsoluteFill, Audio, Img, interpolate, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { BRANDS, BODY, DISPLAY, DISPLAY_VARIATION, FPS, photoNoteLayout, type Brand, type SizeId } from "./brand";
 import type { FormatId } from "./library";
+import { carouselSlides, slidePics } from "./plan";
 import { Badge, EndCard, Headline, HookY, Line, Mark, Photo, PhotoNote, Wordmark, useIn, useSafe, type Pic } from "./parts";
 
 export interface Spot {
@@ -76,8 +77,7 @@ function bodyBeats(p: PieceProps): number {
 }
 
 export const durationFrames = (p: PieceProps): number => (p.format === "carousel" ? 1 : (bodyBeats(p) + END) * beat(p.bpm));
-/** Carousel slides: a cover, one per picture, and the closing slide. */
-export const carouselSlides = (p: PieceProps): number => p.pics.length + 2;
+export { carouselSlides };
 
 const Music: React.FC<{ src: string | null; total: number }> = ({ src, total }) => {
   if (!src) return null;
@@ -569,13 +569,13 @@ export const CarouselSlide: React.FC<PieceProps> = (p) => {
           <div style={{ backgroundColor: b.colors.ink, color: b.colors.ground, fontFamily: DISPLAY, fontVariationSettings: DISPLAY_VARIATION, fontWeight: 800, fontSize: 80 * scale, lineHeight: 1.04, letterSpacing: "-0.01em", padding: `${22 * scale}px ${30 * scale}px ${26 * scale}px`, borderRadius: 18 * scale, whiteSpace: "pre-line", textWrap: "balance", boxShadow: "0 12px 30px rgba(0,0,0,.25)" }}>{p.hook}</div>
         </div>
         <div style={{ position: "absolute", right: 56 * scale, bottom: rowBottom, fontFamily: BODY, fontWeight: 800, fontSize: 36 * scale, color: b.colors.ink, backgroundColor: b.colors.tag, borderRadius: 999, padding: `${12 * scale}px ${28 * scale}px`, border: `3px solid ${b.colors.ink}` }}>Swipe ›</div>
-        <div style={{ position: "absolute", left: 56 * scale, bottom: rowBottom, backgroundColor: b.colors.ground, borderRadius: 999, padding: `${10 * scale}px ${24 * scale}px` }}>
+        <div style={{ position: "absolute", ...(p.cover === "once" ? { right: 56 * scale, bottom: rowBottom + 92 * scale } : { left: 56 * scale, bottom: rowBottom }), backgroundColor: b.colors.ground, borderRadius: 999, padding: `${10 * scale}px ${24 * scale}px` }}>
           <Wordmark brand={b} size={40 * scale} />
         </div>
       </AbsoluteFill>
     );
   }
-  const pic = p.pics[i - 1];
+  const pic = slidePics(p)[i - 1];
   // the label sits about 72% down, inside the left two-thirds (clear of the platforms' buttons and caption)
   return (
     <AbsoluteFill>

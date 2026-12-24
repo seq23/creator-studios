@@ -1,0 +1,384 @@
+{
+ "_why": "January 2027 set, 29 Dec to 29 Jan. Every piece is held for the owner's OK (hold: true). No Christmas or New Year's Eve pushes, no porches, no grazing tables. Real photos are the two baby shower shots never posted before; the banner's misspelled word is retouched in the copy under january-2027/real.",
+ "studio": "sample1",
+ "brand": "pnp",
+ "tz": "America/Chicago",
+ "hold": true,
+ "window": [
+  17,
+  21
+ ],
+ "mix": true,
+ "cta": "porchandparty901.com/request",
+ "sources": {
+  "real": "~/Work/pnp/january-2027/real",
+  "ai": "~/GitHub/p-n-p/assets/img",
+  "gen": "~/Work/pnp/january-2027/generated"
+ },
+ "generate": {
+  "birthday-dining.jpg": "A real photograph of a finished adult birthday dinner in the dining room of a Memphis home, warm evening lamp light, taken standing at the foot of the table. A dark wood dining table with a cream runner, gold-rimmed plates and one round two-tier cream cake on a gold stand in the middle. Above the far end of the table hangs one full balloon garland of matte black, cream and gold balloons against a deep olive green wall.",
+  "proposal-living-room.jpg": "A real photograph of a living room at home set for a marriage proposal at night, warm low light, taken from the doorway at standing height. On the wooden floor a wide path of deep red rose petals leads to one round arch covered in white roses and green leaves standing before a window with long charcoal curtains. Short LED pillar candles in clear glass with steady warm glow line both sides of the petal path.",
+  "game-night-four.jpg": "A real photograph of a cozy living room at night ready for game night, warm lamp light, taken at standing height. In the middle of a patterned rug stands one giant wooden four-in-a-row game, four feet tall, an upright pale wood panel with a neat grid of seven columns and six rows of round holes on wooden feet, some holes filled with round red discs and round yellow discs. A tan leather couch and a floor lamp behind it.",
+  "anniversary-table.jpg": "A real photograph of a small round dining table set for two beside a tall window in a Memphis apartment at dusk, warm low light. White linen tablecloth, two white plates with folded napkins, two empty wine glasses, one low vase of deep red roses in the middle, three LED pillar candles with steady warm glow, red rose petals scattered on the wooden floor around the two chairs.",
+  "gender-reveal.jpg": "A real photograph of a living room decorated for a gender reveal party, soft warm daylight, taken at standing height from a few steps back. In the middle of the floor sits one large plain glossy white cube box tied with a wide gold ribbon. On its left stands a tall cluster of rich rose pink balloons and on its right a tall cluster of rich royal blue balloons, against a plain warm white wall with wood floor.",
+  "card-table-night.jpg": "A real photograph of a square folding card table with a green felt top in a warm dining room at night, lamp light, taken from above the chair backs. On the table lie a fan of large plain solid red, blue, green and yellow playing cards, one handheld wireless microphone with a purple grip, four glasses of iced tea and a bowl of popcorn. Four cushioned chairs around the table, a brick wall behind.",
+  "valentine-hotel-window.jpg": "A real photograph of a modern upscale hotel room at blue hour, warm bedside lamps, taken from the foot of the bed. A king bed with crisp white bedding, a large heart outline of red rose petals in the middle of the bed, a cluster of shiny red heart balloons floating at one side, two LED pillar candles on the nightstand with steady warm glow, a big window showing city lights behind.",
+  "birthday-morning.jpg": "A real photograph of a bedroom decorated for a birthday in bright morning sunlight, taken from the doorway. A neatly made bed with a mustard yellow throw and one wrapped gift box, the ceiling filled with floating teal, white and gold balloons with long ribbons hanging down, more balloons resting on the wooden floor around the bed, sheer curtains at a sunny window.",
+  "floor-date-night.jpg": "A real photograph of a living room floor set for a date night at home, warm low light, taken from standing height looking down slightly. A low wooden table set for two with plates, two glasses and a small vase of red roses, large rust and cream floor cushions on both sides on a woven rug, red rose petals around the table, LED pillar candles with steady warm glow grouped on the floor.",
+  "shower-chair.jpg": "A real photograph of a living room set for a baby shower, soft warm afternoon light, taken at standing height. One high-back cream velvet armchair in the centre, a full balloon arch of sage green, cream and gold balloons framing the chair, a small side table with white flowers, a stack of wrapped gifts in cream paper with green ribbon on the floor beside the chair."
+ },
+ "pieces": [
+  {
+   "id": "pnp-1229-birthday-table",
+   "format": "rate-it",
+   "shows": "celebration",
+   "at": "2026-12-29 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "pop-up",
+   "pics": [
+    {
+     "src": "gen:birthday-dining.jpg"
+    }
+   ],
+   "hook": "Rate this birthday table,\n1 to 10.",
+   "lines": [
+    "Be honest."
+   ],
+   "captions": {
+    "tiktok": "What we can set up for you: black, cream and gold over your own dining table. Rate it, then tell us your date: porchandparty901.com/request #birthday #memphis",
+    "instagram": "Rate it 1 to 10. What we can set up for you: a birthday dinner at home in black, cream and gold, with the cake in the middle. Tell us your date: porchandparty901.com/request #birthday #memphis",
+    "facebook": "Rate this birthday table 1 to 10. What we can set up for you: black, cream and gold balloons over your own dining table, with the cake in the middle. Tell us your date: porchandparty901.com/request"
+   }
+  },
+  {
+   "id": "pnp-0102-the-question",
+   "format": "detail-zoom",
+   "shows": "romantic",
+   "at": "2027-01-02 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "slow-glow",
+   "pics": [
+    {
+     "src": "gen:proposal-living-room.jpg"
+    }
+   ],
+   "hook": "Where you ask\nthe question.",
+   "spots": [
+    {
+     "fx": 0.5,
+     "fy": 0.3,
+     "label": "An arch to frame you both"
+    },
+    {
+     "fx": 0.5,
+     "fy": 0.75,
+     "label": "Petals that lead the way"
+    },
+    {
+     "fx": 0.2,
+     "fy": 0.65,
+     "label": "LED candles, no flame"
+    }
+   ],
+   "captions": {
+    "tiktok": "What we can set up for you: a petal path, LED candles and one white flower arch. Tell us your date: porchandparty901.com/request #proposal #memphis",
+    "instagram": "Proposing at home? What we can set up for you: a path of rose petals, LED candles and a white flower arch in your own living room. Tell us your date: porchandparty901.com/request #proposal #memphis",
+    "facebook": "Proposing at home in the Memphis area? What we can set up for you: a path of rose petals, LED candles and a white flower arch in your own living room. Tell us your date: porchandparty901.com/request"
+   }
+  },
+  {
+   "id": "pnp-0105-game-night",
+   "format": "pov",
+   "shows": "event",
+   "at": "2027-01-05 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "ready-set",
+   "pics": [
+    {
+     "src": "gen:game-night-four.jpg"
+    }
+   ],
+   "hook": "POV: game night\nmoved indoors",
+   "lines": [
+    "Four feet of four in a row."
+   ],
+   "captions": {
+    "tiktok": "Our giant four-in-a-row is 4 ft tall and works indoors. Rent it for a day or the weekend. Check your date: porchandparty901.com/request #gamenight #memphis",
+    "instagram": "What your game night can look like. Our giant four-in-a-row is 4 ft tall, works indoors, and rents for a day or the weekend. You pick it up in Memphis. Check your date: porchandparty901.com/request #gamenight #memphis",
+    "facebook": "What your game night can look like. Our giant four-in-a-row is 4 ft tall, works indoors, and rents for a day or the weekend. You pick it up in Memphis. Check your date: porchandparty901.com/request"
+   }
+  },
+  {
+   "id": "pnp-0107-shower-with-a-view",
+   "format": "carousel",
+   "shows": "celebration",
+   "at": "2027-01-07 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "pics": [
+    {
+     "src": "real:baby-shower-backdrop.jpg",
+     "fx": 0.56
+    },
+    {
+     "src": "real:baby-shower-table-setting.jpg",
+     "label": "The table they sit at",
+     "fx": 0.4
+    }
+   ],
+   "hook": "A baby shower\nwith a view",
+   "captions": {
+    "tiktok": "Our real setup: BABY blocks, balloons, fresh blooms and a set table. Tell us your date: porchandparty901.com/request #babyshower #memphis",
+    "instagram": "Our real setup: BABY blocks, balloons, blue and white blooms and a table set for your people. Planning a shower in the Memphis area? Tell us your date: porchandparty901.com/request #babyshower #memphis",
+    "facebook": "Our real setup: BABY blocks, balloons, blue and white blooms and a table set for your people. Planning a baby shower in the Memphis area? Tell us your date: porchandparty901.com/request"
+   },
+   "cover": "once"
+  },
+  {
+   "id": "pnp-0109-anniversary-at-home",
+   "format": "quick-tip",
+   "shows": "romantic",
+   "at": "2027-01-09 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "golden-hour",
+   "pics": [
+    {
+     "src": "gen:anniversary-table.jpg",
+     "fy": 0.55
+    }
+   ],
+   "hook": "Anniversary\nat home?",
+   "lines": [
+    "Set a table where you never eat.",
+    "Turn the big light off."
+   ],
+   "captions": {
+    "tiktok": "Or let us do it: a table for two with roses and LED candle glow. Tell us your date: porchandparty901.com/request #anniversary #memphis",
+    "instagram": "What we can set up for you: a table for two by the window, red roses, petals and LED candle glow. Celebrating in the Memphis area? Tell us your date: porchandparty901.com/request #anniversary #memphis",
+    "facebook": "Anniversary at home? What we can set up for you: a table for two by the window, red roses, petals and LED candle glow. Celebrating in the Memphis area? Tell us your date: porchandparty901.com/request"
+   }
+  },
+  {
+   "id": "pnp-0112-valentine-hotel-room",
+   "format": "pov",
+   "shows": "romantic",
+   "at": "2027-01-12 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "slow-glow",
+   "pics": [
+    {
+     "src": "ai:celebrations/romantic-bedroom-experience.jpg",
+     "fx": 0.37,
+     "fy": 0.55
+    }
+   ],
+   "hook": "POV: you open\nthe hotel room door",
+   "lines": [
+    "What we can set up for you."
+   ],
+   "captions": {
+    "tiktok": "What we can set up for you: the petals, the balloons, the glow, all done before you walk in. Valentine's is Sunday, Feb 14. Check your date: porchandparty901.com/request #valentines #memphis",
+    "instagram": "What we can set up for you: a hotel room with petals, balloons and a soft glow, done before you walk in. Valentine's Day is Sunday, February 14. Check your date: porchandparty901.com/request #valentines #memphis",
+    "facebook": "What we can set up for you: a hotel room with rose petals, balloons and a soft glow, done before you walk in. Valentine's Day is Sunday, February 14. Check your date: porchandparty901.com/request"
+   }
+  },
+  {
+   "id": "pnp-0115-gender-reveal",
+   "format": "rate-it",
+   "shows": "celebration",
+   "at": "2027-01-15 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "big-reveal",
+   "pics": [
+    {
+     "src": "gen:gender-reveal.jpg"
+    }
+   ],
+   "hook": "Pink or blue?\nTake your guess.",
+   "lines": [
+    "Say it in the comments."
+   ],
+   "captions": {
+    "tiktok": "Pink or blue? What we can set up for you, so the room is ready before the big news. Tell us your date: porchandparty901.com/request #genderreveal #memphis",
+    "instagram": "Pink or blue? What we can set up for you: both colors, one big box in the middle, and a room ready for the news. Tell us your date: porchandparty901.com/request #genderreveal #memphis",
+    "facebook": "Pink or blue? What we can set up for you: both colors, one big box in the middle, and a room ready for the news. Planning a gender reveal in the Memphis area? Tell us your date: porchandparty901.com/request"
+   }
+  },
+  {
+   "id": "pnp-0119-cold-outside",
+   "format": "quick-tip",
+   "shows": "event",
+   "at": "2027-01-19 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "easy-stroll",
+   "pics": [
+    {
+     "src": "gen:card-table-night.jpg",
+     "fy": 0.6
+    }
+   ],
+   "hook": "Too cold for\nthe yard?",
+   "lines": [
+    "Bring game night inside.",
+    "Grab the Mic works at any table."
+   ],
+   "captions": {
+    "tiktok": "Game Night is our card table plus any 2 games. Check your date: porchandparty901.com/request #gamenight #memphis",
+    "instagram": "Game Night is our card table plus any 2 games, like Giant Uno and Grab the Mic, our singing party game. You pick it up in Memphis. Check your date: porchandparty901.com/request #gamenight #memphis",
+    "facebook": "Too cold for the yard? Game Night is our card table plus any 2 games, like Giant Uno and Grab the Mic, our singing party game. You pick it up in Memphis. Check your date: porchandparty901.com/request"
+   }
+  },
+  {
+   "id": "pnp-0121-valentine-checklist",
+   "format": "checklist",
+   "shows": "romantic",
+   "at": "2027-01-21 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "slow-glow",
+   "pics": [
+    {
+     "src": "gen:valentine-hotel-window.jpg"
+    }
+   ],
+   "hook": "Valentine's in a\nhotel room?",
+   "lines": [
+    "Pick the hotel.",
+    "Ask if decor is allowed.",
+    "Note your check-in time.",
+    "Tell us your date."
+   ],
+   "captions": {
+    "tiktok": "Valentine's is Sunday, Feb 14. What we can set up for you: petals, red balloons and LED glow. Check your date: porchandparty901.com/request #valentines #memphis",
+    "instagram": "Valentine's Day is Sunday, February 14. Save this list. What we can set up for you: petals, red heart balloons and LED candle glow in your hotel room. Check your date: porchandparty901.com/request #valentines #memphis",
+    "facebook": "Valentine's Day is Sunday, February 14. Save this list. What we can set up for you: petals, red heart balloons and LED candle glow in your hotel room. Check your date: porchandparty901.com/request"
+   }
+  },
+  {
+   "id": "pnp-0123-birthday-morning",
+   "format": "pov",
+   "shows": "celebration",
+   "at": "2027-01-23 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "bright-morning",
+   "pics": [
+    {
+     "src": "gen:birthday-morning.jpg"
+    }
+   ],
+   "hook": "POV: you wake up\nand it's your birthday",
+   "lines": [
+    "What we can set up for you."
+   ],
+   "captions": {
+    "tiktok": "What we can set up for you: balloons overhead and all over the floor, a gift on the bed. Tell us the date: porchandparty901.com/request #birthday #memphis",
+    "instagram": "What we can set up for you: a bedroom full of balloons for a birthday, so the day starts big. Planning one in the Memphis area? Tell us your date: porchandparty901.com/request #birthday #memphis",
+    "facebook": "What we can set up for you: a bedroom full of balloons for a birthday, so the day starts big. Planning one in the Memphis area? Tell us your date: porchandparty901.com/request"
+   }
+  },
+  {
+   "id": "pnp-0126-floor-date",
+   "format": "detail-zoom",
+   "shows": "romantic",
+   "at": "2027-01-26 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "golden-hour",
+   "pics": [
+    {
+     "src": "gen:floor-date-night.jpg"
+    }
+   ],
+   "hook": "Date night,\nno reservation.",
+   "spots": [
+    {
+     "fx": 0.5,
+     "fy": 0.55,
+     "label": "A low table set for two"
+    },
+    {
+     "fx": 0.3,
+     "fy": 0.75,
+     "label": "Cushions you can sink into"
+    },
+    {
+     "fx": 0.7,
+     "fy": 0.4,
+     "label": "LED candles, no flame"
+    }
+   ],
+   "captions": {
+    "tiktok": "What we can set up for you: floor cushions, a low table, roses and LED glow at home. Tell us your date: porchandparty901.com/request #datenight #memphis",
+    "instagram": "Stay in. What we can set up for you: floor cushions around a low table, roses, petals and LED candle glow in your own living room. Tell us your date: porchandparty901.com/request #datenight #memphis",
+    "facebook": "Stay in. What we can set up for you: floor cushions around a low table, roses, petals and LED candle glow in your own living room. Tell us your date: porchandparty901.com/request"
+   }
+  },
+  {
+   "id": "pnp-0129-shower-chair",
+   "format": "pov",
+   "shows": "celebration",
+   "at": "2027-01-29 18:30",
+   "platforms": [
+    "tiktok",
+    "instagram",
+    "facebook"
+   ],
+   "music": "sunday-best",
+   "pics": [
+    {
+     "src": "gen:shower-chair.jpg"
+    }
+   ],
+   "hook": "POV: this chair\nis hers all day",
+   "lines": [
+    "What we can set up for you."
+   ],
+   "captions": {
+    "tiktok": "What we can set up for you: her own chair, sage and cream balloons and the gifts beside her. Tell us your date: porchandparty901.com/request #babyshower #memphis",
+    "instagram": "Shower in a rented room or your living room? What we can set up for you: her own chair, sage and cream balloons and a spot for the gifts. Tell us your date: porchandparty901.com/request #babyshower #memphis",
+    "facebook": "Shower in a rented room or your living room? What we can set up for you: her own chair, sage and cream balloons and a spot for the gifts. Planning one in the Memphis area? Tell us your date: porchandparty901.com/request"
+   }
+  }
+ ]
+}
