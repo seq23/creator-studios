@@ -17,6 +17,18 @@
     "c-groove": {
       "seed": 3, "seconds": 95, "bpm": 80, "key": "E minor", "lyrics": "lyrics.txt",
       "prompt": "laid-back R&B with soft boom bap drums, electric piano, finger snaps, solo female lead, confident conversational singing, clear diction, steady head-nod groove, warm bass, lifted chorus, vocal loud in the mix"
+    },
+    "d-rnb-120": {
+      "seed": 4, "seconds": 120, "bpm": 72, "key": "A minor", "lyrics": "lyrics.txt",
+      "prompt": "slow modern R&B story song, solo female lead singer, warm natural close-up voice, very clear diction, every word easy to understand, soft piano chords, finger snaps, sparse intimate verses, full drum beat and deep bass on the chorus, clean mix, vocal up front"
+    },
+    "e-groove-105": {
+      "seed": 5, "seconds": 105, "bpm": 84, "key": "E minor", "lyrics": "lyrics.txt",
+      "prompt": "laid-back R&B with soft boom bap drums, electric piano, finger snaps, solo female lead, confident conversational singing, clear diction, steady head-nod groove, warm bass, lifted chorus, vocal loud in the mix"
+    },
+    "f-rnb-105": {
+      "seed": 6, "seconds": 105, "bpm": 84, "key": "A minor", "lyrics": "lyrics.txt",
+      "prompt": "slow modern R&B story song, solo female lead singer, warm natural close-up voice, very clear diction, every word easy to understand, soft piano chords, finger snaps, sparse intimate verses, full drum beat and deep bass on the chorus, clean mix, vocal up front"
     }
   }
 }
