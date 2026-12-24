@@ -1,0 +1,55 @@
+name: ap-song
+# One-off: makes song takes on this branch only. Never merged. No keys, read-only token.
+on:
+  push:
+    branches: [ap-song-smoke]
+permissions:
+  contents: read
+concurrency:
+  group: ap-song
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        take: [smoke]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Machine, plus 8 GB of swap
+        run: |
+          nproc; free -g; df -h / /mnt
+          sudo fallocate -l 8G /ap-swap && sudo chmod 600 /ap-swap && sudo mkswap /ap-swap && sudo swapon /ap-swap
+          free -g
+      - name: Maker code at a pinned commit
+        run: |
+          git init -q "$RUNNER_TEMP/maker"
+          cd "$RUNNER_TEMP/maker"
+          git fetch -q --depth 1 https://github.com/ace-step/ACE-Step-1.5 2e59c9d00d62c86ddb3d3b779203a20663f001f7
+          git checkout -q FETCH_HEAD
+          git rev-parse HEAD
+      - name: CPU torch and the maker's requirements
+        run: |
+          pip install -q torch==2.10.0 torchaudio==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cpu
+          grep -vE '^(--extra-index-url|torch==|torch>=|torchvision|torchaudio|flash-attn|triton|mlx)' "$RUNNER_TEMP/maker/requirements.txt" > "$RUNNER_TEMP/requirements-cpu.txt"
+          pip install -q -r "$RUNNER_TEMP/requirements-cpu.txt" torch==2.10.0
+          pip list 2>/dev/null | grep -iE '^(torch|transformers|diffusers) '
+      - name: Maker weights at a pinned revision, no token
+        run: python ap-song/fetch_weights.py "$RUNNER_TEMP/maker/checkpoints"
+      - name: Make the take
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: python ap-song/generate.py "${{ matrix.take }}" "$RUNNER_TEMP/maker" out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: song-${{ matrix.take }}
+          path: out/
+          retention-days: 1
+          if-no-files-found: error

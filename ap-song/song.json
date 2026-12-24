@@ -1,0 +1,14 @@
+{
+  "code": { "repo": "https://github.com/ace-step/ACE-Step-1.5", "commit": "2e59c9d00d62c86ddb3d3b779203a20663f001f7" },
+  "weights": { "repo": "ACE-Music/Ace-Step1.5", "revision": "19671f406d603126926c1b7e2adc169acbcade22" },
+  "takes": {
+    "smoke": {
+      "seed": 1, "seconds": 15, "bpm": 72, "key": "A minor", "lyrics": "smoke.txt",
+      "prompt": "slow modern R&B story song, solo female lead singer, warm natural close-up voice, very clear diction, every word easy to understand, soft piano chords, finger snaps, sparse intimate verses, full drum beat and deep bass on the chorus, clean mix, vocal up front"
+    },
+    "a-rnb": {
+      "seed": 1, "seconds": 95, "bpm": 72, "key": "A minor", "lyrics": "lyrics.txt",
+      "prompt": "slow modern R&B story song, solo female lead singer, warm natural close-up voice, very clear diction, every word easy to understand, soft piano chords, finger snaps, sparse intimate verses, full drum beat and deep bass on the chorus, clean mix, vocal up front"
+    }
+  }
+}
