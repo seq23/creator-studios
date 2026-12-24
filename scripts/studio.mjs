@@ -766,6 +766,11 @@ async function engineQueue(slug, planFile) {
   const outRoot = path.join(process.env.ENGINE_OUT || path.join(ROOT, "engine", "out"), path.basename(planFile, ".json"));
   let queued = 0;
   let passed = 0;
+  // A studio that does not know how to hold would queue the pieces to go out, so ask it first.
+  if (plan.hold || plan.pieces.some((p) => p.hold)) {
+    const probe = await opsFetch(slug, "engine-release", { body: JSON.stringify({ keys: [] }) });
+    if (!probe.ok) throw new Error(`NAMED STOP [HOLD_UNSUPPORTED] ${slug} answered ${probe.status}: deploy the studio before queueing a held plan`);
+  }
   for (const piece of plan.pieces.filter((p) => !only || only.includes(p.id))) {
     const dir = path.join(outRoot, piece.id);
     const review = existsSync(path.join(dir, "review.json")) ? JSON.parse(readFileSync(path.join(dir, "review.json"), "utf8")) : null;
@@ -795,13 +800,14 @@ async function engineQueue(slug, planFile) {
       ai_scene: manifest.ai_scene,
       items: [{ kind, r2_key: carousel ? null : keys["reel.mp4"], cover_r2_key: carousel ? keys[slides[0]] : keys["cover.jpg"], images: carousel ? slides.map((f) => keys[f]) : [] }],
       posts: enginePosts(piece, kind, manifest.at_utc),
+      hold: Boolean(plan.hold || piece.hold),
     };
     const r = await opsFetch(slug, "engine-pack", { body: JSON.stringify(input) });
     if (r.status === 409) console.log(`  = ${piece.id}: already queued (${r.out?.error ?? "409"})`);
     else if (!r.ok) throw new Error(`${piece.id}: ${r.status} ${JSON.stringify(r.out)}`);
     else {
       queued++;
-      console.log(`  ✓ ${piece.id}: ${r.out.posts} posts at ${piece.at} (${plan.tz})`);
+      console.log(`  ✓ ${piece.id}: ${r.out.posts} posts at ${piece.at} (${plan.tz})${r.out.held ? ", HELD for her OK" : ""}`);
     }
   }
   console.log(`OUTPUT ${queued} pieces queued (${passed} passed review)`);
@@ -809,6 +815,21 @@ async function engineQueue(slug, planFile) {
     console.log("NAMED STOP [NOTHING_PASSED] no piece of this plan passed review: run engine/review.mjs");
     process.exit(1);
   }
+}
+
+/**
+ * Her OK for a held plan, in one step, run only after she has said yes: releases the posts of the
+ * plan's pieces (or --only=<id,id>) that wait for it. Posts whose time has passed stay held.
+ */
+async function engineRelease(slug, planFile) {
+  const plan = JSON.parse(readFileSync(planFile, "utf8"));
+  if (plan.studio !== slug) throw new Error(`this plan is for ${plan.studio}, not ${slug}`);
+  const only = process.argv.find((x) => x.startsWith("--only="))?.slice(7).split(",").filter(Boolean);
+  const keys = plan.pieces.map((p) => p.id).filter((id) => !only || only.includes(id));
+  const r = await opsFetch(slug, "engine-release", { body: JSON.stringify({ keys }) });
+  if (!r.ok) throw new Error(`release: ${r.status} ${JSON.stringify(r.out)}`);
+  for (const p of r.out.late) console.log(`  - still held, its time has passed: ${p.platform} ${p.scheduled_at} (${p.id})`);
+  console.log(`OUTPUT ${r.out.released} posts released, ${r.out.late.length} still held`);
 }
 
 /**
@@ -894,6 +915,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     },
     words: () => opsCall(arg, "words", {}),
     "engine-queue": () => engineQueue(arg, process.argv[4]),
+    "engine-release": () => engineRelease(arg, process.argv[4]),
     "engine-push": () => enginePush(arg, process.argv[4]),
     storage: () => {
       provisionStorage(studioBySlug(arg).s);
@@ -902,7 +924,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   };
   const fn = commands[cmd];
   if (!fn || (["create", "deploy", "secrets", "invite", "storage", "start-over", "finish-cut", "niche", "rewrite-words", "words", "engine-queue", "engine-push"].includes(cmd) && !arg)) {
-    console.log("usage: node scripts/studio.mjs gen|check|list | create <slug> | deploy <slug>|--all | secrets <slug>|--all [--refresh] [--only=NAME,…] | invite <slug> | start-over <slug> <dumpId> [--service=…] [--shape=…] | finish-cut <slug> <dumpId> | rewrite-words <slug> <dumpId> [--numbers=…] [--rerender] [--rerender-only] | words <slug> | niche <slug> | engine-queue <slug> <plan.json> [--only=id,…] | engine-push <slug> <plan.json>");
+    console.log("usage: node scripts/studio.mjs gen|check|list | create <slug> | deploy <slug>|--all | secrets <slug>|--all [--refresh] [--only=NAME,…] | invite <slug> | start-over <slug> <dumpId> [--service=…] [--shape=…] | finish-cut <slug> <dumpId> | rewrite-words <slug> <dumpId> [--numbers=…] [--rerender] [--rerender-only] | words <slug> | niche <slug> | engine-queue <slug> <plan.json> [--only=id,…] | engine-release <slug> <plan.json> [--only=id,…] | engine-push <slug> <plan.json>");
     process.exit(2);
   }
   Promise.resolve(fn()).catch((e) => {

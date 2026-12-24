@@ -37,6 +37,10 @@ node engine/render.mjs engine/plans/<plan>.json          # OUTPUT <n> pieces ren
 node engine/review.mjs engine/plans/<plan>.json          # OUTPUT <n> of <m> pieces passed review
 # a FAIL: fix the plan or the format, render --only=<id>, review --only=<id> --again; a second FAIL is dropped
 node scripts/studio.mjs engine-queue sample1 engine/plans/<plan>.json   # OUTPUT <n> pieces queued
+# "hold": true in the plan (or on a piece) queues the posts HELD: they wait for her OK in Review and
+# cannot go out before it, also after a Skip is undone. After her yes, release them in one step
+# (a post whose time has passed stays held):
+node scripts/studio.mjs engine-release sample1 engine/plans/<plan>.json   # OUTPUT <n> posts released
 ```
 
 Pictures are read from the plan's `sources` folders on the Mac and never committed. Rendered files

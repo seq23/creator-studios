@@ -25,6 +25,7 @@
 //   engine-src-file  (PUT/GET) one source picture or plan for a render on GitHub, under engine-src/<plan>/
 //   engine-pack one reviewed engine piece queued as a ready photo pack with its own posts
 //               (worker/lib/photoPosts.ts importEnginePack). Both: `node scripts/studio.mjs engine-queue <slug> <plan>`
+//   engine-release her OK for named held pieces (releaseEnginePacks): `node scripts/studio.mjs engine-release <slug> <plan>`
 import { Hono, type Context } from "hono";
 import type { Env, Vars } from "../env";
 import { verifyJobMessage } from "../lib/crypto";
@@ -39,7 +40,7 @@ import { PROFILE_IN_USE } from "../lib/profileInUse";
 import { monthlyNicheRefresh } from "../lib/niche";
 import { rewriteDumpWords } from "../lib/rewriteWords";
 import { OPS_WORDS_BUDGET_MS, wordsPass } from "../lib/wordsPass";
-import { ENGINE_PREFIX, importEnginePack, type EnginePackInput } from "../lib/photoPosts";
+import { ENGINE_PREFIX, importEnginePack, releaseEnginePacks, type EnginePackInput } from "../lib/photoPosts";
 
 export const ops = new Hono<{ Bindings: Env; Variables: Vars }>();
 
@@ -200,6 +201,14 @@ ops.post("/engine-pack", async (c) => {
   if (text === null) return fail(c, 401, "Bad signature.");
   const r = await importEnginePack(c.env, parseJson<EnginePackInput>(text, {} as EnginePackInput));
   if (!r.ok) return fail(c, r.status, r.error);
-  await recordEvent(c.env.DB, "photos.engine_queued", r.pack_id, { posts: r.posts }, OPS_ACTOR);
+  await recordEvent(c.env.DB, "photos.engine_queued", r.pack_id, { posts: r.posts, held: r.held }, OPS_ACTOR);
+  return c.json(r);
+});
+
+ops.post("/engine-release", async (c) => {
+  const text = await signedBody(c);
+  if (text === null) return fail(c, 401, "Bad signature.");
+  const r = await releaseEnginePacks(c.env, parseJson<{ keys?: unknown }>(text, {}).keys, OPS_ACTOR);
+  if (!r) return fail(c, 400, "Name the pieces to release: keys, at most 50.");
   return c.json(r);
 });
