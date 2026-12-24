@@ -10,6 +10,8 @@ import { Badge, EndCard, Headline, HookY, Line, Mark, Photo, PhotoNote, Wordmark
 export interface Spot {
   fx: number;
   fy: number;
+  /** How close the camera goes; unset is the format's own gentle zoom. */
+  z?: number;
   label: string;
 }
 
@@ -26,6 +28,8 @@ export interface PieceProps {
   lines: string[];
   count?: number;
   spots?: Spot[];
+  /** detail-zoom: a framed picture starts here (plan.pictureTop). */
+  pictureTop?: number;
   endLine?: string;
   /** Where the hook sits, as a share of the height (plan.hookY). */
   hookY?: number;
@@ -415,35 +419,49 @@ const DetailZoom: React.FC<{ p: PieceProps; b: Brand; B: number }> = ({ p, b, B 
   const keys: number[] = [0, 3 * B];
   spots.forEach((_, i) => keys.push(3 * B + i * each + 8, 3 * B + (i + 1) * each));
   const back = 3 * B + spots.length * each;
-  // Camera: whole → each spot (scale 2.1) → whole.
-  const at = (i: number) => (i < 0 ? { x: 0.5, y: 0.5, z: 1 } : { x: spots[i].fx, y: spots[i].fy, z: 2.1 });
+  // Camera: whole → each spot → whole. ZOOM is gentle so a close-up stays sharp (24 Dec 2026: 2.1 was soft).
+  const ZOOM = 1.45;
+  const at = (i: number) => (i < 0 ? { x: 0.5, y: 0.5, z: 1 } : { x: spots[i].fx, y: spots[i].fy, z: spots[i].z ?? ZOOM });
   let cur = at(-1);
   for (let i = 0; i < spots.length; i++) {
     const start = 3 * B + i * each;
-    const prev = at(i - 1 >= 0 ? i - 1 : -1);
+    const prev = at(i - 1);
+    const next = at(i);
     const t = interpolate(f, [start, start + 12], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-    if (f >= start) cur = { x: prev.x + (spots[i].fx - prev.x) * t, y: prev.y + (spots[i].fy - prev.y) * t, z: (i === 0 ? 1 : 2.1) + (2.1 - (i === 0 ? 1 : 2.1)) * t };
+    if (f >= start) cur = { x: prev.x + (next.x - prev.x) * t, y: prev.y + (next.y - prev.y) * t, z: prev.z + (next.z - prev.z) * t };
   }
   if (f >= back) {
     const t = interpolate(f, [back, back + 14], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
     const last = at(spots.length - 1);
-    cur = { x: last.x + (0.5 - last.x) * t, y: last.y + (0.5 - last.y) * t, z: 2.1 + (1 - 2.1) * t };
+    cur = { x: last.x + (0.5 - last.x) * t, y: last.y + (0.5 - last.y) * t, z: last.z + (1 - last.z) * t };
   }
   const label = spots.findIndex((_, i) => f >= 3 * B + i * each + 10 && f < 3 * B + (i + 1) * each);
+  // pictureTop frames the picture from there to just above the photo note, over a blurred fill of the same
+  // picture: a wide picture shows whole and sharp, the frame is never half empty, and the note, the hook and
+  // the labels stay off the setup.
+  const framed = p.pictureTop !== undefined;
+  const top = framed ? p.pictureTop! * s.height : 0;
   return (
-    <AbsoluteFill>
-      <AbsoluteFill style={{ transform: `scale(${cur.z})`, transformOrigin: `${cur.x * 100}% ${cur.y * 100}%` }}>
-        <Photo pic={pic} dur={1} still />
-      </AbsoluteFill>
+    <AbsoluteFill style={{ backgroundColor: b.colors.ground }}>
+      {framed ? (
+        <AbsoluteFill style={{ filter: "blur(44px) brightness(0.8)", transform: "scale(1.2)" }}>
+          <Photo pic={pic} dur={1} still />
+        </AbsoluteFill>
+      ) : null}
+      <div style={{ position: "absolute", left: 0, top, width: "100%", height: framed ? s.bottom - top : "100%", overflow: "hidden" }}>
+        <AbsoluteFill style={{ transform: `scale(${cur.z})`, transformOrigin: `${cur.x * 100}% ${cur.y * 100}%` }}>
+          <Photo pic={pic} dur={1} still />
+        </AbsoluteFill>
+      </div>
       {f < 3 * B + 4 ? (
         <>
-          <TopWash />
+          {framed ? null : <TopWash />}
           <Headline brand={b} text={p.hook} hookFrame0 size={84} />
         </>
       ) : null}
       {label >= 0 ? (
         <Sequence from={3 * B + label * each + 10} durationInFrames={each - 10}>
-          <Line brand={b} text={spots[label].label} y={s.bottom - 190} size={60} tone="haint" />
+          <Line brand={b} text={spots[label].label} y={framed ? s.top : s.bottom - 190} size={60} tone="haint" />
         </Sequence>
       ) : null}
     </AbsoluteFill>

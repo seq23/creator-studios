@@ -1,5 +1,5 @@
 {
- "_why": "January 2027 set, 29 Dec to 29 Jan. Every piece is held for the owner's OK (hold: true). No Christmas or New Year's Eve pushes, no porches, no grazing tables. Real photos are the two baby shower shots never posted before; the banner's misspelled word is retouched in the copy under january-2027/real.",
+ "_why": "January 2027 set, 29 Dec to 29 Jan. Every piece is held for the owner's OK (hold: true). No Christmas or New Year's Eve pushes, no porches, no grazing tables. The one real photo is the baby shower backdrop, never posted before; its banner's misspelled word is retouched in the copy under january-2027/real.",
  "studio": "sample1",
  "brand": "pnp",
  "tz": "America/Chicago",
@@ -123,7 +123,7 @@
   },
   {
    "id": "pnp-0107-shower-with-a-view",
-   "format": "carousel",
+   "format": "detail-zoom",
    "shows": "celebration",
    "at": "2027-01-07 18:30",
    "platforms": [
@@ -131,25 +131,19 @@
     "instagram",
     "facebook"
    ],
-   "pics": [
-    {
-     "src": "real:baby-shower-backdrop.jpg",
-     "fx": 0.56
-    },
-    {
-     "src": "real:baby-shower-table-setting-soft.jpg",
-     "label": "And a table to match",
-     "labelY": 0.04,
-     "fx": 0.4
-    }
+   "music": "bright-morning",
+   "pics": [{ "src": "real:baby-shower-backdrop.jpg", "fy": 1 }],
+   "pictureTop": 0.19,
+   "hook": "Her shower, spelled out",
+   "spots": [
+    { "fx": 0.3, "fy": 0.98, "z": 1.17, "label": "BABY blocks full of balloons" },
+    { "fx": 0.864, "fy": 0.47, "z": 1.6, "label": "A teddy bear banner" }
    ],
-   "hook": "Her shower,\nspelled out",
    "captions": {
-    "tiktok": "Our real setup: BABY blocks, balloons, fresh blooms and a set table. Tell us your shower date: porchandparty901.com/request #babyshower #memphis",
-    "instagram": "Our real setup: BABY blocks, balloons, blue and white blooms and a table set for your people. Planning a shower in the Memphis area? Tell us your shower date: porchandparty901.com/request #babyshower #memphis",
-    "facebook": "Our real setup: BABY blocks, balloons, blue and white blooms and a table set for your people. Planning a baby shower in the Memphis area? Tell us your shower date: porchandparty901.com/request"
-   },
-   "cover": "once"
+    "tiktok": "Our real setup: BABY blocks, balloons and blue and white blooms. Tell us your shower date: porchandparty901.com/request #babyshower #memphis",
+    "instagram": "Our real setup: BABY blocks, balloons and blue and white blooms. Planning a shower in the Memphis area? Tell us your shower date: porchandparty901.com/request #babyshower #memphis",
+    "facebook": "Our real setup: BABY blocks, balloons and blue and white blooms. Planning a baby shower in the Memphis area? Tell us your shower date: porchandparty901.com/request"
+   }
   },
   {
    "id": "pnp-0109-anniversary-at-home",

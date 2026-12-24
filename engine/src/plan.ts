@@ -52,7 +52,12 @@ export interface PlanPiece {
    *  "once": the first picture is the cover only (no second slide of it), and the wordmark sits right, above Swipe, so the
    *  picture's left foreground stays clear. */
   cover?: "pair" | "once";
-  spots?: { fx: number; fy: number; label: string }[];
+  /** detail-zoom: where the camera goes (fx, fy: shares of the FRAME, or of the framed picture with pictureTop),
+   *  and how close (z), for a subject too tall or wide for the usual zoom. */
+  spots?: { fx: number; fy: number; z?: number; label: string }[];
+  /** detail-zoom: frame the picture from this share of the height down to just above the photo note, over a
+   *  blurred fill of itself, with the hook and labels above it. For a wide picture whose subject the note would cover. */
+  pictureTop?: number;
   endLine?: string;
   captions: Partial<Record<Platform, string>>;
 }

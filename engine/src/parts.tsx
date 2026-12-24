@@ -77,8 +77,10 @@ export const Photo: React.FC<{ pic: Pic; dur: number; zoomFrom?: number; zoomTo?
   const fy = (pic.fy ?? 0.5) * 100;
   const filter = dim ? `brightness(${1 - dim})` : undefined;
   const z = 1.04 + (inward ? t : 1 - t) * span;
-  // sideways drift, kept inside the zoom's overflow so an edge never shows
-  const drift = (inward ? -1 : 1) * (t - 0.5) * 2 * ((z - 1) / 2) * 0.6 * 100;
+  // sideways drift, kept inside the zoom's overflow so an edge never shows: the zoom is about fx, so a crop
+  // near one side has less room there (24 Dec 2026: a black strip down the left edge at fx 0.2)
+  const reach = Math.min(0.6, (2 * Math.min(fx, 100 - fx)) / 100);
+  const drift = (inward ? -1 : 1) * (t - 0.5) * 2 * ((z - 1) / 2) * reach * 100;
   return (
     <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
       <Img src={staticFile(pic.src)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${fx}% ${fy}%`, transformOrigin: `${fx}% ${fy}%`, transform: `scale(${z}) translateX(${drift / z}%)`, filter }} />

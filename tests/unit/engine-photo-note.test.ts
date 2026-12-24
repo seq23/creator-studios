@@ -133,6 +133,68 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
     expect(renderToStaticMarkup(React.createElement(formats.Piece, { ...p, slide: 1 }))).toContain(`top:${SIZES.feed.height * 0.04}px`);
   });
 
+  it("a detail reel with pictureTop frames its picture between the labels and the note; without it, full frame", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    const at = async (pictureTop: number | undefined, frame: number) => {
+      const p = { ...propsFor("detail-zoom"), pictureTop, spots: [{ fx: 0, fy: 0.5, label: "One" }, { fx: 1, fy: 0.5, label: "Two" }] };
+      stage.frame = frame;
+      stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: formats.durationFrames(p), props: p };
+      const html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+      const box = /left:0;top:([\d.]+)(?:px)?;width:100%;height:([\d.]+(?:px|%));overflow:hidden/.exec(html)!;
+      const label = /top:([\d.]+)px;width:[\d.]+px;opacity/.exec(html.slice(html.indexOf("overflow:hidden")).split(">One<")[0].split("<div").slice(-2).join("<div"));
+      return { top: parseFloat(box[1]), height: box[2], html, label };
+    };
+    expect((await at(undefined, 0)).height).toBe("100%");
+    const framed = await at(0.19, 0);
+    const note = photoNoteLayout(BRANDS.pnp, SIZES.reel, "reel")!.box.top;
+    expect(framed.top).toBeCloseTo(SIZES.reel.height * 0.19, 3);
+    expect(framed.top + parseFloat(framed.height)).toBeLessThan(note);
+    expect(parseFloat(framed.height)).toBeGreaterThan(SIZES.reel.height * 0.45); // a picture, not a thumbnail
+    // the rest of the frame is the same picture, blurred: never half a screen of plain ground
+    expect(framed.html).toContain("filter:blur(");
+    expect((await at(undefined, 0)).html).not.toContain("filter:blur(");
+    // 100 bpm: the first spot's label is up at frame 80; framed, it sits above the picture, not on it
+    const labelled = await at(0.19, 80);
+    expect(Number(labelled.label![1])).toBeLessThan(labelled.top);
+    expect(Number((await at(undefined, 80)).label![1])).toBeGreaterThan(SIZES.reel.height * 0.5);
+  });
+
+  it("a detail spot's own z sets how close the camera goes; without it, the usual gentle zoom", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    const p = { ...propsFor("detail-zoom"), spots: [{ fx: 0, fy: 0.5, z: 1.17, label: "One" }, { fx: 1, fy: 0.5, label: "Two" }] };
+    stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: formats.durationFrames(p), props: p };
+    const camera = (frame: number) => {
+      stage.frame = frame;
+      return /transform:scale\(([\d.]+)\);transform-origin/.exec(renderToStaticMarkup(React.createElement(formats.Piece, p)))![1];
+    };
+    // 100 bpm: the camera has settled on the first spot by frame 80 and on the second by frame 150
+    expect(camera(80)).toBe("1.17");
+    expect(camera(150)).toBe("1.45");
+  });
+
+  it.each([0, 0.1, 0.5, 0.9, 1])("a photo cropped at fx %f never drifts an edge into the frame", async (fx) => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    for (const format of ["detail-zoom", "pov"] as const) {
+      const p = { ...propsFor(format), pics: [{ src: "in/wide.jpg", fx }] };
+      const total = formats.durationFrames(p);
+      stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: total, props: p };
+      let seen = 0;
+      for (let frame = 0; frame < total; frame += 5) {
+        stage.frame = frame;
+        const html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+        for (const m of html.matchAll(/transform:scale\(([\d.]+)\) translateX\((-?[\d.e-]+)%\)/g)) {
+          const [z, shift] = [Number(m[1]), (Number(m[1]) * Number(m[2])) / 100];
+          // the picture's left and right edges, in frame widths: the zoom is about fx, then the drift
+          const left = fx * (1 - z) + shift;
+          expect(left, `${format} frame ${frame} left`).toBeLessThanOrEqual(1e-9);
+          expect(left + z, `${format} frame ${frame} right`).toBeGreaterThanOrEqual(1 - 1e-9);
+          seen++;
+        }
+      }
+      expect(seen, format).toBeGreaterThan(0);
+    }
+  });
+
   it("the end card's web address stays clear of the right-hand buttons", async () => {
     const { React, renderToStaticMarkup, formats } = await engine();
     // about as wide as the brand's bold body font: 0.55 em a letter
