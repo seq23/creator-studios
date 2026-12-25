@@ -4,6 +4,9 @@
 // name its own slug, use the code login, and report the same commit (BUILD_SHA, set by
 // scripts/studio.mjs deploy) as the newest successful deploy.yml run on main. A studio left on old
 // code, down, or answering as another studio fails the run loudly. Zero studios is a failure (Rule 0).
+// The one thing waited for is a deploy still rolling out (25 Dec 2026: two red runs read the studio
+// deployed last about 20 s after its deploy): a healthy studio on an older commit is read again after
+// 15, 30, 60 and 90 s, then fails as PARITY_DEPLOY_LAG. Every other fault fails at once.
 //   node scripts/parity-check.mjs [--expect=<sha>]
 import { spawnSync } from "node:child_process";
 import { loadRegistry, madeStudios, sayStops } from "./studio.mjs";
@@ -27,6 +30,29 @@ export function checkParity(studios, health, expected) {
   return problems;
 }
 
+export const LAG_WAITS_MS = [15000, 30000, 60000, 90000]; // 5 reads, 195 s of waiting
+
+/** Studios answering with another commit. settle() waits only when that is their one and only fault. */
+export function lagging(studios, health, expected) {
+  return studios.filter((s) => Boolean(expected) && /^[0-9a-f]{7,40}$/.test(health[s.slug]?.build) && health[s.slug].build !== expected);
+}
+
+/** Read every studio, again while the only problems are studios still on an older commit. */
+export async function settle(studios, { expected, read, waits = LAG_WAITS_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log }) {
+  for (let i = 0; ; i++) {
+    const sha = expected(); // read again each pass: a newer deploy may have finished meanwhile
+    const health = {};
+    for (const s of studios) health[s.slug] = await read(s);
+    const problems = checkParity(studios, health, sha);
+    const behind = lagging(studios, health, sha);
+    // Each studio behind adds at least its commit line, so equal counts mean nothing else is wrong.
+    const lagOnly = problems.length > 0 && behind.length === problems.length;
+    if (!lagOnly || i >= waits.length) return { sha, health, problems, stop: !problems.length ? "" : lagOnly ? "PARITY_DEPLOY_LAG" : "PARITY FAILED" };
+    log(`deploy not live yet on ${behind.map((s) => s.slug).join(", ")}: reading again in ${waits[i] / 1000} s (${i + 1} of ${waits.length})`);
+    await sleep(waits[i]);
+  }
+}
+
 function expectedSha() {
   const arg = process.argv.find((a) => a.startsWith("--expect="));
   if (arg) return arg.slice(9);
@@ -38,23 +64,21 @@ async function main() {
   // A studio not created yet (no D1 id, studio:create not run) has nothing to answer: named, left out.
   const { made: studios, stops } = madeStudios(loadRegistry().studios);
   sayStops(stops);
-  const expected = expectedSha();
-  const health = {};
-  for (const s of studios) {
+  const read = async (s) => {
     try {
       const res = await fetch(`${s.url}/healthz`, { signal: AbortSignal.timeout(20000) });
-      health[s.slug] = res.ok ? await res.json() : null;
+      return res.ok ? await res.json() : null;
     } catch {
-      health[s.slug] = null;
+      return null;
     }
-  }
-  const problems = checkParity(studios, health, expected);
+  };
+  const { sha, health, problems, stop } = await settle(studios, { expected: expectedSha, read });
   for (const s of studios) console.log(`${s.slug}: ${health[s.slug] ? String(health[s.slug].build || "?").slice(0, 7) : "no answer"}`);
-  if (problems.length) {
-    console.error(`PARITY FAILED (expected ${expected.slice(0, 7)}):\n  ${problems.join("\n  ")}`);
+  if (stop) {
+    console.error(`${stop} (expected ${sha.slice(0, 7)}):\n  ${problems.join("\n  ")}`);
     process.exit(1);
   }
-  console.log(`parity ok: ${studios.length} studios on ${expected.slice(0, 7)}`);
+  console.log(`parity ok: ${studios.length} studios on ${sha.slice(0, 7)}`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) await main();
