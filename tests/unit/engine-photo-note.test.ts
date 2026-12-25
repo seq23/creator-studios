@@ -7,7 +7,7 @@
 // text; it reads on a white photo and a black one; a font that fails to load stops the render; and the
 // fresh reviewer is told the new labels and to fail a missing or in-the-way note.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BRANDS, NOTE_PILL_ALPHA, PHOTO_NOTE, SAFE, SIZES, photoNoteLayout, textBottom, type Brand, type SizeId } from "../../engine/src/brand";
+import { BRANDS, NOTE_LOW_BOTTOM, NOTE_PILL_ALPHA, PHOTO_NOTE, SAFE, SIZES, photoNoteLayout, textBottom, type Brand, type SizeId } from "../../engine/src/brand";
 import { FORMATS, type FormatId } from "../../engine/src/library";
 import type { Plan, PlanPiece } from "../../engine/src/plan";
 import { brief, checklist } from "../../engine/src/review-brief";
@@ -131,6 +131,128 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
     stage.frame = 0;
     stage.config = { ...stage.config, ...SIZES.feed, durationInFrames: 1, props: p };
     expect(renderToStaticMarkup(React.createElement(formats.Piece, { ...p, slide: 1 }))).toContain(`top:${SIZES.feed.height * 0.04}px`);
+  });
+
+  it("lineY moves the line card of a pov, rate-it or quick-tip reel; without it the card sits by the safe bottom", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    for (const format of ["pov", "rate-it", "quick-tip"] as const) {
+      const at = (lineY: number | undefined) => {
+        const p = { ...propsFor(format), lines: ["Line here"], lineY };
+        const total = formats.durationFrames(p);
+        stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: total, props: p };
+        // the card comes on at a different beat in each format: walk the reel to the first frame that has it
+        let html = "";
+        for (stage.frame = 0; stage.frame < total && !html.includes(">Line here<"); stage.frame += 5) html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+        expect(html, format).toContain(">Line here<");
+        const before = html.split(">Line here<")[0];
+        return parseFloat([...before.matchAll(/top:([\d.]+)px;width:[\d.]+px;opacity/g)].at(-1)![1]);
+      };
+      expect(at(0.27), format).toBeCloseTo(SIZES.reel.height * 0.27, 3);
+      expect(at(undefined), format).toBeGreaterThan(SIZES.reel.height * 0.5);
+    }
+  });
+
+  it("a reel with lowNote drops the note and the words above it, still above the caption block; without it, unchanged", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    const at = (lowNote: boolean | undefined) => {
+      const p = { ...propsFor("pov"), lines: ["Line here"], lowNote };
+      const total = formats.durationFrames(p);
+      stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: total, props: p };
+      let html = "";
+      for (stage.frame = 0; stage.frame < total && !html.includes(">Line here<"); stage.frame += 5) html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+      const line = parseFloat([...html.split(">Line here<")[0].matchAll(/top:([\d.]+)px;width:[\d.]+px;opacity/g)].at(-1)![1]);
+      const note = parseFloat([...html.split(`>${PHOTO_NOTE}<`)[0].matchAll(/top:([\d.]+)px/g)].at(-1)![1]);
+      return { line, note };
+    };
+    const usual = at(undefined);
+    const low = at(true);
+    const box = photoNoteLayout(BRANDS.pnp, SIZES.reel, "reel", true)!.box;
+    expect(usual.note).toBeCloseTo(photoNoteLayout(BRANDS.pnp, SIZES.reel, "reel")!.box.top, 3);
+    expect(low.note).toBeCloseTo(box.top, 3);
+    expect(low.note - usual.note).toBeCloseTo(SIZES.reel.height * (SAFE.bottom - NOTE_LOW_BOTTOM), 3);
+    expect(low.line - usual.line).toBeCloseTo(SIZES.reel.height * (SAFE.bottom - NOTE_LOW_BOTTOM), 3);
+    expect(box.top + box.height).toBeLessThanOrEqual(SIZES.reel.height * 0.8 + 0.5); // never into the caption block
+  });
+
+  it("hookSize sets the size of the hook card; without it the format keeps its own", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    for (const format of ["pov", "rate-it", "detail-zoom", "quick-tip", "checklist"] as const) {
+      const size = (hookSize: number | undefined) => {
+        const p = { ...propsFor(format), hook: "Hook here", hookSize };
+        stage.frame = 0;
+        stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: formats.durationFrames(p), props: p };
+        const before = renderToStaticMarkup(React.createElement(formats.Piece, p)).split(">Hook here<")[0];
+        return Number([...before.matchAll(/font-size:([\d.]+)px/g)].at(-1)![1]);
+      };
+      expect(size(64), format).toBe(64);
+      expect(size(undefined), format).toBeGreaterThan(64);
+    }
+  });
+
+  it("a detail reel with pictureTop frames its picture between the labels and the note; without it, full frame", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    const at = async (pictureTop: number | undefined, frame: number) => {
+      const p = { ...propsFor("detail-zoom"), pictureTop, spots: [{ fx: 0, fy: 0.5, label: "One" }, { fx: 1, fy: 0.5, label: "Two" }] };
+      stage.frame = frame;
+      stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: formats.durationFrames(p), props: p };
+      const html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+      const box = /left:0;top:([\d.]+)(?:px)?;width:100%;height:([\d.]+(?:px|%));overflow:hidden/.exec(html);
+      const label = /top:([\d.]+)px;width:[\d.]+px;opacity[^>]*><span[^>]*>One</.exec(html);
+      return { top: box ? parseFloat(box[1]) : null, height: box?.[2], html, label };
+    };
+    // full frame: the camera is the whole screen, with no frame box around it
+    const plain = await at(undefined, 0);
+    expect(plain.top).toBeNull();
+    // the camera layer sits directly in a full-frame layer and fills it, as on main
+    expect(plain.html).toMatch(/width:100%;height:100%;display:flex;flex-direction:column"><div style="[^"]*width:100%;height:100%;[^"]*transform:scale\(1\);transform-origin:50% 50%"/);
+    const framed = await at(0.19, 0);
+    const note = photoNoteLayout(BRANDS.pnp, SIZES.reel, "reel")!.box.top;
+    expect(framed.top).toBeCloseTo(SIZES.reel.height * 0.19, 3);
+    expect(framed.top! + parseFloat(framed.height!)).toBeLessThan(note);
+    expect(parseFloat(framed.height!)).toBeGreaterThan(SIZES.reel.height * 0.45); // a picture, not a thumbnail
+    // the rest of the frame is the same picture, blurred: never half a screen of plain ground
+    expect(framed.html).toContain("filter:blur(");
+    expect((await at(undefined, 0)).html).not.toContain("filter:blur(");
+    // 100 bpm: the first spot's label is up at frame 80; framed, it sits above the picture, not on it
+    const labelled = await at(0.19, 80);
+    expect(Number(labelled.label![1])).toBeLessThan(labelled.top!);
+    expect(Number((await at(undefined, 80)).label![1])).toBeGreaterThan(SIZES.reel.height * 0.5);
+  });
+
+  it("a detail spot's own z sets how close the camera goes; without it, the usual zoom", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    const p = { ...propsFor("detail-zoom"), spots: [{ fx: 0, fy: 0.5, z: 1.17, label: "One" }, { fx: 1, fy: 0.5, label: "Two" }] };
+    stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: formats.durationFrames(p), props: p };
+    const camera = (frame: number) => {
+      stage.frame = frame;
+      return /transform:scale\(([\d.]+)\);transform-origin/.exec(renderToStaticMarkup(React.createElement(formats.Piece, p)))![1];
+    };
+    // 100 bpm: the camera has settled on the first spot by frame 80 and on the second by frame 150
+    expect(camera(80)).toBe("1.17");
+    expect(camera(150)).toBe("2.1");
+  });
+
+  it.each([0, 0.1, 0.5, 0.9, 1])("a photo cropped at fx %f never drifts an edge into the frame", async (fx) => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    for (const format of ["detail-zoom", "pov"] as const) {
+      const p = { ...propsFor(format), pics: [{ src: "in/wide.jpg", fx }] };
+      const total = formats.durationFrames(p);
+      stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: total, props: p };
+      let seen = 0;
+      for (let frame = 0; frame < total; frame += 5) {
+        stage.frame = frame;
+        const html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+        for (const m of html.matchAll(/transform:scale\(([\d.]+)\) translateX\((-?[\d.e-]+)%\)/g)) {
+          const [z, shift] = [Number(m[1]), (Number(m[1]) * Number(m[2])) / 100];
+          // the picture's left and right edges, in frame widths: the zoom is about fx, then the drift
+          const left = fx * (1 - z) + shift;
+          expect(left, `${format} frame ${frame} left`).toBeLessThanOrEqual(1e-9);
+          expect(left + z, `${format} frame ${frame} right`).toBeGreaterThanOrEqual(1 - 1e-9);
+          seen++;
+        }
+      }
+      expect(seen, format).toBeGreaterThan(0);
+    }
   });
 
   it("the end card's web address stays clear of the right-hand buttons", async () => {

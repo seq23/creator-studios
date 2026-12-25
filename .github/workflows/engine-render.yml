@@ -20,6 +20,10 @@ on:
       plan:
         description: "the plan name pushed with engine-push"
         required: true
+      only:
+        description: "piece ids to render, comma separated (empty: the whole plan)"
+        required: false
+        default: ""
 
 concurrency:
   group: engine-render-${{ github.event.inputs.plan || github.ref }}
@@ -60,7 +64,22 @@ jobs:
           JOB_SHARED_SECRET: ${{ secrets[format('JOB_SHARED_SECRET_{0}', github.event.inputs.studio)] || secrets.JOB_SHARED_SECRET }}
         run: node engine/sources.mjs fetch "${{ github.event.inputs.plan }}"
       - name: Render
-        run: node engine/render.mjs "engine/plans/${{ github.event.inputs.plan }}.json"
+        env:
+          PLAN: ${{ github.event.inputs.plan }}
+          ONLY: ${{ github.event.inputs.only }}
+        run: |
+          [[ -z "$ONLY" || "$ONLY" =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] || { echo "NAMED STOP [BAD_PIECE_IDS]"; exit 1; }
+          node engine/render.mjs "engine/plans/$PLAN.json" ${ONLY:+"--only=$ONLY"}
+      # The review sheets and covers alone, for a Mac short of disk: a few hundred KB, no video.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-sheets-${{ github.event.inputs.plan }}
+          path: |
+            engine/out/${{ github.event.inputs.plan }}/*/sheet.jpg
+            engine/out/${{ github.event.inputs.plan }}/*/cover.jpg
+            engine/out/${{ github.event.inputs.plan }}/*/manifest.json
+          retention-days: 3
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: engine-out-${{ github.event.inputs.plan }}

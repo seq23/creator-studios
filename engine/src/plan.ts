@@ -52,7 +52,19 @@ export interface PlanPiece {
    *  "once": the first picture is the cover only (no second slide of it), and the wordmark sits right, above Swipe, so the
    *  picture's left foreground stays clear. */
   cover?: "pair" | "once";
-  spots?: { fx: number; fy: number; label: string }[];
+  /** detail-zoom: where the camera goes (fx, fy: shares of the FRAME, or of the framed picture with pictureTop),
+   *  and how close (z), for a subject too tall or wide for the usual zoom. */
+  spots?: { fx: number; fy: number; z?: number; label: string }[];
+  /** detail-zoom: frame the picture from this share of the height down to just above the photo note, over a
+   *  blurred fill of itself, with the hook and labels above it. For a wide picture whose subject the note would cover. */
+  pictureTop?: number;
+  /** pov, rate-it, quick-tip: the line card starts at this share of the height, for a picture whose subject
+   *  sits where the card usually goes. */
+  lineY?: number;
+  /** A reel: the AI note sits lower (bottom at 20% up, not 25%), for a picture that fills the frame. */
+  lowNote?: boolean;
+  /** The hook's size in px at 1080 wide, when the format's own covers the setup. */
+  hookSize?: number;
   endLine?: string;
   captions: Partial<Record<Platform, string>>;
 }

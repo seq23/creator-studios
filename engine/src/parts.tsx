@@ -56,7 +56,7 @@ export function fitSize(text: string, family: string, weight: number, size: numb
 /** The platforms' safe area; its bottom sits above the brand's photo note, so no text ever covers it. */
 export function useSafe() {
   const { width, height, props } = useVideoConfig();
-  return { width, height, top: height * SAFE.top, bottom: textBottom(BRANDS[String(props.brand)], { width, height }), left: width * SAFE.left, right: width * (1 - SAFE.right), inner: width * (1 - SAFE.left - SAFE.right) };
+  return { width, height, top: height * SAFE.top, bottom: textBottom(BRANDS[String(props.brand)], { width, height }, props.lowNote === true), left: width * SAFE.left, right: width * (1 - SAFE.right), inner: width * (1 - SAFE.left - SAFE.right) };
 }
 
 /**
@@ -77,8 +77,10 @@ export const Photo: React.FC<{ pic: Pic; dur: number; zoomFrom?: number; zoomTo?
   const fy = (pic.fy ?? 0.5) * 100;
   const filter = dim ? `brightness(${1 - dim})` : undefined;
   const z = 1.04 + (inward ? t : 1 - t) * span;
-  // sideways drift, kept inside the zoom's overflow so an edge never shows
-  const drift = (inward ? -1 : 1) * (t - 0.5) * 2 * ((z - 1) / 2) * 0.6 * 100;
+  // sideways drift, kept inside the zoom's overflow so an edge never shows: the zoom is about fx, so a crop
+  // near one side has less room there (24 Dec 2026: a black strip down the left edge at fx 0.2)
+  const reach = Math.min(0.6, (2 * Math.min(fx, 100 - fx)) / 100);
+  const drift = (inward ? -1 : 1) * (t - 0.5) * 2 * ((z - 1) / 2) * reach * 100;
   return (
     <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#000" }}>
       <Img src={staticFile(pic.src)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${fx}% ${fy}%`, transformOrigin: `${fx}% ${fy}%`, transform: `scale(${z}) translateX(${drift / z}%)`, filter }} />
@@ -93,13 +95,17 @@ const toneStyle = (b: Brand, tone: Tone): React.CSSProperties =>
 /** Where a piece's hook sits, as a share of the height, when the plan sets it (plan.hookY): over a plain part
  *  of the first picture, clear of words or faces in it (review 20 Nov 2026: the hook over "Feliz Cumpleaños"). */
 export const HookY = React.createContext<number | undefined>(undefined);
+/** A smaller (or larger) hook card when the plan sets it (plan.hookSize, px at 1080 wide): a full picture leaves less room. */
+export const HookSize = React.createContext<number | undefined>(undefined);
 
 /** A headline on its own box: Fraunces, plum on cotton (or the reverse). Readable at phone size. */
 export const Headline: React.FC<{ brand: Brand; text: string; size?: number; tone?: Tone; at?: number; align?: "left" | "center"; y?: number; hookFrame0?: boolean }> = ({ brand, text, size = 84, tone = "cotton", at = 0, align = "left", y, hookFrame0 }) => {
   const s = useSafe();
   const p = useIn(at, 8);
   const hookY = React.useContext(HookY);
+  const hookSize = React.useContext(HookSize);
   if (hookFrame0 && hookY !== undefined) y = s.height * hookY;
+  if (hookFrame0 && hookSize !== undefined) size = hookSize;
   // The hook is readable on frame 0 (it is the cover); it only settles in, it never fades up from nothing.
   const o = hookFrame0 ? 1 : p;
   const ty = hookFrame0 ? (1 - p) * 10 : (1 - p) * 26;
@@ -214,9 +220,9 @@ export const Mark: React.FC<{ kind: "check" | "cross"; size?: number; color: str
  * The brand's photo note (brand.ts PHOTO_NOTE): small, one line, in a bottom corner, on every frame and
  * slide. Plum ink pill behind cotton words, so it reads on a white photo and a black one.
  */
-export const PhotoNote: React.FC<{ brand: Brand; kind: "reel" | "slide" }> = ({ brand, kind }) => {
+export const PhotoNote: React.FC<{ brand: Brand; kind: "reel" | "slide"; low?: boolean }> = ({ brand, kind, low }) => {
   const { width, height } = useVideoConfig();
-  const l = photoNoteLayout(brand, { width, height }, kind);
+  const l = photoNoteLayout(brand, { width, height }, kind, low);
   if (!l) return null;
   const pill = `rgba(${[1, 3, 5].map((i) => parseInt(brand.colors.ink.slice(i, i + 2), 16)).join(",")},${NOTE_PILL_ALPHA})`;
   return (
