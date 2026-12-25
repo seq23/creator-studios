@@ -171,7 +171,7 @@ export const Wordmark: React.FC<{ brand: Brand; size?: number; color?: string }>
 );
 
 /** The last beat of every reel: who we are and the one next step (the only marigold thing), large enough to read on a phone. */
-export const EndCard: React.FC<{ brand: Brand; line?: string }> = ({ brand, line }) => {
+export const EndCard: React.FC<{ brand: Brand; line?: string; mark?: number }> = ({ brand, line, mark = 124 }) => {
   const { width, height } = useVideoConfig();
   // it arrives as one beat (review 20 Nov 2026: a frame of the wordmark alone on an empty screen)
   // and its first frame already reads (review 20 Nov 2026: an empty cotton frame before the card)
@@ -184,7 +184,7 @@ export const EndCard: React.FC<{ brand: Brand; line?: string }> = ({ brand, line
   return (
     <AbsoluteFill style={{ backgroundColor: brand.colors.ground, alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 70 * scale, paddingBottom: height * 0.1 }}>
       <div style={{ opacity: a, transform: `translateY(${(1 - a) * 16}px)` }}>
-        <Wordmark brand={brand} size={124 * scale} />
+        <Wordmark brand={brand} size={mark * scale} />
       </div>
       <div style={{ opacity: b, fontFamily: BODY, fontWeight: 700, fontSize: 66 * scale, color: brand.colors.ink, textAlign: "center", maxWidth: width * 0.84, lineHeight: 1.22, whiteSpace: "pre-line" }}>{line ?? brand.line}</div>
       <div style={{ opacity: c, transform: `translateY(${(1 - c) * 14}px)`, display: "flex", flexDirection: "column", alignItems: "center", gap: 30 * scale }}>
