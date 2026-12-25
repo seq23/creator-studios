@@ -58,6 +58,9 @@ export interface PlanPiece {
   /** detail-zoom: frame the picture from this share of the height down to just above the photo note, over a
    *  blurred fill of itself, with the hook and labels above it. For a wide picture whose subject the note would cover. */
   pictureTop?: number;
+  /** pov, rate-it, quick-tip: the line card starts at this share of the height, for a picture whose subject
+   *  sits where the card usually goes. */
+  lineY?: number;
   endLine?: string;
   captions: Partial<Record<Platform, string>>;
 }

@@ -30,6 +30,8 @@ export interface PieceProps {
   spots?: Spot[];
   /** detail-zoom: a framed picture starts here (plan.pictureTop). */
   pictureTop?: number;
+  /** pov, rate-it, quick-tip: the line card starts at this share of the height (plan.lineY). */
+  lineY?: number;
   endLine?: string;
   /** Where the hook sits, as a share of the height (plan.hookY). */
   hookY?: number;
@@ -38,6 +40,9 @@ export interface PieceProps {
   /** Carousel cover: the first picture full-bleed (default) or the first two side by side, tagged 1 and 2. */
   cover?: "pair" | "once";
 }
+
+/** Where a line card starts: plan.lineY when the picture's subject is low, else `up` px above the safe bottom. */
+const lineAt = (p: PieceProps, s: { height: number; bottom: number }, up: number) => (p.lineY !== undefined ? p.lineY * s.height : s.bottom - up);
 
 const beat = (bpm: number) => Math.round((FPS * 60) / bpm);
 const END = 4; // end card, in beats
@@ -159,7 +164,7 @@ const Pov: React.FC<{ p: PieceProps; b: Brand; B: number }> = ({ p, b, B }) => {
       <TopWash />
       <Headline brand={b} text={p.hook} hookFrame0 size={80} />
       <Sequence from={3 * B}>
-        <Line brand={b} text={p.lines[0]} y={s.bottom - 190} size={62} tone="plum" />
+        <Line brand={b} text={p.lines[0]} y={lineAt(p, s, 190)} size={62} tone="plum" />
       </Sequence>
     </AbsoluteFill>
   );
@@ -247,7 +252,7 @@ const RateIt: React.FC<{ p: PieceProps; b: Brand; B: number }> = ({ p, b, B }) =
       <TopWash />
       <Headline brand={b} text={p.hook} hookFrame0 size={80} />
       <Sequence from={total - 4 * B}>
-        <Line brand={b} text={p.lines[0]} y={s.bottom - 150} size={54} tone="plum" />
+        <Line brand={b} text={p.lines[0]} y={lineAt(p, s, 150)} size={54} tone="plum" />
       </Sequence>
     </AbsoluteFill>
   );
@@ -302,7 +307,7 @@ const QuickTip: React.FC<{ p: PieceProps; b: Brand; B: number }> = ({ p, b, B })
       {p.lines.map((l, i) => (
         // one thought on screen at a time: each line replaces the one before
         <Sequence key={i} from={3 * B + i * 3 * B} durationInFrames={i < p.lines.length - 1 ? 3 * B : undefined}>
-          <Line brand={b} text={l} y={s.bottom - 250} size={72} tone="plum" />
+          <Line brand={b} text={l} y={lineAt(p, s, 250)} size={72} tone="plum" />
         </Sequence>
       ))}
     </AbsoluteFill>

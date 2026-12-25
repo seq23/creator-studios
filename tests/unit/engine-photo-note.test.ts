@@ -133,6 +133,25 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
     expect(renderToStaticMarkup(React.createElement(formats.Piece, { ...p, slide: 1 }))).toContain(`top:${SIZES.feed.height * 0.04}px`);
   });
 
+  it("lineY moves the line card of a pov, rate-it or quick-tip reel; without it the card sits by the safe bottom", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    for (const format of ["pov", "rate-it", "quick-tip"] as const) {
+      const at = (lineY: number | undefined) => {
+        const p = { ...propsFor(format), lines: ["Line here"], lineY };
+        const total = formats.durationFrames(p);
+        stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: total, props: p };
+        // the card comes on at a different beat in each format: walk the reel to the first frame that has it
+        let html = "";
+        for (stage.frame = 0; stage.frame < total && !html.includes(">Line here<"); stage.frame += 5) html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+        expect(html, format).toContain(">Line here<");
+        const before = html.split(">Line here<")[0];
+        return parseFloat([...before.matchAll(/top:([\d.]+)px;width:[\d.]+px;opacity/g)].at(-1)![1]);
+      };
+      expect(at(0.27), format).toBeCloseTo(SIZES.reel.height * 0.27, 3);
+      expect(at(undefined), format).toBeGreaterThan(SIZES.reel.height * 0.5);
+    }
+  });
+
   it("a detail reel with pictureTop frames its picture between the labels and the note; without it, full frame", async () => {
     const { React, renderToStaticMarkup, formats } = await engine();
     const at = async (pictureTop: number | undefined, frame: number) => {
