@@ -270,6 +270,33 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
     expect(size).toBeGreaterThanOrEqual(36); // still readable on a phone
   });
 
+  it("endMark sets the end card's wordmark size; without it the usual 124", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    const size = (endMark: number | undefined) => {
+      const p = { ...propsFor("pov"), endMark };
+      stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: 300, props: p };
+      stage.frame = 299;
+      const html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+      return /font-weight:800;font-size:([\d.]+)px;letter-spacing:-0\.01em/.exec(html)![1];
+    };
+    expect(size(undefined)).toBe("124");
+    expect(size(108)).toBe("108");
+  });
+
+  it("panelW sets the checklist card's width; without it the usual full width", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    const width = (panelW: number | undefined) => {
+      const p = { ...propsFor("checklist"), panelW };
+      stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: 300, props: p };
+      stage.frame = 150;
+      const html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+      return /width:([\d.]+)px;background-color:[^;]+;border-radius:26px/.exec(html)![1];
+    };
+    const usual = width(undefined);
+    expect(Number(usual)).toBeGreaterThan(800);
+    expect(width(730)).toBe("730");
+  });
+
   it.each([1, 10])("every slide of a %i-picture carousel: cover, each picture, the closing slide", async (n) => {
     const { React, renderToStaticMarkup, formats } = await engine();
     const p = { ...propsFor("carousel"), pics: pics(n) };

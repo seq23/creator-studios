@@ -25,7 +25,7 @@ Captions still carry no bare "Made with AI" line (risk R-END-03, P&P filler exce
 AI switch is set on any piece with an AI scene. The studio's own photo maker keeps R-END-03 as written.
 Pinned by `tests/unit/engine-photo-note.test.ts`, `engine-plan.test.ts` and `engine-packs.test.ts`.
 
-Layout knobs a piece may set when the usual layout covers its subject (unset changes nothing): `hookY`, `hookSize` (the hook card), `lineY` (the line card on pov, rate-it, quick-tip), `lowNote` (a reel drops the photo note, same words, and the text above it, still above the caption block), `pictureTop` and a spot's `z` (detail-zoom).
+Layout knobs a piece may set when the usual layout covers its subject (unset changes nothing): `hookY`, `hookSize` (the hook card), `lineY` (the line card on pov, rate-it, quick-tip), `endMark` (the end card's wordmark in px at 1080 wide, usually 124), `panelW` (the checklist card's width in px at 1080 wide), `lowNote` (a reel drops the photo note, same words, and the text above it, still above the caption block), `pictureTop` and a spot's `z` (detail-zoom).
 
 
 ## Run it

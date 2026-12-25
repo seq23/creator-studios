@@ -65,6 +65,10 @@ export interface PlanPiece {
   lowNote?: boolean;
   /** The hook's size in px at 1080 wide, when the format's own covers the setup. */
   hookSize?: number;
+  /** The end card's wordmark, when the usual one runs close to the screen's edges. */
+  endMark?: number;
+  /** checklist: the list card's width in px at 1080 wide, for a picture whose subject sits to the card's right. */
+  panelW?: number;
   endLine?: string;
   captions: Partial<Record<Platform, string>>;
 }
