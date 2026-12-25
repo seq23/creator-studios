@@ -61,6 +61,10 @@ export interface PlanPiece {
   /** pov, rate-it, quick-tip: the line card starts at this share of the height, for a picture whose subject
    *  sits where the card usually goes. */
   lineY?: number;
+  /** A reel: the AI note sits lower (bottom at 20% up, not 25%), for a picture that fills the frame. */
+  lowNote?: boolean;
+  /** The hook's size in px at 1080 wide, when the format's own covers the setup. */
+  hookSize?: number;
   endLine?: string;
   captions: Partial<Record<Platform, string>>;
 }

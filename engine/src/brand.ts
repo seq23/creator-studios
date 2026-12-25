@@ -56,6 +56,10 @@ export const SIZES: Record<SizeId, { width: number; height: number }> = {
  */
 export const SAFE = { top: 0.12, bottom: 0.25, left: 0.074, right: 0.15 };
 
+/** A reel whose setup needs the room (plan.lowNote): the note's bottom sits this far up instead, still above
+ *  the platforms' caption block (the owner allows the small AI print lower). */
+export const NOTE_LOW_BOTTOM = 0.2;
+
 export interface Box {
   left: number;
   top: number;
@@ -83,14 +87,14 @@ export interface NoteLayout {
  * the right-hand buttons); a carousel slide (Instagram feed, no overlay) puts it in the bottom-right
  * corner, under the cover's Swipe pill. About 2.6–3.7% of the frame high, one line.
  */
-export function photoNoteLayout(brand: Brand | undefined, size: { width: number; height: number }, kind: "reel" | "slide"): NoteLayout | null {
+export function photoNoteLayout(brand: Brand | undefined, size: { width: number; height: number }, kind: "reel" | "slide", low = false): NoteLayout | null {
   if (!brand?.photoNote) return null;
   const { width, height } = size;
   const fontSize = Math.round(Math.max(height * 0.0155, (width * NOTE_MIN_PX_AT_1080) / 1080));
   const h = Math.round(fontSize * 1.8);
   const gap = Math.round(fontSize * 0.6);
   if (kind === "reel") {
-    const bottom = height * (1 - SAFE.bottom);
+    const bottom = height * (1 - (low ? NOTE_LOW_BOTTOM : SAFE.bottom));
     const box = { left: width * SAFE.left, top: bottom - h, width: width * (1 - SAFE.left - SAFE.right), height: h };
     return { box, fontSize, align: "left", textBottom: box.top - gap };
   }
@@ -101,6 +105,6 @@ export function photoNoteLayout(brand: Brand | undefined, size: { width: number;
 }
 
 /** The lowest point a reel's text may reach: the safe area's bottom, lifted above the note when the brand has one. */
-export function textBottom(brand: Brand | undefined, size: { width: number; height: number }): number {
-  return photoNoteLayout(brand, size, "reel")?.textBottom ?? size.height * (1 - SAFE.bottom);
+export function textBottom(brand: Brand | undefined, size: { width: number; height: number }, low = false): number {
+  return photoNoteLayout(brand, size, "reel", low)?.textBottom ?? size.height * (1 - SAFE.bottom);
 }

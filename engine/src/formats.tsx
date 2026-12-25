@@ -5,7 +5,7 @@ import { AbsoluteFill, Audio, Img, interpolate, Sequence, staticFile, useCurrent
 import { BRANDS, BODY, DISPLAY, DISPLAY_VARIATION, FPS, photoNoteLayout, type Brand, type SizeId } from "./brand";
 import type { FormatId } from "./library";
 import { carouselSlides, slidePics } from "./plan";
-import { Badge, EndCard, Headline, HookY, Line, Mark, Photo, PhotoNote, Wordmark, useIn, useSafe, type Pic } from "./parts";
+import { Badge, EndCard, Headline, HookSize, HookY, Line, Mark, Photo, PhotoNote, Wordmark, useIn, useSafe, type Pic } from "./parts";
 
 export interface Spot {
   fx: number;
@@ -35,6 +35,10 @@ export interface PieceProps {
   endLine?: string;
   /** Where the hook sits, as a share of the height (plan.hookY). */
   hookY?: number;
+  /** The hook's size in px at 1080 wide (plan.hookSize). */
+  hookSize?: number;
+  /** A reel whose note sits lower (plan.lowNote): the words above it move down with it. */
+  lowNote?: boolean;
   /** Carousel only: which slide this still is. */
   slide?: number;
   /** Carousel cover: the first picture full-bleed (default) or the first two side by side, tagged 1 and 2. */
@@ -672,13 +676,15 @@ export const Piece: React.FC<PieceProps> = (p) => {
   return (
     <AbsoluteFill style={{ backgroundColor: b.colors.ink }}>
       <Sequence durationInFrames={body}>
-        <HookY.Provider value={p.hookY}>{main}</HookY.Provider>
+        <HookY.Provider value={p.hookY}>
+          <HookSize.Provider value={p.hookSize}>{main}</HookSize.Provider>
+        </HookY.Provider>
       </Sequence>
       <Sequence from={body}>
         <EndCard brand={b} line={p.endLine} />
       </Sequence>
       <Music src={p.music} total={total} />
-      <PhotoNote brand={b} kind="reel" />
+      <PhotoNote brand={b} kind="reel" low={p.lowNote} />
     </AbsoluteFill>
   );
 };

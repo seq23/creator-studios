@@ -7,7 +7,7 @@
 // text; it reads on a white photo and a black one; a font that fails to load stops the render; and the
 // fresh reviewer is told the new labels and to fail a missing or in-the-way note.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BRANDS, NOTE_PILL_ALPHA, PHOTO_NOTE, SAFE, SIZES, photoNoteLayout, textBottom, type Brand, type SizeId } from "../../engine/src/brand";
+import { BRANDS, NOTE_LOW_BOTTOM, NOTE_PILL_ALPHA, PHOTO_NOTE, SAFE, SIZES, photoNoteLayout, textBottom, type Brand, type SizeId } from "../../engine/src/brand";
 import { FORMATS, type FormatId } from "../../engine/src/library";
 import type { Plan, PlanPiece } from "../../engine/src/plan";
 import { brief, checklist } from "../../engine/src/review-brief";
@@ -149,6 +149,43 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
       };
       expect(at(0.27), format).toBeCloseTo(SIZES.reel.height * 0.27, 3);
       expect(at(undefined), format).toBeGreaterThan(SIZES.reel.height * 0.5);
+    }
+  });
+
+  it("a reel with lowNote drops the note and the words above it, still above the caption block; without it, unchanged", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    const at = (lowNote: boolean | undefined) => {
+      const p = { ...propsFor("pov"), lines: ["Line here"], lowNote };
+      const total = formats.durationFrames(p);
+      stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: total, props: p };
+      let html = "";
+      for (stage.frame = 0; stage.frame < total && !html.includes(">Line here<"); stage.frame += 5) html = renderToStaticMarkup(React.createElement(formats.Piece, p));
+      const line = parseFloat([...html.split(">Line here<")[0].matchAll(/top:([\d.]+)px;width:[\d.]+px;opacity/g)].at(-1)![1]);
+      const note = parseFloat([...html.split(`>${PHOTO_NOTE}<`)[0].matchAll(/top:([\d.]+)px/g)].at(-1)![1]);
+      return { line, note };
+    };
+    const usual = at(undefined);
+    const low = at(true);
+    const box = photoNoteLayout(BRANDS.pnp, SIZES.reel, "reel", true)!.box;
+    expect(usual.note).toBeCloseTo(photoNoteLayout(BRANDS.pnp, SIZES.reel, "reel")!.box.top, 3);
+    expect(low.note).toBeCloseTo(box.top, 3);
+    expect(low.note - usual.note).toBeCloseTo(SIZES.reel.height * (SAFE.bottom - NOTE_LOW_BOTTOM), 3);
+    expect(low.line - usual.line).toBeCloseTo(SIZES.reel.height * (SAFE.bottom - NOTE_LOW_BOTTOM), 3);
+    expect(box.top + box.height).toBeLessThanOrEqual(SIZES.reel.height * 0.8 + 0.5); // never into the caption block
+  });
+
+  it("hookSize sets the size of the hook card; without it the format keeps its own", async () => {
+    const { React, renderToStaticMarkup, formats } = await engine();
+    for (const format of ["pov", "rate-it", "detail-zoom", "quick-tip", "checklist"] as const) {
+      const size = (hookSize: number | undefined) => {
+        const p = { ...propsFor(format), hook: "Hook here", hookSize };
+        stage.frame = 0;
+        stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: formats.durationFrames(p), props: p };
+        const before = renderToStaticMarkup(React.createElement(formats.Piece, p)).split(">Hook here<")[0];
+        return Number([...before.matchAll(/font-size:([\d.]+)px/g)].at(-1)![1]);
+      };
+      expect(size(64), format).toBe(64);
+      expect(size(undefined), format).toBeGreaterThan(64);
     }
   });
 
