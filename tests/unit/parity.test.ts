@@ -71,7 +71,8 @@ describe("studio parity while a deploy rolls out", () => {
     expect(r.slept).toEqual([]);
   });
   it("no expected commit and zero studios fail at once", async () => {
-    expect(await go([live], [""])).toMatchObject({ stop: "PARITY FAILED", slept: [] });
+    // One studio: its one commit would otherwise balance the one "no expected commit" line.
+    expect(await go([live], [""], studios.slice(0, 1))).toMatchObject({ stop: "PARITY FAILED", slept: [] });
     expect(await go([live], [NEW], [])).toMatchObject({ stop: "PARITY FAILED", slept: [] });
   });
   it("compares against a newer deploy that finished while waiting", async () => {

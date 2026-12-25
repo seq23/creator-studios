@@ -32,12 +32,9 @@ export function checkParity(studios, health, expected) {
 
 export const LAG_WAITS_MS = [15000, 30000, 60000, 90000]; // 5 reads, 195 s of waiting
 
-/** Studios healthy in every way but on another commit: all a rollout can explain. */
+/** Studios answering with another commit. settle() waits only when that is their one and only fault. */
 export function lagging(studios, health, expected) {
-  return studios.filter((s) => {
-    const h = health[s.slug];
-    return Boolean(expected) && h?.ok === true && h.studio === s.slug && h.login === "code" && /^[0-9a-f]{7,40}$/.test(h.build) && h.build !== expected;
-  });
+  return studios.filter((s) => Boolean(expected) && /^[0-9a-f]{7,40}$/.test(health[s.slug]?.build) && health[s.slug].build !== expected);
 }
 
 /** Read every studio, again while the only problems are studios still on an older commit. */
@@ -48,6 +45,7 @@ export async function settle(studios, { expected, read, waits = LAG_WAITS_MS, sl
     for (const s of studios) health[s.slug] = await read(s);
     const problems = checkParity(studios, health, sha);
     const behind = lagging(studios, health, sha);
+    // Each studio behind adds at least its commit line, so equal counts mean nothing else is wrong.
     const lagOnly = problems.length > 0 && behind.length === problems.length;
     if (!lagOnly || i >= waits.length) return { sha, health, problems, stop: !problems.length ? "" : lagOnly ? "PARITY_DEPLOY_LAG" : "PARITY FAILED" };
     log(`deploy not live yet on ${behind.map((s) => s.slug).join(", ")}: reading again in ${waits[i] / 1000} s (${i + 1} of ${waits.length})`);
