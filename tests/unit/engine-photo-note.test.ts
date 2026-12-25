@@ -201,7 +201,10 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
       return { top: box ? parseFloat(box[1]) : null, height: box?.[2], html, label };
     };
     // full frame: the camera is the whole screen, with no frame box around it
-    expect((await at(undefined, 0)).top).toBeNull();
+    const plain = await at(undefined, 0);
+    expect(plain.top).toBeNull();
+    // the camera layer sits directly in a full-frame layer and fills it, as on main
+    expect(plain.html).toMatch(/width:100%;height:100%;display:flex;flex-direction:column"><div style="[^"]*width:100%;height:100%;[^"]*transform:scale\(1\);transform-origin:50% 50%"/);
     const framed = await at(0.19, 0);
     const note = photoNoteLayout(BRANDS.pnp, SIZES.reel, "reel")!.box.top;
     expect(framed.top).toBeCloseTo(SIZES.reel.height * 0.19, 3);
