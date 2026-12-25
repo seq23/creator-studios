@@ -25,13 +25,12 @@
   },
   "dependencies": {
     "aws4fetch": "^1.0.20",
-    "hono": "^4.9.0",
+    "hono": "^4.13.26",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-router-dom": "^7.8.0"
+    "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.9.0",
     "@cloudflare/workers-types": "^5.20260925.1",
     "@playwright/test": "^1.57.0",
     "@types/node": "^24.0.0",
@@ -40,9 +39,9 @@
     "@vitejs/plugin-react": "^5.0.0",
     "search-loop": "github:seq23/search-loop#v1.23.0",
     "typescript": "^5.9.0",
-    "vite": "^7.1.0",
-    "vitest": "^3.2.0",
-    "wrangler": "^4.40.0",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.172.1",
     "yaml": "^2.9.1"
   },
   "engines": {
