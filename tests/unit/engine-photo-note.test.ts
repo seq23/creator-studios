@@ -196,22 +196,23 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
       stage.frame = frame;
       stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: formats.durationFrames(p), props: p };
       const html = renderToStaticMarkup(React.createElement(formats.Piece, p));
-      const box = /left:0;top:([\d.]+)(?:px)?;width:100%;height:([\d.]+(?:px|%));overflow:hidden/.exec(html)!;
-      const label = /top:([\d.]+)px;width:[\d.]+px;opacity/.exec(html.slice(html.indexOf("overflow:hidden")).split(">One<")[0].split("<div").slice(-2).join("<div"));
-      return { top: parseFloat(box[1]), height: box[2], html, label };
+      const box = /left:0;top:([\d.]+)(?:px)?;width:100%;height:([\d.]+(?:px|%));overflow:hidden/.exec(html);
+      const label = /top:([\d.]+)px;width:[\d.]+px;opacity[^>]*><span[^>]*>One</.exec(html);
+      return { top: box ? parseFloat(box[1]) : null, height: box?.[2], html, label };
     };
-    expect((await at(undefined, 0)).height).toBe("100%");
+    // full frame: the camera is the whole screen, with no frame box around it
+    expect((await at(undefined, 0)).top).toBeNull();
     const framed = await at(0.19, 0);
     const note = photoNoteLayout(BRANDS.pnp, SIZES.reel, "reel")!.box.top;
     expect(framed.top).toBeCloseTo(SIZES.reel.height * 0.19, 3);
-    expect(framed.top + parseFloat(framed.height)).toBeLessThan(note);
-    expect(parseFloat(framed.height)).toBeGreaterThan(SIZES.reel.height * 0.45); // a picture, not a thumbnail
+    expect(framed.top! + parseFloat(framed.height!)).toBeLessThan(note);
+    expect(parseFloat(framed.height!)).toBeGreaterThan(SIZES.reel.height * 0.45); // a picture, not a thumbnail
     // the rest of the frame is the same picture, blurred: never half a screen of plain ground
     expect(framed.html).toContain("filter:blur(");
     expect((await at(undefined, 0)).html).not.toContain("filter:blur(");
     // 100 bpm: the first spot's label is up at frame 80; framed, it sits above the picture, not on it
     const labelled = await at(0.19, 80);
-    expect(Number(labelled.label![1])).toBeLessThan(labelled.top);
+    expect(Number(labelled.label![1])).toBeLessThan(labelled.top!);
     expect(Number((await at(undefined, 80)).label![1])).toBeGreaterThan(SIZES.reel.height * 0.5);
   });
 
