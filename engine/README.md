@@ -25,12 +25,16 @@ Captions still carry no bare "Made with AI" line (risk R-END-03, P&P filler exce
 AI switch is set on any piece with an AI scene. The studio's own photo maker keeps R-END-03 as written.
 Pinned by `tests/unit/engine-photo-note.test.ts`, `engine-plan.test.ts` and `engine-packs.test.ts`.
 
+Layout knobs a piece may set when the usual layout covers its subject (unset changes nothing): `hookY`, `hookSize` (the hook card), `lineY` (the line card on pov, rate-it, quick-tip), `lowNote` (a reel drops the photo note, same words, and the text above it, still above the caption block), `pictureTop` and a spot's `z` (detail-zoom).
+
+
 ## Run it
 
 ```bash
 # On GitHub (how Noelle runs it): push, render there, download, then review and queue on the Mac.
 node scripts/studio.mjs engine-push sample1 engine/plans/<plan>.json      # OUTPUT <n> pictures pushed
 gh workflow run engine-render.yml -f studio=sample1 -f plan=<plan>     # then gh run download <id> -n engine-out-<plan> -D $ENGINE_OUT/<plan>
+# some pieces only: add -f only=<id>,<id>. Just the review sheets and covers (no video): gh run download <id> -n engine-sheets-<plan>
 # By hand on a Mac (only outside Noelle's runs):
 cd engine && npm ci                                      # once (Remotion; Chrome Headless Shell downloads on first render)
 node engine/render.mjs engine/plans/<plan>.json          # OUTPUT <n> pieces rendered → engine/out/<plan>/<id>/
