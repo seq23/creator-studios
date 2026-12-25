@@ -10,7 +10,7 @@ import { Badge, EndCard, Headline, HookSize, HookY, Line, Mark, Photo, PhotoNote
 export interface Spot {
   fx: number;
   fy: number;
-  /** How close the camera goes; unset is the format's own gentle zoom. */
+  /** How close the camera goes; unset is the format's usual zoom (2.1). */
   z?: number;
   label: string;
 }
@@ -428,8 +428,8 @@ const DetailZoom: React.FC<{ p: PieceProps; b: Brand; B: number }> = ({ p, b, B 
   const keys: number[] = [0, 3 * B];
   spots.forEach((_, i) => keys.push(3 * B + i * each + 8, 3 * B + (i + 1) * each));
   const back = 3 * B + spots.length * each;
-  // Camera: whole → each spot → whole. ZOOM is gentle so a close-up stays sharp (24 Dec 2026: 2.1 was soft).
-  const ZOOM = 1.45;
+  // Camera: whole → each spot → whole. A spot sets its own z when 2.1 is too close for it (soft, or too big).
+  const ZOOM = 2.1;
   const at = (i: number) => (i < 0 ? { x: 0.5, y: 0.5, z: 1 } : { x: spots[i].fx, y: spots[i].fy, z: spots[i].z ?? ZOOM });
   let cur = at(-1);
   for (let i = 0; i < spots.length; i++) {
@@ -450,18 +450,23 @@ const DetailZoom: React.FC<{ p: PieceProps; b: Brand; B: number }> = ({ p, b, B 
   // the labels stay off the setup.
   const framed = p.pictureTop !== undefined;
   const top = framed ? p.pictureTop! * s.height : 0;
+  const camera = (
+    <AbsoluteFill style={{ transform: `scale(${cur.z})`, transformOrigin: `${cur.x * 100}% ${cur.y * 100}%` }}>
+      <Photo pic={pic} dur={1} still />
+    </AbsoluteFill>
+  );
   return (
-    <AbsoluteFill style={{ backgroundColor: b.colors.ground }}>
+    <AbsoluteFill style={framed ? { backgroundColor: b.colors.ground } : undefined}>
       {framed ? (
-        <AbsoluteFill style={{ filter: "blur(44px) brightness(0.8)", transform: "scale(1.2)" }}>
-          <Photo pic={pic} dur={1} still />
-        </AbsoluteFill>
-      ) : null}
-      <div style={{ position: "absolute", left: 0, top, width: "100%", height: framed ? s.bottom - top : "100%", overflow: "hidden" }}>
-        <AbsoluteFill style={{ transform: `scale(${cur.z})`, transformOrigin: `${cur.x * 100}% ${cur.y * 100}%` }}>
-          <Photo pic={pic} dur={1} still />
-        </AbsoluteFill>
-      </div>
+        <>
+          <AbsoluteFill style={{ filter: "blur(44px) brightness(0.8)", transform: "scale(1.2)" }}>
+            <Photo pic={pic} dur={1} still />
+          </AbsoluteFill>
+          <div style={{ position: "absolute", left: 0, top, width: "100%", height: s.bottom - top, overflow: "hidden" }}>{camera}</div>
+        </>
+      ) : (
+        camera
+      )}
       {f < 3 * B + 4 ? (
         <>
           {framed ? null : <TopWash />}

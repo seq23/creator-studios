@@ -215,7 +215,7 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
     expect(Number((await at(undefined, 80)).label![1])).toBeGreaterThan(SIZES.reel.height * 0.5);
   });
 
-  it("a detail spot's own z sets how close the camera goes; without it, the usual gentle zoom", async () => {
+  it("a detail spot's own z sets how close the camera goes; without it, the usual zoom", async () => {
     const { React, renderToStaticMarkup, formats } = await engine();
     const p = { ...propsFor("detail-zoom"), spots: [{ fx: 0, fy: 0.5, z: 1.17, label: "One" }, { fx: 1, fy: 0.5, label: "Two" }] };
     stage.config = { ...stage.config, ...SIZES.reel, durationInFrames: formats.durationFrames(p), props: p };
@@ -225,7 +225,7 @@ describe("drawn on every frame and every slide (the real component tree)", () =>
     };
     // 100 bpm: the camera has settled on the first spot by frame 80 and on the second by frame 150
     expect(camera(80)).toBe("1.17");
-    expect(camera(150)).toBe("1.45");
+    expect(camera(150)).toBe("2.1");
   });
 
   it.each([0, 0.1, 0.5, 0.9, 1])("a photo cropped at fx %f never drifts an edge into the frame", async (fx) => {
