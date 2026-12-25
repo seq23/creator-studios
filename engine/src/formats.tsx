@@ -478,7 +478,7 @@ const DetailZoom: React.FC<{ p: PieceProps; b: Brand; B: number }> = ({ p, b, B 
       ) : null}
       {label >= 0 ? (
         <Sequence from={3 * B + label * each + 10} durationInFrames={each - 10}>
-          <Line brand={b} text={spots[label].label} y={framed ? s.top : s.bottom - 190} size={60} tone="haint" />
+          <Line brand={b} text={spots[label].label} y={framed ? s.top : lineAt(p, s, 190)} size={60} tone="haint" />
         </Sequence>
       ) : null}
     </AbsoluteFill>
