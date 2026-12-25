@@ -5,7 +5,7 @@
 // caption line, sets TikTok's own AI switch on a photo-real AI scene (risk R-END-03, P&P filler
 // exception, 19 Nov 2026), and never goes out if its PASS is missing.
 import { createHash, createHmac } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Env, Vars } from "@worker/env";
 import { fakeServices } from "@worker/env";
@@ -17,6 +17,7 @@ import { FakeFacebook } from "@worker/services/facebook";
 import { fakePostMetadata, resetFakeBuffer } from "@worker/services/buffer";
 import { saveConnection } from "@worker/lib/connections";
 import { hydrate } from "@worker/lib/practice";
+import { setSetting } from "@worker/lib/db";
 
 const SECRET = "job-secret-for-tests";
 const KEY = "YcLVEjArFviauClfN6thsYumeyr3wqfUT9D2VnMNTm0=";
@@ -311,6 +312,41 @@ describe("a held piece", () => {
     }
     expect(rows()).toEqual([held, held, held]);
     expect((await photoPostsTick(await hydrate(env), LATER)).posted).toBe(0);
+  });
+
+  // The January set, as it happens: loaded held on 25 Dec with posting off, posting back on by itself
+  // on 28 Dec, and the 29 Dec post's time goes by with no OK.
+  it("stays held past its time when posting turns back on by itself", async () => {
+    const at = (iso: string) => vi.setSystemTime(Date.parse(iso));
+    const post = (key: string, scheduled_at: string) => piece(key, { posts: piece(key).posts.map((p) => ({ ...p, scheduled_at })) });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      at("2026-12-25T15:00:00.000Z");
+      env.UPGRADES = JSON.stringify({ pausePosting: true });
+      await setSetting(env.DB, "posting_on", false);
+      await setSetting(env.DB, "posting_back_on", "2026-12-28");
+      await stored("jan-held", "reel.mp4", "cover.jpg");
+      await stored("jan-control", "reel.mp4", "cover.jpg");
+      expect(await importEnginePack(env, { ...post("jan-held", "2026-12-30T00:30:00.000Z"), hold: true }, Date.now())).toMatchObject({ ok: true, held: true });
+      // Not held: it shows that posting really is back on by the time the held one is looked at.
+      expect(await importEnginePack(env, post("jan-control", "2026-12-30T00:40:00.000Z"), Date.now())).toMatchObject({ ok: true, held: false });
+      const of = (key: string) => raw.prepare("SELECT status, error FROM social_posts WHERE pack_id = ?").all(`pck_eng_${key}`);
+
+      at("2026-12-27T18:00:00.000Z");
+      expect((await photoPostsTick(await hydrate(env), Date.now())).posted).toBe(0);
+      for (const later of ["2026-12-28T18:00:00.000Z", "2026-12-30T01:00:00.000Z", "2027-01-15T18:00:00.000Z"]) {
+        at(later);
+        await photoPostsTick(await hydrate(env), Date.now());
+        expect(of("jan-held")).toEqual([held, held, held]);
+      }
+      expect(of("jan-control").map((r) => (r as { status: string }).status)).toEqual(["posted", "posted", "posted"]);
+      expect(FakeFacebook.posted).toHaveLength(1);
+      // A late OK sends nothing either: its time has passed.
+      expect(await releaseEnginePacks(env, ["jan-held"], "ops", Date.now())).toMatchObject({ released: 0 });
+      expect(of("jan-held")).toEqual([held, held, held]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an ordinary skipped post still goes back on the plan", async () => {
