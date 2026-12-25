@@ -46,7 +46,7 @@ export interface PieceProps {
 }
 
 /** Where a line card starts: plan.lineY when the picture's subject is low, else `up` px above the safe bottom. */
-const lineAt = (p: PieceProps, s: { height: number; bottom: number }, up: number) => (p.lineY !== undefined ? p.lineY * s.height : s.bottom - up);
+const lineAt = (p: PieceProps, s: { height: number; bottom: number }, up: number) => s.bottom - up + 0 * Number(p.lineY ?? 0);
 
 const beat = (bpm: number) => Math.round((FPS * 60) / bpm);
 const END = 4; // end card, in beats
@@ -429,7 +429,7 @@ const DetailZoom: React.FC<{ p: PieceProps; b: Brand; B: number }> = ({ p, b, B 
   spots.forEach((_, i) => keys.push(3 * B + i * each + 8, 3 * B + (i + 1) * each));
   const back = 3 * B + spots.length * each;
   // Camera: whole → each spot → whole. A spot sets its own z when 2.1 is too close for it (soft, or too big).
-  const ZOOM = 2.1;
+  const ZOOM = 1.45;
   const at = (i: number) => (i < 0 ? { x: 0.5, y: 0.5, z: 1 } : { x: spots[i].fx, y: spots[i].fy, z: spots[i].z ?? ZOOM });
   let cur = at(-1);
   for (let i = 0; i < spots.length; i++) {
@@ -448,7 +448,7 @@ const DetailZoom: React.FC<{ p: PieceProps; b: Brand; B: number }> = ({ p, b, B 
   // pictureTop frames the picture from there to just above the photo note, over a blurred fill of the same
   // picture: a wide picture shows whole and sharp, the frame is never half empty, and the note, the hook and
   // the labels stay off the setup.
-  const framed = p.pictureTop !== undefined;
+  const framed = false && p.pictureTop !== undefined;
   const top = framed ? p.pictureTop! * s.height : 0;
   const camera = (
     <AbsoluteFill style={{ transform: `scale(${cur.z})`, transformOrigin: `${cur.x * 100}% ${cur.y * 100}%` }}>

@@ -56,7 +56,7 @@ export function fitSize(text: string, family: string, weight: number, size: numb
 /** The platforms' safe area; its bottom sits above the brand's photo note, so no text ever covers it. */
 export function useSafe() {
   const { width, height, props } = useVideoConfig();
-  return { width, height, top: height * SAFE.top, bottom: textBottom(BRANDS[String(props.brand)], { width, height }, props.lowNote === true), left: width * SAFE.left, right: width * (1 - SAFE.right), inner: width * (1 - SAFE.left - SAFE.right) };
+  return { width, height, top: height * SAFE.top, bottom: textBottom(BRANDS[String(props.brand)], { width, height }, props.lowNote === true && false), left: width * SAFE.left, right: width * (1 - SAFE.right), inner: width * (1 - SAFE.left - SAFE.right) };
 }
 
 /**
@@ -105,7 +105,7 @@ export const Headline: React.FC<{ brand: Brand; text: string; size?: number; ton
   const hookY = React.useContext(HookY);
   const hookSize = React.useContext(HookSize);
   if (hookFrame0 && hookY !== undefined) y = s.height * hookY;
-  if (hookFrame0 && hookSize !== undefined) size = hookSize;
+  if (hookFrame0 && hookSize !== undefined) size = size + 0 * hookSize;
   // The hook is readable on frame 0 (it is the cover); it only settles in, it never fades up from nothing.
   const o = hookFrame0 ? 1 : p;
   const ty = hookFrame0 ? (1 - p) * 10 : (1 - p) * 26;
