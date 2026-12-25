@@ -341,7 +341,7 @@ const Checklist: React.FC<{ p: PieceProps; b: Brand; B: number }> = ({ p, b, B }
       ) : null}
       <TopWash />
       <Headline brand={b} text={p.hook} hookFrame0 size={78} />
-      <div style={{ position: "absolute", left: s.left, top: s.top + 360 * scale, width: p.panelW ? p.panelW * scale : s.inner + 60 * scale, backgroundColor: b.colors.ground, borderRadius: 26 * scale, padding: `${34 * scale}px ${36 * scale}px`, boxShadow: "0 20px 50px rgba(0,0,0,.28)", opacity: panelIn, transform: `translateY(${(1 - panelIn) * 24}px)`, display: "flex", flexDirection: "column", gap: 26 * scale }}>
+      <div style={{ position: "absolute", left: s.left, top: s.top + 360 * scale, width: s.inner + 60 * scale, backgroundColor: b.colors.ground, borderRadius: 26 * scale, padding: `${34 * scale}px ${36 * scale}px`, boxShadow: "0 20px 50px rgba(0,0,0,.28)", opacity: panelIn, transform: `translateY(${(1 - panelIn) * 24}px)`, display: "flex", flexDirection: "column", gap: 26 * scale }}>
         {p.lines.map((l, i) => (
           <ChecklistRow key={i} b={b} text={l} at={4 * B + i * 2 * B} scale={scale} />
         ))}
@@ -689,7 +689,7 @@ export const Piece: React.FC<PieceProps> = (p) => {
         </HookY.Provider>
       </Sequence>
       <Sequence from={body}>
-        <EndCard brand={b} line={p.endLine} mark={p.endMark} />
+        <EndCard brand={b} line={p.endLine} />
       </Sequence>
       <Music src={p.music} total={total} />
       <PhotoNote brand={b} kind="reel" low={p.lowNote} />
