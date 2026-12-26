@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { approvalMismatch, renderMismatch } from "./approved.mjs";
 import { reviewClaudeArgs } from "./review-lock.mjs";
 
 const run = promisify(execFile);
@@ -38,8 +39,15 @@ async function reviewOne(piece) {
   const dir = path.join(outRoot, piece.id);
   const out = path.join(dir, "review.json");
   if (!existsSync(path.join(dir, "manifest.json"))) return { id: piece.id, verdict: "MISSING" };
-  if (existsSync(out) && !again) return { id: piece.id, ...JSON.parse(readFileSync(out, "utf8")) };
-  const files = piece.format === "carousel" ? ["sheet.jpg", ...JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")).files] : ["sheet.jpg", "cover.jpg"];
+  const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8"));
+  // The reviewer is briefed from the plan, so the frames must be of the plan as it is now.
+  const stale = renderMismatch(plan, piece, manifest);
+  if (stale) return { id: piece.id, verdict: "STALE", why: stale };
+  if (existsSync(out) && !again) {
+    const old = JSON.parse(readFileSync(out, "utf8"));
+    if (!approvalMismatch(plan, piece, manifest, old)) return { id: piece.id, ...old };
+  }
+  const files = piece.format === "carousel" ? ["sheet.jpg", ...manifest.files] : ["sheet.jpg", "cover.jpg"];
   const { stdout } = await run("claude", reviewClaudeArgs(brief(plan, piece, dir, files)), { cwd: dir, maxBuffer: 20 * 1024 * 1024, timeout: 600_000 });
   const answer = JSON.parse(stdout);
   const text = answer.result ?? "";
@@ -52,7 +60,7 @@ async function reviewOne(piece) {
   }
   if (!r || !["PASS", "FAIL"].includes(r.verdict)) r = { verdict: "FAIL", hook_score: 0, looked_at: "", fails: [{ item: "reviewer answer unreadable", feel: "", fix: "review again" }] };
   const pass = r.verdict === "PASS" && Number(r.hook_score) >= 6 && !(r.fails ?? []).length;
-  const verdict = { verdict: pass ? "PASS" : "FAIL", by: "fresh reviewer (claude -p, new session, output only)", session: String(answer.session_id ?? ""), hook_score: Number(r.hook_score) || 0, looked_at: String(r.looked_at ?? ""), fails: r.fails ?? [], at: new Date().toISOString() };
+  const verdict = { verdict: pass ? "PASS" : "FAIL", by: "fresh reviewer (claude -p, new session, output only)", session: String(answer.session_id ?? ""), hook_score: Number(r.hook_score) || 0, looked_at: String(r.looked_at ?? ""), fails: r.fails ?? [], at: new Date().toISOString(), captions: piece.captions };
   writeFileSync(out, JSON.stringify(verdict, null, 2));
   return { id: piece.id, ...verdict };
 }
@@ -67,7 +75,7 @@ await Promise.all(
       try {
         const r = await reviewOne(p);
         results.push(r);
-        console.log(`  ${r.verdict === "PASS" ? "✓ PASS" : "✗ " + r.verdict} ${p.id} (hook ${r.hook_score ?? "-"})${r.verdict === "FAIL" ? ": " + (r.fails ?? []).map((f) => f.item).join("; ") : ""}`);
+        console.log(`  ${r.verdict === "PASS" ? "✓ PASS" : "✗ " + r.verdict} ${p.id} (hook ${r.hook_score ?? "-"})${r.verdict === "FAIL" ? ": " + (r.fails ?? []).map((f) => f.item).join("; ") : r.why ? ": " + r.why : ""}`);
       } catch (e) {
         results.push({ id: p.id, verdict: "ERROR" });
         console.log(`  ✗ ERROR ${p.id}: ${String(e?.message ?? e).slice(0, 200)}`);

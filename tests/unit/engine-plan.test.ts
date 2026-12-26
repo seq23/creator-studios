@@ -4,13 +4,17 @@
 // pieces (risk R-END-03 filler exception; the photo note's sentence is allowed, 24 Nov 2026), "our
 // real setup" never over an AI scene, the posting window, no picture in two neighbouring pieces, and
 // her service mix on a plan that asks for it (20 Nov 2026).
-import { readFileSync, readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import { BUFFER_FREE_PLAN_POSTS_PER_CHANNEL } from "@shared/constants";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { NEVER_USE, SHOWS, aiScene, localToUtc, validatePlan, type Plan, type PlanPiece, type Shows } from "../../engine/src/plan";
 import { FORMATS } from "../../engine/src/library";
 import { PHOTO_NOTE } from "../../engine/src/brand";
+// @ts-expect-error plain .mjs script with no types
+import { approvalMismatch, shownOf } from "../../engine/approved.mjs";
 // @ts-expect-error plain .mjs script with no types
 import { ACCOUNT_CEILING, ENGINE_NEURON_CAP, MODELS, accountsFrom, fits, usedToday } from "../../engine/imagine.mjs";
 
@@ -281,5 +285,59 @@ describe("new scenes on Workers AI (engine/imagine.mjs): metered, fail closed", 
     expect(fits({ mine: 7500, all: 7500 }, 0, klein, both[1].cap)).toBe(false);
     // the same account twice is never a fallback
     expect(accountsFrom({ CLOUDFLARE_ACCOUNT_ID: "a", CF2_ACCOUNT_ID: "a", CF2_WORKERS_AI_TOKEN: "u" })).toHaveLength(1);
+  });
+});
+
+// A PASS approves the output that was looked at (engine/approved.mjs): a swapped photo, format, shot
+// count or line, or a re-render, never goes out on the old verdict.
+describe("a PASS approves only what was reviewed", () => {
+  const piece = committed.pieces[0];
+  const rendered = { rendered_at: "2026-11-20T10:00:00.000Z", shown: JSON.parse(JSON.stringify(shownOf(committed, piece))) };
+  const review = { verdict: "PASS", at: "2026-11-20T11:00:00.000Z", captions: piece.captions };
+  const why = (p: PlanPiece, r: object = review, m: object = rendered) => approvalMismatch(committed, p, m, r) as string | null;
+
+  it("passes the reviewed piece, also when only its time, slot or hold moved", () => {
+    expect(why(piece)).toBeNull();
+    expect(why({ ...piece, at: "2027-01-01 18:00", hold: true } as PlanPiece)).toBeNull();
+    expect(rendered.shown.pics.map((x: { src: string }) => x.src)).toEqual(piece.pics.map((x) => x.src));
+  });
+
+  it("refuses another picture, shot count, format or line than the render's", () => {
+    const [first, ...rest] = piece.pics;
+    expect(why({ ...piece, pics: [{ ...first, src: "real:not-the-approved-one.jpg" }, ...rest] })).toContain("pics changed");
+    expect(why({ ...piece, pics: [...piece.pics, { src: "real:one-shot-more.jpg" }] })).toContain("pics changed");
+    expect(why({ ...piece, format: "carousel-other" })).toContain("format changed");
+    expect(why({ ...piece, hook: "A different hook" })).toContain("hook changed");
+    expect(approvalMismatch({ ...committed, brand: "other" }, piece, rendered, review)).toContain("brand changed");
+  });
+
+  it("refuses a verdict older than the render, or undated, and captions changed since it", () => {
+    expect(why(piece, { ...review, at: "2026-11-20T09:00:00.000Z" })).toContain("rendered again");
+    expect(why(piece, { verdict: "PASS" })).toContain("rendered again");
+    expect(why({ ...piece, captions: { ...piece.captions, tiktok: "new words" } })).toContain("captions changed");
+  });
+
+  it("leaves renders and verdicts from before the record alone", () => {
+    expect(why(piece, { verdict: "PASS" }, { files: [] })).toBeNull();
+  });
+
+  it("engine-queue does not send a piece whose picture is not the rendered one", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "engine-approved-"));
+    try {
+      const dir = path.join(tmp, "plan", piece.id);
+      mkdirSync(dir, { recursive: true });
+      const swapped = { ...rendered, files: [], shown: { ...rendered.shown, pics: [{ src: "real:the-approved-one.jpg" }] } };
+      writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(swapped));
+      writeFileSync(path.join(dir, "review.json"), JSON.stringify(review));
+      const planPath = path.join(tmp, "plan.json");
+      writeFileSync(planPath, JSON.stringify({ ...committed, hold: false, pieces: [{ ...piece, hold: false }] }));
+      const studio = path.resolve(__dirname, "..", "..", "scripts", "studio.mjs");
+      // No secrets folder: anything that reached the studio would fail here, not be sent.
+      const run = spawnSync(process.execPath, [studio, "engine-queue", committed.studio, planPath], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: tmp, ENGINE_OUT: tmp, CS_SECRETS_DIR: tmp } });
+      expect(run.stdout).toContain(`${piece.id}: not queued (the plan's pics changed since the render`);
+      expect(run.stdout).toContain("OUTPUT 0 pieces queued");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

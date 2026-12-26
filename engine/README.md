@@ -47,6 +47,10 @@ node scripts/studio.mjs engine-queue sample1 engine/plans/<plan>.json   # OUTPUT
 node scripts/studio.mjs engine-release sample1 engine/plans/<plan>.json   # OUTPUT <n> posts released
 ```
 
+A PASS belongs to what was looked at (`approved.mjs`): `engine-queue` and `review.mjs` refuse a piece
+whose pictures, format, words or look differ from what was rendered, a verdict older than the render,
+or captions changed since `review.mjs` passed them. Render again, then review `--again`.
+
 Pictures are read from the plan's `sources` folders on the Mac and never committed. Rendered files
 live in `$ENGINE_OUT` (for P&P: `~/Work/porch-and-party/engine-out`, kept on the Mac), else `engine/out/` (ignored). Licences: Remotion's free licence (companies of up to 3 people);
 Fraunces and Figtree under the SIL Open Font License (`public/fonts/OFL-*.txt`); music CC0.
