@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { openBrowser, renderMedia, renderStill, selectComposition } from "@remotion/renderer";
+import { shownOf } from "./approved.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
@@ -136,7 +137,7 @@ for (const { p, props } of prepared) {
     }
     writeFileSync(path.join(dir, "duration.txt"), `${secs.toFixed(2)}\n`);
   }
-  writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ id: p.id, format: p.format, ai_scene: aiScene(p), files, at: p.at, at_utc: localToUtc(p.at, plan.tz), platforms: p.platforms }, null, 2));
+  writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ id: p.id, format: p.format, ai_scene: aiScene(p), files, at: p.at, at_utc: localToUtc(p.at, plan.tz), platforms: p.platforms, rendered_at: new Date().toISOString(), shown: shownOf(plan, p) }, null, 2));
   done++;
   console.log(`  ✓ ${p.id} (${p.format})`);
 }

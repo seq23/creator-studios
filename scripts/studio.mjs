@@ -25,6 +25,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { OWNER_KEY_NAMES } from "./lib/owner-identifiers.mjs";
+import { approvalMismatch } from "../engine/approved.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "8d147e242033699dd37c6f5a451f48d2";
@@ -778,8 +779,13 @@ async function engineQueue(slug, planFile) {
       console.log(`  - ${piece.id}: not queued (${review ? "failed review" : "not reviewed"})`);
       continue;
     }
-    passed++;
     const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8"));
+    const off = approvalMismatch(plan, piece, manifest, review);
+    if (off) {
+      console.log(`  - ${piece.id}: not queued (${off})`);
+      continue;
+    }
+    passed++;
     const keys = {};
     for (const f of manifest.files.filter((x) => /\.(mp4|jpg)$/.test(x) && (x === "reel.mp4" || x === "cover.jpg" || x.startsWith("slide-")))) {
       const bytes = readFileSync(path.join(dir, f));
