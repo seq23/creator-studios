@@ -147,6 +147,39 @@ cat "${CS_SECRETS_DIR:-$HOME/.config/creator-studios/secrets}/PLATFORM_RESEND_AP
   | (read -r K; curl -s "https://api.resend.com/emails/<provider_id>" -H "Authorization: Bearer $K") | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("last_event"), d.get("created_at"))'
 ```
 
+### Prove an engine render
+
+Use the GitHub Actions run record for `.github/workflows/engine-render.yml`. The failed outcome
+check for #198 counted entries in the Mac's `~/Work/tasks/logs` folder, which does not receive
+those render logs.
+
+Set `merge_sha` to the full merge commit. Expect one or more successful runs.
+
+```bash
+gh run list --repo seq23/creator-studios --workflow engine-render.yml --branch main \
+  --commit "$merge_sha" --status success --limit 50 --json databaseId --jq length
+```
+
+If the count is zero, look for a successful render on a later commit. From this repo, fetch
+`main`, set `render_sha` to the candidate run's `headSha`, and check that it includes the merge.
+A zero exit status from `merge-base` confirms ancestry.
+
+```bash
+gh run list --repo seq23/creator-studios --workflow engine-render.yml --branch main \
+  --status success --json databaseId,headSha,createdAt
+git fetch origin main
+git merge-base --is-ancestor "$merge_sha" "$render_sha"
+```
+
+Set `run_id` to the selected run's `databaseId`. Check the completed pieces in its log and
+inspect the rendered layout in its sheets artifact, retained for three days. The log identifies
+the rendered pieces. The sheets show the resulting layout.
+
+```bash
+gh run view "$run_id" --repo seq23/creator-studios --log | grep -E 'ONLY:|✓|OUTPUT [0-9]'
+gh run download "$run_id" --repo seq23/creator-studios -n "engine-sheets-$plan"
+```
+
 ## Secrets per studio
 
 | Name | Where from | Studios |
