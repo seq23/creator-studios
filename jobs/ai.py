@@ -140,7 +140,7 @@ def provider_why(code: Any, body: str) -> dict[str, Any]:
             if msg:
                 out["detail"] = re.sub(r"(sk-[A-Za-z0-9_-]{6,}|Bearer\s+\S+)", "***", msg)
             if who:
-                out["provider"] = who
+                out["upstream_provider"] = who
     except (ValueError, AttributeError):
         pass
     return out
