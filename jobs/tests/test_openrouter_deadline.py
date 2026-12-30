@@ -10,6 +10,8 @@ falls through to Cloudflare Workers AI or a clean MODEL_UNAVAILABLE stop instead
 from __future__ import annotations
 
 import http.server
+import io
+import urllib.error
 import json
 import sys
 import threading
@@ -61,6 +63,24 @@ class OpenRouterDeadlineTest(unittest.TestCase):
     def tearDown(self) -> None:
         A.reset()
         C.set_openrouter_fallback(None)
+
+    def test_provider_metadata_preserves_server_error_fallback(self) -> None:
+        error = urllib.error.HTTPError(
+            "https://example.invalid", 503, "Unavailable", None,
+            io.BytesIO(b'{"error":{"metadata":{"provider_name":"Upstream"}}}'),
+        )
+        ask = mock.Mock(side_effect=[error, ('{"ok":1}', {})])
+        with mock.patch.object(A, "log") as log:
+            result = A._ask_openrouter_only(
+                "fixture-key", lambda model: {"model": model},
+                ["vendor/first", "vendor/second"], "vision", ask=ask,
+            )
+        self.assertEqual(result, ('{"ok":1}', "vendor/second"))
+        self.assertEqual(ask.call_count, 2)
+        log.assert_any_call(
+            "ai.call", provider="openrouter", kind="vision", ok=False,
+            code=503, model="first", why="server", upstream_provider="Upstream",
+        )
 
     def test_trickling_keepalive_response_aborts_at_wall_clock_deadline(self) -> None:
         class Handler(_TrickleHandler):
