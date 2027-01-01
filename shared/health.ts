@@ -34,6 +34,12 @@ export type HealthRow = HealthItem & { label: string; stale: boolean };
 
 /** A green pasted-key light older than this is not re-stated as "Working". */
 export const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+export const STALE_WORD = "Worked when last checked";
+
+/** The one rule for every screen with a green dot (Health lights, Connect's key cards). */
+export function isOldCheck(service: string, checkedAt: string, now = Date.now()): boolean {
+  return Boolean(SERVICE_NAMES[service]?.pastedKey) && now - Date.parse(checkedAt) > STALE_AFTER_MS;
+}
 
 /** The row a service's light is written to: its bare name, unless a fuller row speaks for it. */
 export function lightName(service: string): string {
@@ -51,7 +57,7 @@ export function foldHealth(health: HealthItem[] | null | undefined, now = Date.n
   return currentRows(health ?? [])
     .map((h) => {
       const s = SERVICE_NAMES[h.name];
-      const stale = Boolean(s?.pastedKey) && h.light === "green" && now - Date.parse(h.checked_at) > STALE_AFTER_MS;
+      const stale = h.light === "green" && isOldCheck(h.name, h.checked_at, now);
       return { ...h, light: stale ? ("grey" as const) : h.light, label: s?.label ?? h.name, stale };
     })
     .sort((a, b) => LIGHT_ORDER[a.light] - LIGHT_ORDER[b.light] || a.label.localeCompare(b.label));
