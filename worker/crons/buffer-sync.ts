@@ -47,7 +47,7 @@ import { holdCampaignPosts } from "../lib/clipping";
 import { checkClipBeforePosting, checkRules, postingStop, upgradesFor } from "../lib/upgrades";
 import { activeLaneRules } from "../lib/lanes";
 import { releaseRedoHolds } from "../lib/redoNow";
-import { lookFor, sentCreate, UNANSWERED } from "../lib/unansweredCreate";
+import { lookFor, NO_UNSURE_SEND, sentCreate, UNANSWERED } from "../lib/unansweredCreate";
 
 export const CHANNEL_HEALTH_NAME: Record<Platform, string> = {
   tiktok: "TikTok (via Buffer)",
@@ -197,7 +197,7 @@ export const UNANSWERED_LIGHT = "Buffer sends";
 /** Sends Buffer never answered: what it made is kept as this post (or taken back when the post has
  * since moved or come off), and only a post Buffer shows no copy of may be sent again. */
 async function settleUnanswered(env: Env, client: BufferClient): Promise<void> {
-  const { results } = await env.DB.prepare("SELECT id, status, scheduled_at, create_unanswered FROM posts WHERE create_unanswered IS NOT NULL").all<{ id: string; status: string; scheduled_at: string; create_unanswered: string }>();
+  const { results } = await env.DB.prepare("SELECT id, clip_id, platform, status, scheduled_at, create_unanswered FROM posts WHERE create_unanswered IS NOT NULL").all<{ id: string; clip_id: string; platform: string; status: string; scheduled_at: string; create_unanswered: string }>();
   for (const row of results) {
     const found = await lookFor(env, client, row.create_unanswered);
     if (!found) continue;
@@ -205,7 +205,11 @@ async function settleUnanswered(env: Env, client: BufferClient): Promise<void> {
     const taken = !found.id ? "out" : wanted ? "sent" : await takeBack(client, found.id, found.sent.due);
     if (taken === "kept") continue;
     // "sent": Buffer has it (wanted as it is, or already out), so the post takes that id.
-    if (taken === "sent") await env.DB.prepare("UPDATE posts SET status = 'in_buffer', buffer_post_id = ?, error = NULL, create_unanswered = NULL WHERE id = ? AND status = ? AND scheduled_at = ?").bind(found.id, row.id, row.status, row.scheduled_at).run();
+    // A second row for that clip and platform would send it again, so it comes off.
+    if (taken === "sent") await env.DB.batch([
+      env.DB.prepare("UPDATE posts SET status = 'in_buffer', buffer_post_id = ?, error = NULL, create_unanswered = NULL WHERE id = ? AND status = ? AND scheduled_at = ?").bind(found.id, row.id, row.status, row.scheduled_at),
+      env.DB.prepare("UPDATE posts SET status = 'unscheduled' WHERE clip_id = ? AND platform = ? AND id <> ? AND status = 'planned'").bind(row.clip_id, row.platform, row.id),
+    ]);
     else await env.DB.prepare("UPDATE posts SET create_unanswered = NULL, error = NULLIF(error, ?) WHERE id = ?").bind(UNANSWERED, row.id).run();
   }
 }
@@ -289,7 +293,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   const { results: plannedRows } = await env.DB.prepare(
     `SELECT p.id, p.go_id, p.platform, p.scheduled_at, p.retries, c.id AS clip_id, c.caption, c.hashtags, c.media_token, c.hook_text,
             (SELECT COUNT(*) FROM narrations n WHERE n.clip_id = c.id AND n.mix_status = 'ready' AND n.ai_generated = 1) AS ai_voice, c.full_video, c.youtube, ${POST_TEXT_COLUMNS}, c.campaign_id, (SELECT k.disclosure FROM clip_campaigns k WHERE k.id = c.campaign_id) AS disclosure
-     FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status = 'planned' AND p.create_unanswered IS NULL AND ${POSTABLE_CLIP_SQL} AND c.redo_now IS NULL`,
+     FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status = 'planned' AND ${NO_UNSURE_SEND} AND ${POSTABLE_CLIP_SQL} AND c.redo_now IS NULL`,
   ).all<{ platform_text: string | null; link: string | null; go_id: string | null; campaign_id: string | null; disclosure: string | null;  id: string; platform: Platform; scheduled_at: string; retries: number; clip_id: string; caption: string; hashtags: string; media_token: string | null; hook_text: string; ai_voice: number; full_video: number; youtube: string | null; uses_ai_images: number | null; number: number | null; version: number | null; dump_created_at: string | null }>();
   // A full video Buffer can't post (landscape or over 3 minutes: Buffer posts YouTube Shorts only)
   // never goes to Buffer: it is hers to upload (Home: Upload it yourself), and it stays on the

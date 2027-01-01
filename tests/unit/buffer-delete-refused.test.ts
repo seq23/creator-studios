@@ -23,6 +23,7 @@ let env: Env;
 let raw: ReturnType<typeof sqliteD1>["raw"];
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -652,6 +653,45 @@ describe("a send Buffer never answered", () => {
     expect(post()).toMatchObject({ status: "planned", buffer_post_id: null });
     expect(marker().m).not.toBeNull();
     expect(sendsLight()!.note).toMatch(/may still go out/);
+  });
+
+  it("then removed and added again: refused until the send is settled, so one copy goes", async () => {
+    await studio();
+    const made = lose();
+    await run();
+    const sent = marker().m!;
+    expect((await call("POST", "/api/posts/pst_a/unschedule")).status).toBe(200);
+    const again = () => call("POST", "/api/posts", { clip_id: "clp_0", platform: "tiktok", scheduled_at: at(48 * HOURS) });
+    const refused = await again();
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toMatch(/may already have it/);
+    await run();
+    expect(await copies(sent)).toHaveLength(0);
+    expect((await again()).status).toBe(200);
+    await run();
+    expect(made).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds a second row for that clip and platform while Buffer cannot say, and drops it once the first copy is out", async () => {
+    await studio();
+    const made = lose();
+    await run();
+    expect((await call("POST", "/api/posts/pst_a/unschedule")).status).toBe(200);
+    // As a calendar fill would leave it.
+    raw.prepare("INSERT INTO posts (id, clip_id, platform, scheduled_at, status) VALUES ('pst_b', 'clp_0', 'tiktok', ?, 'planned')").run(at(48 * HOURS));
+    const second = () => raw.prepare("SELECT status, buffer_post_id FROM posts WHERE id = 'pst_b'").get();
+    const unread = vi.spyOn(FakeBuffer.prototype, "findPosts").mockResolvedValue(null);
+    await run();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(second()).toMatchObject({ status: "planned", buffer_post_id: null });
+    unread.mockRestore();
+    // Its time has passed and Buffer says it published.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 4 * HOURS);
+    await run();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(marker().m).toBeNull();
+    expect(second()).toMatchObject({ status: "unscheduled", buffer_post_id: null });
   });
 
   it("keeps its clip through a re-cut", async () => {

@@ -12,6 +12,15 @@ export const UNSURE_LOCK = "Buffer did not answer when we sent this, so it may a
 export const unsureSend = async (db: D1Database, clipId: string): Promise<boolean> =>
   !!(await db.prepare("SELECT 1 AS x FROM posts WHERE clip_id = ? AND status = 'planned' AND create_unanswered IS NOT NULL LIMIT 1").bind(clipId).first());
 
+/** A post row (alias p) may be sent only while no send of its clip to its platform is unsettled: a
+ * second row for them (added again after a take-off, or planned by a fill) would be a second copy. */
+export const NO_UNSURE_SEND = "NOT EXISTS (SELECT 1 FROM posts x WHERE x.clip_id = p.clip_id AND x.platform = p.platform AND x.create_unanswered IS NOT NULL)";
+
+export const unsureOnPlatform = async (db: D1Database, clipId: string, platform: string): Promise<boolean> =>
+  !!(await db.prepare("SELECT 1 AS x FROM posts WHERE clip_id = ? AND platform = ? AND create_unanswered IS NOT NULL LIMIT 1").bind(clipId, platform).first());
+
+export const UNSURE_AGAIN = "Buffer did not answer when we sent this there, so it may already have it. You can add it again once the hourly check has settled it.";
+
 export const UNSURE_PHOTO = "Buffer did not answer when we sent this, so it may already have it. Press Retry and wait for the next hourly check before changing its words.";
 
 export interface SentCreate {
