@@ -655,15 +655,17 @@ p {
   transform: none;
   box-shadow: none;
 }
+/* --primary, not --espresso: espresso stays dark in dark mode, so the button vanished into the
+   card. --primary is espresso in light and each theme's bright accent in dark. */
 .btn.dark {
-  background: var(--espresso);
-  border-color: var(--espresso);
-  color: var(--on-dark);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-text);
   box-shadow: var(--shadow-btn-dark);
 }
 .btn.dark:hover {
-  background: var(--espresso-2);
-  border-color: var(--espresso-2);
+  background: color-mix(in srgb, var(--primary) 88%, var(--primary-text));
+  border-color: color-mix(in srgb, var(--primary) 88%, var(--primary-text));
 }
 .btn.quiet {
   background: transparent;
