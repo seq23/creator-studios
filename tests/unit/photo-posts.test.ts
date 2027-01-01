@@ -15,7 +15,7 @@ import { finishPack, packFromDump, photoPostsTick, photosHome } from "@worker/li
 import { photoPackJob } from "@worker/jobs/photopack";
 import { FakeFacebook } from "@worker/services/facebook";
 import { FakePinterest } from "@worker/services/pinterest";
-import { fakePostMetadata, resetFakeBuffer } from "@worker/services/buffer";
+import { FakeBuffer, fakePostMetadata, resetFakeBuffer } from "@worker/services/buffer";
 import { saveConnection } from "@worker/lib/connections";
 import { hydrate } from "@worker/lib/practice";
 import { parsePhotoPosts, type PhotoPostsConfig } from "@shared/photoPosts";
@@ -666,5 +666,32 @@ describe("the photo going-out-soon notice is never held in the digest", () => {
     expect((raw.prepare("SELECT COUNT(*) AS n FROM social_posts WHERE status = 'scheduled'").get() as { n: number }).n).toBeGreaterThan(0); // there was something to tell
     expect((raw.prepare("SELECT COUNT(*) AS n FROM social_posts WHERE heads_up_at IS NOT NULL").get() as { n: number }).n).toBe(0);
     expect((raw.prepare("SELECT COUNT(*) AS n FROM emails_sent WHERE kind = 'heads_up'").get() as { n: number }).n).toBe(0);
+  });
+});
+
+describe("a photo post Buffer never answered", () => {
+  it("is found on the retry, not sent a second time", async () => {
+    await readyPack();
+    const tiktok = posts().find((p) => p.platform === "tiktok")!;
+    raw.prepare("UPDATE social_posts SET status = 'skipped' WHERE id <> ?").run(tiktok.id);
+    const send = FakeBuffer.prototype.createPost;
+    const made = vi.spyOn(FakeBuffer.prototype, "createPost").mockImplementationOnce(async function (this: FakeBuffer, input) {
+      await send.call(this, input);
+      return { ok: false, id: null, error: "Buffer did not answer.", unanswered: true };
+    });
+    const row = () => raw.prepare("SELECT status, external_id, error, scheduled_at, create_unanswered FROM social_posts WHERE id = ?").get(tiktok.id) as { status: string; external_id: string | null; error: string | null; scheduled_at: string; create_unanswered: string | null };
+    await tick(NOW + 3_600_000);
+    await tick(Date.parse(row().scheduled_at) + 60_000);
+    expect(row()).toMatchObject({ status: "failed" });
+    expect(row().error).toMatch(/do not know if it has this post/);
+    expect(row().create_unanswered).not.toBeNull();
+
+    expect((await req("POST", `/api/photos/posts/${tiktok.id}/retry`)).status).toBe(200);
+    await tick(Date.parse(row().scheduled_at) - 3_600_000);
+    await tick(Date.parse(row().scheduled_at) + 60_000);
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(row()).toMatchObject({ status: "posted", create_unanswered: null });
+    expect(row().external_id).toMatch(/^fake_post_/);
+    vi.restoreAllMocks();
   });
 });

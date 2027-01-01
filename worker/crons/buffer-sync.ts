@@ -47,6 +47,7 @@ import { holdCampaignPosts } from "../lib/clipping";
 import { checkClipBeforePosting, checkRules, postingStop, upgradesFor } from "../lib/upgrades";
 import { activeLaneRules } from "../lib/lanes";
 import { releaseRedoHolds } from "../lib/redoNow";
+import { lookFor, sentCreate, UNANSWERED } from "../lib/unansweredCreate";
 
 export const CHANNEL_HEALTH_NAME: Record<Platform, string> = {
   tiktok: "TikTok (via Buffer)",
@@ -190,12 +191,32 @@ export const TAKE_BACK_LIGHT = "Buffer take-backs";
 /** Written on a post whose errored copy is still in Buffer, before the platform's own reason. */
 const TAKE_BACK = "TAKE_BACK: ";
 
+/** The light for sends Buffer never answered and that have not been settled yet. */
+export const UNANSWERED_LIGHT = "Buffer sends";
+
+/** Sends Buffer never answered: what it made is kept as this post (or taken back when the post has
+ * since moved or come off), and only a post Buffer shows no copy of may be sent again. */
+async function settleUnanswered(env: Env, client: BufferClient): Promise<void> {
+  const { results } = await env.DB.prepare("SELECT id, status, scheduled_at, create_unanswered FROM posts WHERE create_unanswered IS NOT NULL").all<{ id: string; status: string; scheduled_at: string; create_unanswered: string }>();
+  for (const row of results) {
+    const found = await lookFor(env, client, row.create_unanswered);
+    if (!found) continue;
+    const wanted = row.status === "planned" && found.sent.at === row.scheduled_at;
+    const taken = !found.id ? "out" : wanted ? "sent" : await takeBack(client, found.id, found.sent.due);
+    if (taken === "kept") continue;
+    // "sent": Buffer has it (wanted as it is, or already out), so the post takes that id.
+    if (taken === "sent") await env.DB.prepare("UPDATE posts SET status = 'in_buffer', buffer_post_id = ?, error = NULL, create_unanswered = NULL WHERE id = ? AND status = ? AND scheduled_at = ?").bind(found.id, row.id, row.status, row.scheduled_at).run();
+    else await env.DB.prepare("UPDATE posts SET create_unanswered = NULL, error = NULLIF(error, ?) WHERE id = ?").bind(UNANSWERED, row.id).run();
+  }
+}
+
 export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Promise<void> {
   // Requests actually sent (checkKey is three: account, channels, plan limits), not client method calls: the
   // log undercounted by one per check until the Phase 0 live test (25 Sep 2026).
   const sentBefore = bufferRequests.n;
   const client = await getBuffer(env);
   const now = nowIso();
+  await settleUnanswered(env, client);
 
   // 1. plan ahead + pull unapproved clips off the calendar. A clip being made again with Redo now
   // (switch calendarQueue, lib/redoNow.ts) keeps its posts on their days while its new parts are
@@ -268,7 +289,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   const { results: plannedRows } = await env.DB.prepare(
     `SELECT p.id, p.go_id, p.platform, p.scheduled_at, p.retries, c.id AS clip_id, c.caption, c.hashtags, c.media_token, c.hook_text,
             (SELECT COUNT(*) FROM narrations n WHERE n.clip_id = c.id AND n.mix_status = 'ready' AND n.ai_generated = 1) AS ai_voice, c.full_video, c.youtube, ${POST_TEXT_COLUMNS}, c.campaign_id, (SELECT k.disclosure FROM clip_campaigns k WHERE k.id = c.campaign_id) AS disclosure
-     FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status = 'planned' AND ${POSTABLE_CLIP_SQL} AND c.redo_now IS NULL`,
+     FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status = 'planned' AND p.create_unanswered IS NULL AND ${POSTABLE_CLIP_SQL} AND c.redo_now IS NULL`,
   ).all<{ platform_text: string | null; link: string | null; go_id: string | null; campaign_id: string | null; disclosure: string | null;  id: string; platform: Platform; scheduled_at: string; retries: number; clip_id: string; caption: string; hashtags: string; media_token: string | null; hook_text: string; ai_voice: number; full_video: number; youtube: string | null; uses_ai_images: number | null; number: number | null; version: number | null; dump_created_at: string | null }>();
   // A full video Buffer can't post (landscape or over 3 minutes: Buffer posts YouTube Shorts only)
   // never goes to Buffer: it is hers to upload (Home: Upload it yourself), and it stays on the
@@ -319,15 +340,23 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
       continue;
     }
     const link = prep.link;
-    const r = await client.createPost({ channelId: buf.channels[row.platform]!.id, platform: row.platform, title: prep.title, text: prep.text, mediaUrl: `${env.PUBLIC_BASE_URL}/media/${token}`, scheduledAt: bufferDueAt(row.scheduled_at, now), aiGenerated: row.ai_voice > 0, ...fullVideoArgs(row) });
+    const args = { channelId: buf.channels[row.platform]!.id, platform: row.platform, title: prep.title, text: prep.text, mediaUrl: `${env.PUBLIC_BASE_URL}/media/${token}`, scheduledAt: bufferDueAt(row.scheduled_at, now), aiGenerated: row.ai_voice > 0, ...fullVideoArgs(row) };
+    const marked = await env.DB.prepare("UPDATE posts SET create_unanswered = ? WHERE id = ? AND status = 'planned' AND create_unanswered IS NULL").bind(sentCreate(args, row.scheduled_at), row.id).run();
+    if (!marked.meta.changes) continue;
+    const r = await client.createPost(args);
+    if (r.unanswered) {
+      createFailed++;
+      await env.DB.prepare("UPDATE posts SET error = ? WHERE id = ?").bind(UNANSWERED, row.id).run();
+      continue;
+    }
     if (r.ok && r.id) {
-      await env.DB.prepare("UPDATE posts SET status = 'in_buffer', buffer_post_id = ?, error = NULL, tracked_link = ? WHERE id = ?").bind(r.id, link, row.id).run();
+      await env.DB.prepare("UPDATE posts SET status = 'in_buffer', buffer_post_id = ?, error = NULL, tracked_link = ?, create_unanswered = NULL WHERE id = ?").bind(r.id, link, row.id).run();
       loaded++;
       continue;
     }
     createFailed++;
     const d = createFailureDecision(row.retries, await alreadyEmailed(env, "posting_problem", row.id));
-    await env.DB.prepare("UPDATE posts SET status = ?, retries = ?, error = ? WHERE id = ?").bind(d.status, d.retries, r.error, row.id).run();
+    await env.DB.prepare("UPDATE posts SET status = ?, retries = ?, error = ?, create_unanswered = NULL WHERE id = ?").bind(d.status, d.retries, r.error, row.id).run();
     if (d.email) await postingProblemEmail(env, { id: row.id, platform: row.platform, scheduled_at: row.scheduled_at, hook_text: row.hook_text, error: r.error });
     if (row.full_video && d.status === "failed") await fullVideoHandoff(env, row.clip_id);
   }
@@ -393,9 +422,13 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
           heldByCheck++;
           continue;
         }
-        const again = ready[p.platform] && ch && p.media_token && prepAgain.ok ? await client.createPost({ channelId: ch.id, platform: p.platform, title: prepAgain.title, text: prepAgain.text, mediaUrl: `${env.PUBLIC_BASE_URL}/media/${p.media_token}`, scheduledAt: bufferDueAt(p.scheduled_at, now), aiGenerated: p.ai_voice > 0, ...fullVideoArgs(p) }) : null;
-        if (again?.ok && again.id) await env.DB.prepare("UPDATE posts SET buffer_post_id = ?, retries = ?, error = ? WHERE id = ?").bind(again.id, d.retries, st.error, p.id).run();
-        else await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL, retries = ?, error = ? WHERE id = ? AND buffer_post_id IS ?").bind(d.retries, again?.error ?? st.error, p.id, p.buffer_post_id).run();
+        const args = ready[p.platform] && ch && p.media_token && prepAgain.ok ? { channelId: ch.id, platform: p.platform, title: prepAgain.title, text: prepAgain.text, mediaUrl: `${env.PUBLIC_BASE_URL}/media/${p.media_token}`, scheduledAt: bufferDueAt(p.scheduled_at, now), aiGenerated: p.ai_voice > 0, ...fullVideoArgs(p) } : null;
+        const off = await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL, retries = ?, error = ?, create_unanswered = ? WHERE id = ? AND buffer_post_id IS ?").bind(d.retries, st.error, args ? sentCreate(args, p.scheduled_at) : null, p.id, p.buffer_post_id).run();
+        if (!args || !off.meta.changes) continue;
+        const again = await client.createPost(args);
+        if (again.ok && again.id) await env.DB.prepare("UPDATE posts SET status = 'in_buffer', buffer_post_id = ?, create_unanswered = NULL WHERE id = ?").bind(again.id, p.id).run();
+        else if (again.unanswered) await env.DB.prepare("UPDATE posts SET error = ? WHERE id = ?").bind(UNANSWERED, p.id).run();
+        else await env.DB.prepare("UPDATE posts SET error = ?, create_unanswered = NULL WHERE id = ?").bind(again.error ?? st.error, p.id).run();
         continue;
       }
       failed++;
@@ -409,6 +442,9 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   // 5 + 6. health rows and "Connection needs you"
   const waitingSafely = loadPlan.waitingDisconnected;
   await writeHealth(env, buf, waitingSafely);
+  const unsure = (await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE create_unanswered IS NOT NULL").first<{ n: number }>())?.n ?? 0;
+  if (unsure) await setHealth(env.DB, UNANSWERED_LIGHT, "red", `Buffer did not answer about ${unsure} post(s) we sent, so we do not know if it has them. They are not sent again until Buffer shows no copy. Check Buffer.`, "health-lights");
+  else await env.DB.prepare("DELETE FROM health WHERE name = ?").bind(UNANSWERED_LIGHT).run();
   if (kept.size) {
     await setHealth(env.DB, TAKE_BACK_LIGHT, "red", `Buffer did not confirm it took back ${kept.size} post(s), so they are still marked as in Buffer and may still go out. Delete them in Buffer now; we keep asking.`, "health-lights");
   } else if (buf.ok && stop !== "unreadable") {

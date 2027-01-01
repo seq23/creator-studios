@@ -39,6 +39,7 @@ import { localDate, planPack, postLine, skipToken, starterCaptions, whenLine } f
 import { hasRules, parseRules, priceList, textProblems, withAiLabel, type ContentRules } from "@shared/contentRules";
 import { loadTaste } from "../domain/studioMemory";
 import {
+import { sendPhotoOnce } from "./unansweredCreate";
   AI_MADE,
   PACK_MAX_PHOTOS,
   PACK_PLAN,
@@ -640,7 +641,7 @@ export async function sendPost(env: Env, row: PostRow): Promise<SocialPostStatus
       // No Page token of her own: through Buffer, where her Page is already added.
       const page = await bufferFacebook(env);
       if (!page) return wait("connect:facebook");
-      const r = await (await getBuffer(env)).createPost({
+      const r = await sendPhotoOnce(env, await getBuffer(env), row.id, {
         channelId: page.id,
         platform: "facebook",
         text,
@@ -663,7 +664,7 @@ export async function sendPost(env: Env, row: PostRow): Promise<SocialPostStatus
       if (!channel) return wait(`connect:${row.platform}`);
       // A photo set goes as photos (Instagram carousel, TikTok photo post): at most 10, in order.
       const photoUrls = video ? undefined : images.slice(0, 10).map((_, i) => mediaUrl(env, item.media_token!, i));
-      const r = await buffer.createPost({ channelId: channel.id, platform: row.platform, text, title: video ? env.APP_NAME : row.caption.split("\n")[0].slice(0, 90), mediaUrl: mediaUrl(env, item.media_token, video ? "video" : 0), imageUrls: photoUrls, scheduledAt: bufferSoon(), aiGenerated: aiFlag });
+      const r = await sendPhotoOnce(env, buffer, row.id, { channelId: channel.id, platform: row.platform, text, title: video ? env.APP_NAME : row.caption.split("\n")[0].slice(0, 90), mediaUrl: mediaUrl(env, item.media_token, video ? "video" : 0), imageUrls: photoUrls, scheduledAt: bufferSoon(), aiGenerated: aiFlag });
       result = { ok: r.ok, id: r.id, url: null, error: r.error };
     }
   } catch (e) {

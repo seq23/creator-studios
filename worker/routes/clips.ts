@@ -31,7 +31,7 @@ import { fail, readJson } from "../lib/http";
 import { newId, nowIso } from "../lib/ids";
 import { log } from "../lib/log";
 import { canTransition, type ClipStatus } from "../domain/approval";
-import { PLATFORMS, RECIPES, REJECT_REASONS, WRONG_WORDS, type Platform, type Recipe } from "@shared/constants";
+import { PLATFORM_LABEL, PLATFORMS, RECIPES, REJECT_REASONS, WRONG_WORDS, type Platform, type Recipe } from "@shared/constants";
 import { rewriteDumpWords } from "../lib/rewriteWords";
 import type { ClipRow } from "@shared/types";
 import { cellCount, cleanGridLayout, defaultGridLayout, editingFromStored, isGridLook, isLookId, LOOK_IDS, lookById, ZOOMS, type GridLayout, type LookId, type StoredEditing } from "../domain/looks";
@@ -56,6 +56,7 @@ import { upgradesFor } from "../lib/upgrades";
 import { FULL_VIDEO_PRIVACY, cleanTags, cleanTitle, composeDescription, studioLink, DESCRIPTION_MAX, type FullVideoDetails, type FullVideoPrivacy } from "../domain/fullVideo";
 import { useVersion, type DetailsWithEdit } from "../jobs/longedit";
 import type { EditState } from "@shared/longEdit";
+import { getBuffer, takeBack, TAKE_BACK_REFUSED } from "../services/buffer";
 
 export const clips = new Hono<{ Bindings: Env; Variables: Vars }>();
 clips.use("*", requireUser);
@@ -803,6 +804,19 @@ clips.patch("/:id", async (c) => {
     for (const k of ["tiktok", "instagram", "youtube_description"] as const) if (platformText[k]) platformText[k] = withAd(platformText[k]!, paid);
   }
   const platformTextJson = platformText && Object.keys(platformText).length ? JSON.stringify(platformText) : null;
+
+  // A platform being unticked may already be waiting in Buffer: take it back first, or change nothing
+  // and say it is still going.
+  if (body.platforms !== undefined) {
+    const { results: held } = await c.env.DB.prepare("SELECT id, platform, buffer_post_id, scheduled_at FROM posts WHERE clip_id = ? AND status = 'in_buffer' AND buffer_post_id IS NOT NULL").bind(id).all<{ id: string; platform: Platform; buffer_post_id: string; scheduled_at: string }>();
+    const leaving = held.filter((p) => !platforms.includes(p.platform));
+    const client = leaving.length ? await getBuffer(c.env) : null;
+    for (const p of leaving) {
+      const taken = await takeBack(client!, p.buffer_post_id, p.scheduled_at);
+      if (taken === "kept") return fail(c, 502, `The ${PLATFORM_LABEL[p.platform]} post is still set to go out, so the platforms were not changed. ${TAKE_BACK_REFUSED}`, "review-and-approve-clips");
+      if (taken === "out") await c.env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL, error = NULL WHERE id = ? AND buffer_post_id IS ?").bind(p.id, p.buffer_post_id).run();
+    }
+  }
 
   await c.env.DB.prepare("UPDATE clips SET caption = ?, hashtags = ?, hook_text = ?, hook_alt = ?, platforms = ?, paid_partnership = ?, platform_text = ? WHERE id = ?")
     .bind(caption, hashtags, hook, hookAlt, JSON.stringify(platforms), paid ? 1 : 0, platformTextJson, id)
