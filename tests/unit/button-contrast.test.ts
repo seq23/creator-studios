@@ -118,19 +118,19 @@ describe("picked, ticked, alarm and gold marks, every studio theme", () => {
     const grounds = ["--bg", "--surface", "--surface-2"].map((g) => [g, colour(resolve(vars[g]!, vars))] as const);
     for (const [g, ground] of grounds) {
       for (const [file, selector, prop] of MARKS) {
-        expect(contrast(colour(value(file, selector, prop)), ground), `${selector} ${prop} on ${g}`).toBeGreaterThanOrEqual(3);
+        expect.soft(contrast(colour(value(file, selector, prop)), ground), `${selector} ${prop} on ${g}`).toBeGreaterThanOrEqual(3);
       }
       // red words: on the card, on the soft red pill, and on the red button while it is pressed
       const red = colour(value("global.css", ".btn.danger", "color"));
-      expect(contrast(red, ground), `.btn.danger on ${g}`).toBeGreaterThanOrEqual(4.5);
+      expect.soft(contrast(red, ground), `.btn.danger on ${g}`).toBeGreaterThanOrEqual(4.5);
       for (const [selector, words] of [[".btn.danger:hover", red], [".pill.bad", colour(value("global.css", ".pill.bad", "color"))]] as const) {
-        expect(contrast(words, colour(value("global.css", selector, "background"), ground)), `${selector} on ${g}`).toBeGreaterThanOrEqual(4.5);
+        expect.soft(contrast(words, colour(value("global.css", selector, "background"), ground)), `${selector} on ${g}`).toBeGreaterThanOrEqual(4.5);
       }
     }
     // words on their own fill
     for (const [file, selector] of [["global.css", '.chip-filter[aria-pressed="true"]'], ["global.css", ".help-btn"], ["global.css", ".step-num"]] as const) {
       const words = colour(value(file, selector, "color"));
-      expect(contrast(words, colour(value(file, selector, "background"))), `${selector} words`).toBeGreaterThanOrEqual(4.5);
+      expect.soft(contrast(words, colour(value(file, selector, "background"))), `${selector} words`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
