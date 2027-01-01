@@ -23,6 +23,7 @@ let env: Env;
 let raw: ReturnType<typeof sqliteD1>["raw"];
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -517,5 +518,243 @@ describe("a re-cut", () => {
     await applyDumpClips(env, "job_1", "dmp_t", { engine: fixtureJson.result.engine, clips: [clip] }, {});
     expect(post()).toMatchObject({ status: "in_buffer", buffer_post_id: "bp_1" });
     expect(raw.prepare("SELECT COUNT(*) AS n FROM clips").get()).toEqual({ n: 2 });
+  });
+});
+
+describe("a send Buffer never answered", () => {
+  const send = FakeBuffer.prototype.createPost;
+  /** The next send gets no answer; `made` = Buffer took the post before the reply was lost. */
+  const lose = (made = true) =>
+    creates().mockImplementationOnce(async function (this: FakeBuffer, input) {
+      if (made) await send.call(this, input);
+      return { ok: false, id: null, error: "Buffer did not answer.", unanswered: true };
+    });
+  const marker = () => (raw.prepare("SELECT create_unanswered AS m, retries FROM posts WHERE id = 'pst_a'").get() as { m: string | null; retries: number });
+  /** The ids of the live copies Buffer holds of the send on the row, or of `sent`. */
+  const copies = async (sent: string) => {
+    const m = JSON.parse(sent) as { channel: string; text: string; due: string };
+    return (await new FakeBuffer("good-key").findPosts({ channelId: m.channel, text: m.text, due: m.due }))!.filter((p) => p.same).map((p) => p.id);
+  };
+  const sendsLight = () => raw.prepare("SELECT light, note FROM health WHERE name = 'Buffer sends'").get() as { light: string; note: string } | undefined;
+
+  it("that Buffer took is found and kept, not sent again", async () => {
+    await studio();
+    const made = lose();
+    await run();
+    expect(post()).toMatchObject({ status: "planned", buffer_post_id: null });
+    expect(post().error).toMatch(/do not know if it has this post/);
+    expect(sendsLight()).toMatchObject({ light: "red" });
+    const [id] = await copies(marker().m!);
+    await run();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(post()).toMatchObject({ status: "in_buffer", buffer_post_id: id, error: null });
+    expect(marker().m).toBeNull();
+    expect(sendsLight()).toBeUndefined();
+  });
+
+  it("that Buffer never got is sent once more", async () => {
+    await studio();
+    const made = lose(false);
+    await run();
+    await run();
+    expect(made).toHaveBeenCalledTimes(2);
+    expect(post().status).toBe("in_buffer");
+    expect(marker().m).toBeNull();
+  });
+
+  it("is held while Buffer cannot be read: never sent, never failed, and it says so", async () => {
+    await studio();
+    const made = lose();
+    await run();
+    vi.spyOn(FakeBuffer.prototype, "findPosts").mockResolvedValue(null);
+    await run();
+    await run();
+    await run();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(post()).toMatchObject({ status: "planned", buffer_post_id: null });
+    expect(marker()).toMatchObject({ retries: 0 });
+    expect(marker().m).not.toBeNull();
+    expect(sendsLight()!.note).toMatch(/1 post\(s\).*not sent again/);
+  });
+
+  it("then taken off the calendar: the copy Buffer holds is taken back", async () => {
+    await studio();
+    lose();
+    await run();
+    const sent = marker().m!;
+    expect((await call("POST", "/api/posts/pst_a/unschedule")).status).toBe(200);
+    await run();
+    expect(await copies(sent)).toHaveLength(0);
+    expect(post()).toMatchObject({ status: "unscheduled", buffer_post_id: null });
+    expect(marker().m).toBeNull();
+  });
+
+  it("then moved: the copy at the old time is taken back and one goes at the new time", async () => {
+    await studio();
+    const made = lose();
+    await run();
+    const sent = marker().m!;
+    expect((await call("PATCH", "/api/posts/pst_a", { scheduled_at: at(48 * HOURS) })).status).toBe(200);
+    await run();
+    expect(await copies(sent)).toHaveLength(0);
+    expect(made).toHaveBeenCalledTimes(2);
+    expect(post().status).toBe("in_buffer");
+    expect(post().buffer_post_id).not.toBeNull();
+  });
+
+  it("that Buffer answered with a refusal is tried again as before", async () => {
+    await studio();
+    const made = creates().mockResolvedValueOnce({ ok: false, id: null, error: "Too long." });
+    await run();
+    expect(marker().m).toBeNull();
+    expect(post().error).toBe("Too long.");
+    await run();
+    expect(made).toHaveBeenCalledTimes(2);
+    expect(post().status).toBe("in_buffer");
+  });
+
+  it("of a second try, after an errored copy, is found too", async () => {
+    await studio({ inBuffer: "bp_1", when: at(-HOURS) });
+    const read = answers("failed", { error: "no" });
+    const made = lose();
+    await run();
+    read.mockRestore();
+    answers("queued");
+    const [id] = await copies(marker().m!);
+    await run();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(post()).toMatchObject({ status: "in_buffer", buffer_post_id: id });
+  });
+
+  it("keeps its words and video until it is settled: edit, Redo now and bulk edit are refused", async () => {
+    await studio();
+    lose();
+    await run();
+    const clip = () => raw.prepare("SELECT caption, hashtags, hook_text, words_pending, redo_now FROM clips WHERE id = 'clp_0'").get();
+    const before = clip();
+    expect((await call("PATCH", "/api/clips/clp_0", { caption: "New words" })).status).toBe(409);
+    expect((await call("POST", "/api/posts/pst_a/redo-now", { parts: ["caption"] })).status).toBe(409);
+    const bulk = (await (await call("POST", "/api/posts/bulk", { ids: ["pst_a"], action: "edit_words", find: "porch", replace: "patio" })).json()) as { done: number };
+    expect(bulk.done).toBe(0);
+    expect(clip()).toEqual(before);
+    await run();
+    expect((await call("PATCH", "/api/clips/clp_0", { caption: "New words" })).status).toBe(409); // now in Buffer
+  });
+
+  it("is held while Buffer has a post at that time with other words: no second copy", async () => {
+    await studio();
+    const made = creates().mockImplementationOnce(async function (this: FakeBuffer, input) {
+      await send.call(this, { ...input, text: `${input.text} (changed)` });
+      return { ok: false, id: null, error: "Buffer did not answer.", unanswered: true };
+    });
+    await run();
+    await run();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(post()).toMatchObject({ status: "planned", buffer_post_id: null });
+    expect(marker().m).not.toBeNull();
+    expect(sendsLight()!.note).toMatch(/may still go out/);
+  });
+
+  it("then removed and added again: refused until the send is settled, so one copy goes", async () => {
+    await studio();
+    const made = lose();
+    await run();
+    const sent = marker().m!;
+    expect((await call("POST", "/api/posts/pst_a/unschedule")).status).toBe(200);
+    const again = () => call("POST", "/api/posts", { clip_id: "clp_0", platform: "tiktok", scheduled_at: at(48 * HOURS) });
+    const refused = await again();
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toMatch(/may already have it/);
+    await run();
+    expect(await copies(sent)).toHaveLength(0);
+    expect((await again()).status).toBe(200);
+    await run();
+    expect(made).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds a second row for that clip and platform while Buffer cannot say, and drops it once the first copy is out", async () => {
+    await studio();
+    const made = lose();
+    await run();
+    expect((await call("POST", "/api/posts/pst_a/unschedule")).status).toBe(200);
+    // As a calendar fill would leave it.
+    raw.prepare("INSERT INTO posts (id, clip_id, platform, scheduled_at, status) VALUES ('pst_b', 'clp_0', 'tiktok', ?, 'planned')").run(at(48 * HOURS));
+    const second = () => raw.prepare("SELECT status, buffer_post_id FROM posts WHERE id = 'pst_b'").get();
+    const unread = vi.spyOn(FakeBuffer.prototype, "findPosts").mockResolvedValue(null);
+    await run();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(second()).toMatchObject({ status: "planned", buffer_post_id: null });
+    unread.mockRestore();
+    // Its time has passed and Buffer says it published.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 4 * HOURS);
+    await run();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(marker().m).toBeNull();
+    expect(second()).toMatchObject({ status: "unscheduled", buffer_post_id: null });
+  });
+
+  it("keeps its clip through a re-cut", async () => {
+    await studio();
+    lose();
+    await run();
+    draftClip();
+    raw.exec("UPDATE assets SET duration_s = 60");
+    await env.FILES.put("clips/dmp_t/new.mp4", new Uint8Array([4]));
+    await env.FILES.put("clips/dmp_t/new.jpg", new Uint8Array([5]));
+    const clip = { ...fixtureJson.result.clips[0]!, asset_id: "ast_0", r2_key: "clips/dmp_t/new.mp4", cover_r2_key: "clips/dmp_t/new.jpg", start_s: 0, end_s: 10, parts: null, part_assets: null, hero_asset_id: "ast_0", files_used: ["ast_0"] };
+    await applyDumpClips(env, "job_1", "dmp_t", { engine: fixtureJson.result.engine, clips: [clip] }, {});
+    expect(marker()?.m).toBeTruthy();
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM clips").get()).toEqual({ n: 2 });
+  });
+});
+
+describe("the real Buffer client says when a send went unanswered", () => {
+  const real = { FAKE_SERVICES: "0" } as unknown as Env;
+  const input = { channelId: "ch_1", platform: "tiktok" as const, title: "t", text: "words", mediaUrl: `${BASE}/m`, scheduledAt: "2035-07-10T17:00:00.000Z" };
+  const answerWith = (...list: (object | number | Error)[]) => {
+    const asked = vi.fn(async () => {
+      const a = list[asked.mock.calls.length - 1]!;
+      if (a instanceof Error) throw a;
+      return typeof a === "number" ? new Response("{}", { status: a }) : new Response(JSON.stringify(a), { status: 200 });
+    });
+    vi.stubGlobal("fetch", asked);
+  };
+  const create = async () => (await getBuffer(real, "k")).createPost(input);
+
+  it.each([
+    ["a dead network", new Error("offline")],
+    ["a server error", 503],
+    ["Buffer's own error", { errors: [{ message: "Something went wrong", extensions: { code: "UNEXPECTED" } }], data: null }],
+    ["an unexpected-error result", { data: { createPost: { __typename: "UnexpectedError", message: "Oops" } } }],
+  ])("%s is unanswered", async (_name, answer) => {
+    answerWith(answer);
+    expect(await create()).toMatchObject({ ok: false, unanswered: true });
+  });
+
+  it.each([
+    ["a rate limit", 429],
+    ["a bad key", 401],
+    ["a refused request", 400],
+    ["a refused post", { data: { createPost: { __typename: "InvalidInputError", message: "Too long." } } }],
+    ["a refused query", { errors: [{ message: "no", extensions: { code: "UNAUTHORIZED" } }], data: null }],
+  ])("%s is an answer", async (_name, answer) => {
+    answerWith(answer);
+    const r = await create();
+    expect(r.ok).toBe(false);
+    expect(r.unanswered).toBeUndefined();
+  });
+
+  it("finds the post with the same words at the same time, and says null when it cannot read", async () => {
+    const node = (id: string, text: string, dueAt: string) => ({ node: { id, text, dueAt } });
+    answerWith(
+      { data: { account: { id: "a", organizations: [{ id: "org", name: "o" }] } } },
+      { data: { posts: { edges: [node("other_words", "else", input.scheduledAt), node("other_time", "words", "2035-07-11T17:00:00.000Z"), node("it", "words\n", "2035-07-10T17:00:00Z")] } } },
+      new Error("offline"),
+    );
+    const client = await getBuffer(real, "k");
+    const look = { channelId: "ch_1", text: "words", due: input.scheduledAt };
+    expect(await client.findPosts(look)).toEqual([{ id: "other_words", same: false }, { id: "it", same: true }]);
+    expect(await client.findPosts(look)).toBeNull();
   });
 });

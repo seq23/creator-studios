@@ -167,6 +167,15 @@ describe("upload → read back → follow the Calendar", () => {
     expect(one<{ n: number }>("SELECT COUNT(*) AS n FROM youtube_uploads").n).toBe(0);
   });
 
+  it("does not upload while Buffer has not answered for a send of that video", async () => {
+    await connect();
+    const v = seedVideo("public", 2);
+    db.raw.prepare("UPDATE posts SET create_unanswered = '{}' WHERE id = ?").run(v.post);
+    expect((await youtubeDirectSync(env)).dispatched).toBe(0);
+    db.raw.prepare("UPDATE posts SET create_unanswered = NULL WHERE id = ?").run(v.post);
+    expect((await youtubeDirectSync(env)).dispatched).toBe(1);
+  });
+
   it("Public, 2 hours ahead: uploaded private with publishAt, verified; no Studio or Upload-it-yourself card", async () => {
     await connect();
     const v = seedVideo("public", 2);

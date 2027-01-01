@@ -8,6 +8,7 @@ import { parseJson, recordEvent } from "./db";
 import { log } from "./log";
 import { ALREADY_OUT, getBuffer, takeBack, TAKE_BACK_REFUSED } from "../services/buffer";
 import { keptWords, REDO_HOLD_MS, type RedoPart } from "@shared/redoNow";
+import { UNSURE_LOCK, unsureSend } from "./unansweredCreate";
 import { clipForScript, draftScript, redoVoiceOver, voiceReady } from "./autoVoice";
 
 export interface RedoResult {
@@ -27,6 +28,8 @@ export async function redoNow(env: Env, postId: string, parts: RedoPart[], actor
   const clip = await env.DB.prepare("SELECT id, status, pending_look, words_pending, redo_now FROM clips WHERE id = ?").bind(post.clip_id).first<{ id: string; status: string; pending_look: string | null; words_pending: number; redo_now: string | null }>();
   if (!clip || clip.status === "deleted") return { ok: false, status: 404, error: "That clip is gone.", started: [], skipped: [] };
   if (clip.pending_look || clip.words_pending) return { ok: false, status: 409, error: "This post is already being made again. It will be ready in a few minutes.", started: [], skipped: [] };
+
+  if (await unsureSend(env.DB, clip.id)) return { ok: false, status: 409, error: UNSURE_LOCK, started: [], skipped: [] };
 
   // Every post of this clip that sits in Buffer comes back to planned on its own day and time.
   const { results: loaded } = await env.DB.prepare("SELECT id, scheduled_at, buffer_post_id FROM posts WHERE clip_id = ? AND status = 'in_buffer'").bind(clip.id).all<{ id: string; scheduled_at: string; buffer_post_id: string | null }>();

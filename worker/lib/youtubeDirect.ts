@@ -41,6 +41,7 @@ import {
 } from "../domain/youtubeDirect";
 import { composeDescription, type FullVideoDetails, type FullVideoPrivacy } from "../domain/fullVideo";
 import { POSTABLE_CLIP_SQL } from "../domain/sourceCheck";
+import { NO_UNSURE_SEND } from "./unansweredCreate";
 
 /**
  * youtube.upload puts videos on her channel; youtube.force-ssl reads them back and changes their
@@ -420,7 +421,7 @@ export async function youtubeDirectSync(env: Env, now = new Date()): Promise<{ d
     const { results: due } = await env.DB.prepare(
       `SELECT c.id AS clip_id, c.dump_id, p.id AS post_id, p.scheduled_at, c.youtube FROM posts p JOIN clips c ON c.id = p.clip_id
        LEFT JOIN youtube_uploads u ON u.clip_id = c.id
-       WHERE c.full_video = 1 AND p.platform = 'youtube' AND p.status = 'planned' AND ${POSTABLE_CLIP_SQL}
+       WHERE c.full_video = 1 AND p.platform = 'youtube' AND p.status = 'planned' AND ${POSTABLE_CLIP_SQL} AND ${NO_UNSURE_SEND}
          AND p.scheduled_at <= ? AND (u.clip_id IS NULL OR (u.status = 'queued' AND (u.not_before IS NULL OR u.not_before <= ?)))
        ORDER BY p.scheduled_at LIMIT 20`,
     )

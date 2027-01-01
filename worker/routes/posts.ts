@@ -2,6 +2,7 @@
 // Buffer sync (crons/buffer-sync.ts) hands Buffer only the next 7 days. Every rule that
 // decides something lives in domain/slotting.ts and domain/sync.ts; this file gathers rows.
 import { activeLaneRules } from "../lib/lanes";
+import { UNSURE_AGAIN, UNSURE_LOCK, unsureOnPlatform, unsureSend } from "../lib/unansweredCreate";
 import { fitsLane, laneOfClipPost } from "@shared/lanes";
 import { clipLabel, parseClipSearch } from "@shared/clipNumber";
 import { POSTABLE_CLIP_SQL } from "../domain/sourceCheck";
@@ -384,6 +385,7 @@ posts.post("/", async (c) => {
   if (clip.source_owner === "other") return fail(c, 409, clip.source_note ?? "Looks like someone else's video. Tap This is my video on its dump if it is yours.", "someone-elses-video");
   if (!parseJson<Platform[]>(clip.platforms, [...PLATFORMS]).includes(body.platform)) return fail(c, 422, `This clip is not set to go to ${PLATFORM_LABEL[body.platform]}. Tick it in Review to allow it.`, "edit-a-caption");
   const dup = await c.env.DB.prepare(`SELECT id FROM posts WHERE clip_id = ? AND platform = ? AND status IN ${ACTIVE_SQL}`).bind(body.clip_id, body.platform).first();
+  if (!dup && (await unsureOnPlatform(c.env.DB, body.clip_id, body.platform))) return fail(c, 409, UNSURE_AGAIN);
   if (dup) return fail(c, 409, `This clip is already on the calendar for ${PLATFORM_LABEL[body.platform]}.`, "move-or-remove-a-post");
   const refusal = capRefusal(PLATFORM_LABEL[body.platform], await countInWeek(c.env, body.platform, at, []), await capFor(c.env, body.platform));
   if (refusal) return fail(c, 409, refusal, "change-posts-per-week");
@@ -600,6 +602,7 @@ posts.post("/bulk", async (c) => {
       } else if ((clip.clip_type && clip.clip_type !== "imported") || isFinalCaption(caption)) caption = retag(caption, tags, mode);
       else hashtags = retag(hashtags, tags, mode);
       if (caption === (clip.caption ?? "") && hashtags === (clip.hashtags ?? "") && hook === (clip.hook_text ?? "")) continue;
+      if (await unsureSend(env.DB, clipId)) { refusedClips.set(clipId, UNSURE_LOCK); continue; }
       const { results: loaded } = await env.DB.prepare("SELECT id, scheduled_at, buffer_post_id FROM posts WHERE clip_id = ? AND status = 'in_buffer'").bind(clipId).all<{ id: string; scheduled_at: string; buffer_post_id: string | null }>();
       for (const l of loaded) {
         const no = await pullFromBuffer(env, l);

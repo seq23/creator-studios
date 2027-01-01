@@ -26,6 +26,7 @@ import { clipTypeLabel } from "@shared/clipWords";
 import { Hono, type Context } from "hono";
 import type { Env, Vars } from "../env";
 import { requireUser } from "../lib/auth";
+import { unsureSend } from "../lib/unansweredCreate";
 import { getSetting, parseJson, recordEvent } from "../lib/db";
 import { fail, readJson } from "../lib/http";
 import { newId, nowIso } from "../lib/ids";
@@ -599,7 +600,7 @@ async function rewriteWrongWords(env: Env, clip: { id: string; dump_id: string }
 /** Posts already handed to Buffer keep their file; she can change them only from the Calendar. */
 async function lockedByBuffer(env: Env, id: string): Promise<boolean> {
   const row = await env.DB.prepare("SELECT 1 AS x FROM posts WHERE clip_id = ? AND status = 'in_buffer' LIMIT 1").bind(id).first();
-  return !!row;
+  return !!row || unsureSend(env.DB, id);
 }
 
 /** A dump is "reviewed" once no visible draft clip is left; back to "ready" if one returns. */

@@ -38,6 +38,7 @@ import { moveToDate } from "../domain/sync";
 import { localDate, planPack, postLine, skipToken, starterCaptions, whenLine } from "../domain/photoPosts";
 import { hasRules, parseRules, priceList, textProblems, withAiLabel, type ContentRules } from "@shared/contentRules";
 import { loadTaste } from "../domain/studioMemory";
+import { sendPhotoOnce, UNSURE_PHOTO } from "./unansweredCreate";
 import {
   AI_MADE,
   PACK_MAX_PHOTOS,
@@ -556,6 +557,7 @@ export async function editCaption(env: Env, postId: string, caption: string): Pr
   const text = String(caption ?? "").replace(/\r/g, "").trim().slice(0, 2000);
   const problems = textProblems(text, contentRules(env));
   if (problems.length) return { ok: false, problems };
+  if (await env.DB.prepare("SELECT 1 AS x FROM social_posts WHERE id = ? AND create_unanswered IS NOT NULL").bind(postId).first()) return { ok: false, problems: [UNSURE_PHOTO] };
   const r = await env.DB.prepare("UPDATE social_posts SET caption = ?, status = CASE WHEN status = 'held' THEN 'scheduled' ELSE status END, error = CASE WHEN status = 'held' THEN NULL ELSE error END WHERE id = ? AND status IN ('scheduled', 'waiting', 'held')").bind(text, postId).run();
   return { ok: !!r.meta.changes, problems: r.meta.changes ? [] : ["This post has already gone out or was skipped."] };
 }
@@ -640,7 +642,7 @@ export async function sendPost(env: Env, row: PostRow): Promise<SocialPostStatus
       // No Page token of her own: through Buffer, where her Page is already added.
       const page = await bufferFacebook(env);
       if (!page) return wait("connect:facebook");
-      const r = await (await getBuffer(env)).createPost({
+      const r = await sendPhotoOnce(env, await getBuffer(env), row.id, {
         channelId: page.id,
         platform: "facebook",
         text,
@@ -663,7 +665,7 @@ export async function sendPost(env: Env, row: PostRow): Promise<SocialPostStatus
       if (!channel) return wait(`connect:${row.platform}`);
       // A photo set goes as photos (Instagram carousel, TikTok photo post): at most 10, in order.
       const photoUrls = video ? undefined : images.slice(0, 10).map((_, i) => mediaUrl(env, item.media_token!, i));
-      const r = await buffer.createPost({ channelId: channel.id, platform: row.platform, text, title: video ? env.APP_NAME : row.caption.split("\n")[0].slice(0, 90), mediaUrl: mediaUrl(env, item.media_token, video ? "video" : 0), imageUrls: photoUrls, scheduledAt: bufferSoon(), aiGenerated: aiFlag });
+      const r = await sendPhotoOnce(env, buffer, row.id, { channelId: channel.id, platform: row.platform, text, title: video ? env.APP_NAME : row.caption.split("\n")[0].slice(0, 90), mediaUrl: mediaUrl(env, item.media_token, video ? "video" : 0), imageUrls: photoUrls, scheduledAt: bufferSoon(), aiGenerated: aiFlag });
       result = { ok: r.ok, id: r.id, url: null, error: r.error };
     }
   } catch (e) {

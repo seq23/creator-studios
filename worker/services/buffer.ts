@@ -159,6 +159,24 @@ export function postMetadata(platform: Platform | "facebook", title: string, aiG
   return undefined;
 }
 
+export interface FindPostsArgs {
+  channelId: string;
+  text: string;
+  due: string;
+}
+
+/** A post of the channel at the minute we sent ours; `same`: with our words too. */
+export interface FoundPost {
+  id: string;
+  same: boolean;
+}
+
+/** Buffer may trim our words or change their line ends: those still count as the same. */
+const atThatMinute = (posts: { id: string; text?: string | null; dueAt?: string | null }[], b: FindPostsArgs): FoundPost[] => {
+  const words = (t: string) => t.replace(/\r\n/g, "\n").trim();
+  return posts.filter((p) => !!p.dueAt && Math.abs(Date.parse(p.dueAt) - Date.parse(b.due)) < 60_000).map((p) => ({ id: p.id, same: words(p.text ?? "") === words(b.text) }));
+};
+
 export interface BufferClient {
   /**
    * `plan`: what the studio's Buffer plan allows (shared/bufferPlan.ts); null when Buffer would not
@@ -166,7 +184,10 @@ export interface BufferClient {
    * caller read it within the day and keeps that, saving one request of the free API budget).
    */
   checkKey(opts?: { plan?: boolean }): Promise<{ ok: boolean; channels: BufferChannel[]; error: string | null; organizationId?: string; facebook?: BufferFacebookPage | null; plan?: BufferPlanRead | null }>;
-  createPost(input: CreatePostArgs): Promise<{ ok: boolean; id: string | null; error: string | null }>;
+  /** `unanswered`: no answer came, so Buffer may or may not have the post (worker/lib/unansweredCreate.ts). */
+  createPost(input: CreatePostArgs): Promise<{ ok: boolean; id: string | null; error: string | null; unanswered?: boolean }>;
+  /** The channel's posts at this time; null when Buffer could not be read. */
+  findPosts(args: FindPostsArgs): Promise<FoundPost[] | null>;
   getPost(id: string): Promise<BufferPostStatus>;
   deletePost(id: string): Promise<boolean>;
   /** Posts waiting in the channel's queue; -1 when Buffer could not say. */
@@ -192,7 +213,7 @@ interface FakePostState {
   /** What the real client would send as metadata (tests read it: the AI disclosure). */
   metadata: Record<string, unknown> | undefined;
   /** The words the fake was given (letter H: tests read what each channel was sent). */
-  sent?: { platform: string; text: string; title: string };
+  sent?: { platform: string; text: string; title: string; due?: string };
 }
 const FAKE_POSTS = new Map<string, FakePostState>();
 
@@ -261,7 +282,7 @@ export class FakeBuffer implements BufferClient {
     const fail = input.mediaUrl.includes("fail");
     const id = `fake_post_${fail ? "fail_" : ""}${Math.random().toString(36).slice(2, 10)}`;
     FAKE_POSTS.set(id, { channelId: input.channelId, reads: 0, fail, deleted: false, metadata: postMetadata(input.platform, input.title, !!input.aiGenerated, input.privacy, input.imageUrls?.length ?? 0, this.category) });
-    FAKE_POSTS.get(id)!.sent = { platform: input.platform, text: input.text, title: input.title };
+    FAKE_POSTS.get(id)!.sent = { platform: input.platform, text: input.text, title: input.title, due: input.scheduledAt };
     return { ok: true, id, error: null };
   }
   async getPost(id: string): Promise<BufferPostStatus> {
@@ -278,6 +299,11 @@ export class FakeBuffer implements BufferClient {
     const st = FAKE_POSTS.get(id);
     if (st) st.deleted = true;
     return true;
+  }
+  async findPosts(args: FindPostsArgs) {
+    if (!this.key || this.key.startsWith("bad")) return null;
+    const held = [...FAKE_POSTS.entries()].filter(([, v]) => v.channelId === args.channelId && !v.deleted);
+    return atThatMinute(held.map(([id, v]) => ({ id, text: v.sent?.text, dueAt: v.sent?.due })), args);
   }
   async queueCount(channelId: string) {
     let n = 0;
@@ -345,6 +371,9 @@ export function classifyBufferFailure(status: number, errors: { message?: string
 /** A live studio with no key (Buffer disconnected) cannot know what Buffer still holds: no delete is
  * confirmed and no read is an answer, so a post keeps its Buffer id until Buffer is connected again. */
 class DisconnectedBuffer extends FakeBuffer {
+  async findPosts() {
+    return null;
+  }
   async deletePost() {
     return false;
   }
@@ -362,25 +391,29 @@ class RealBuffer implements BufferClient {
   private limited = false;
   private async gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
     const tooOften = "Buffer says we asked too often. We will try again next hour.";
-    if (this.limited) throw new Error(tooOften);
+    const refused = (message: string, code?: string) => Object.assign(new Error(message), { answered: true, code });
+    if (this.limited) throw refused(tooOften);
     bufferRequests.n++;
     const res = await fetch("https://api.buffer.com/", {
       method: "POST",
       headers: { Authorization: `Bearer ${this.key}`, "Content-Type": "application/json" },
       body: JSON.stringify({ query, variables }),
     });
-    if (res.status === 401) throw new Error("Buffer says this key is not valid.");
+    if (res.status === 401) throw refused("Buffer says this key is not valid.");
     if (res.status === 429) {
       this.limited = true;
-      throw new Error(tooOften);
+      throw refused(tooOften);
     }
-    if (!res.ok) throw new Error(`Buffer answered ${res.status}`);
+    if (!res.ok) throw res.status < 500 ? refused(`Buffer answered ${res.status}`) : new Error(`Buffer answered ${res.status}`);
     const data = (await res.json()) as { data?: T; errors?: { message: string; extensions?: { code?: string } }[] };
     if (data.errors?.length) {
       const e = data.errors[0];
       if (e.extensions?.code === "RATE_LIMIT_EXCEEDED") this.limited = true;
-      if (e.extensions?.code === "UNAUTHENTICATED") throw new Error("Buffer says this key is not valid.");
-      throw Object.assign(new Error(e.message.slice(0, 120)), { code: e.extensions?.code });
+      const code = e.extensions?.code;
+      if (code === "UNAUTHENTICATED") throw refused("Buffer says this key is not valid.", code);
+      // UNEXPECTED is Buffer's own server error: the post may have been made.
+      if (!code || code === "UNEXPECTED") throw Object.assign(new Error(e.message.slice(0, 120)), { code });
+      throw refused(e.message.slice(0, 120), code);
     }
     return data.data as T;
   }
@@ -439,8 +472,8 @@ class RealBuffer implements BufferClient {
   async createPost(input: CreatePostArgs) {
     try {
       const metadata = postMetadata(input.platform, input.title, !!input.aiGenerated, input.privacy, input.imageUrls?.length ?? 0, this.category);
-      const data = await this.gql<{ createPost: { post?: { id: string }; message?: string } }>(
-        `mutation($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id } } ... on MutationError { message } } }`,
+      const data = await this.gql<{ createPost: { __typename?: string; post?: { id: string }; message?: string } }>(
+        `mutation($input: CreatePostInput!) { createPost(input: $input) { __typename ... on PostActionSuccess { post { id } } ... on MutationError { message } } }`,
         {
           input: {
             channelId: input.channelId,
@@ -455,9 +488,10 @@ class RealBuffer implements BufferClient {
         },
       );
       if (data.createPost.post) return { ok: true, id: data.createPost.post.id, error: null };
-      return { ok: false, id: null, error: data.createPost.message ?? "Buffer did not accept the post." };
+      const unanswered = data.createPost.__typename === "UnexpectedError" || data.createPost.__typename === "RestProxyError";
+      return { ok: false, id: null, error: data.createPost.message ?? "Buffer did not accept the post.", ...(unanswered ? { unanswered } : {}) };
     } catch (e) {
-      return { ok: false, id: null, error: e instanceof Error ? e.message : "Buffer did not answer." };
+      return { ok: false, id: null, error: e instanceof Error ? e.message : "Buffer did not answer.", ...((e as { answered?: boolean } | null)?.answered ? {} : { unanswered: true }) };
     }
   }
   async getPost(id: string): Promise<BufferPostStatus> {
@@ -489,6 +523,19 @@ class RealBuffer implements BufferClient {
       return !!(await this.getPost(id)).gone;
     } catch (e) {
       return notFound(e);
+    }
+  }
+  async findPosts(args: FindPostsArgs) {
+    try {
+      const org = await this.organization();
+      // Newest first, every status: a copy that already went out counts too.
+      const data = await this.gql<{ posts: { edges: { node: { id: string; text: string | null; dueAt: string | null } }[] } }>(
+        `query($channelId: ChannelId!) { posts(first: 100, input: { organizationId: ${JSON.stringify(org)}, filter: { channelIds: [$channelId] }, sort: [{ field: createdAt, direction: desc }] }) { edges { node { id text dueAt } } } }`,
+        { channelId: args.channelId },
+      );
+      return atThatMinute(data.posts.edges.map((e) => e.node), args);
+    } catch {
+      return null;
     }
   }
   async queueCount(channelId: string) {
