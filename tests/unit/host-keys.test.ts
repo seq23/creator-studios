@@ -10,7 +10,7 @@ import path from "node:path";
 import worker from "@worker/index";
 import type { Env } from "@worker/env";
 import { hydrate } from "@worker/lib/practice";
-import { getConnectionSecret, getOpenRouterFallback, listConnections, saveConnection } from "@worker/lib/connections";
+import { disconnect, getConnectionSecret, getOpenRouterFallback, listConnections, markConnection, saveConnection } from "@worker/lib/connections";
 import { HOST_FALLBACK_SECRETS, hostBase, hostFirst, hostKeyFor } from "@worker/lib/hostKeys";
 import { getLlm } from "@worker/services/openrouter";
 import { sendEmail } from "@worker/services/email";
@@ -140,6 +140,17 @@ describe("host-accounts studio (Hadiyah): the host's four services stand in unti
     expect(states.openrouter).toBe("live");
     expect(states.resend).toBe("live");
     expect(states.firecrawl).toBe("provided");
+  });
+
+  it("once she disconnects her own key, the host's card carries none of that key's check date or credits", async () => {
+    const env = studio("host-accounts");
+    await saveConnection(env, "hunter", "hunter-hers", "ok", { credits_left: 3, credits_total: 50 });
+    await disconnect(env, "hunter");
+    const hunter = async () => (await listConnections(env)).find((c) => c.service === "hunter");
+    expect(await hunter()).toEqual({ service: "hunter", status: "ok", meta: { host: true }, last_ok_at: null, last_error: null });
+    // A check of the host's key is the host's own: its date and numbers show.
+    await markConnection(env, "hunter", "ok", null, { credits_left: 38 });
+    expect(await hunter()).toMatchObject({ status: "ok", meta: { host: true, credits_left: 38 }, last_ok_at: expect.any(String) });
   });
 });
 
