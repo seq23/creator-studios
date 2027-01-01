@@ -33,7 +33,7 @@ import { weekBounds } from "../domain/slotting";
 import { PLATFORMS as SOCIALS, PLATFORM_LABEL, type Platform } from "@shared/constants";
 import { parseRules, textProblems } from "@shared/contentRules";
 import { getLlm, type LlmClient } from "../services/openrouter";
-import type { BufferClient } from "../services/buffer";
+import { takeBack, TAKE_BACK_REFUSED, type BufferClient } from "../services/buffer";
 import { notesPrompt, ownerNotes } from "./clipNotes";
 
 export const SWITCH_KEY = "clipping.running";
@@ -577,11 +577,11 @@ export async function approveCampaignClip(env: Env, id: string, actor: string, w
  * Buffer with its reason. A Buffer that will not let go keeps the row as it is, says so on the light,
  * and is asked again next hour: never marked pulled when it was not.
  */
-export async function holdCampaignPosts(env: Env, client: Pick<BufferClient, "deletePost">): Promise<number> {
+export async function holdCampaignPosts(env: Env, client: Pick<BufferClient, "deletePost" | "getPost">, kept?: Set<string>): Promise<number> {
   const { results } = await env.DB.prepare(
-    `SELECT p.id, p.buffer_post_id, c.campaign_id FROM posts p JOIN clips c ON c.id = p.clip_id
+    `SELECT p.id, p.scheduled_at, p.buffer_post_id, c.campaign_id FROM posts p JOIN clips c ON c.id = p.clip_id
       WHERE p.status IN ('planned', 'in_buffer') AND c.campaign_id IS NOT NULL`,
-  ).all<{ id: string; buffer_post_id: string | null; campaign_id: string }>();
+  ).all<{ id: string; scheduled_at: string; buffer_post_id: string | null; campaign_id: string }>();
   const why = new Map<string, Stopped | null>();
   let held = 0;
   let stuck = 0;
@@ -590,8 +590,11 @@ export async function holdCampaignPosts(env: Env, client: Pick<BufferClient, "de
     if (!why.has(r.campaign_id)) why.set(r.campaign_id, await postRefusal(env, await getCampaign(env, r.campaign_id)));
     const stop = why.get(r.campaign_id);
     if (!stop) continue;
-    if (r.buffer_post_id && !(await client.deletePost(r.buffer_post_id))) {
+    const taken = r.buffer_post_id ? await takeBack(client, r.buffer_post_id, r.scheduled_at) : "out";
+    if (taken === "sent") continue;
+    if (taken === "kept") {
       stuck++;
+      kept?.add(r.id);
       await env.DB.prepare("UPDATE posts SET error = ? WHERE id = ?").bind(`${stop.stop}: ${stop.reason}`, r.id).run();
       continue;
     }
@@ -733,14 +736,15 @@ export async function autoPostCut(env: Env, clipIds: string[], llm?: LlmClient):
  * the calendar and out of Buffer, and the clip goes back to waiting for her. A post already out is
  * named: it is deleted on the platform itself.
  */
-export async function pullBack(env: Env, id: string, client: Pick<BufferClient, "deletePost">, actor: string): Promise<{ ok: true; pulled: number; alreadyOut: Platform[] } | (Stopped & { status: 404 | 409 | 502 })> {
+export async function pullBack(env: Env, id: string, client: Pick<BufferClient, "deletePost" | "getPost">, actor: string): Promise<{ ok: true; pulled: number; alreadyOut: Platform[] } | (Stopped & { status: 404 | 409 | 502 })> {
   const clip = await clipRow(env, id);
   if (!clip || clip.status === "deleted") return { ...stopped("CLIP_GONE", "That clip is gone."), status: 404 };
   if (!clip.campaign_id) return { ...stopped("NOT_A_CAMPAIGN_CLIP", "This clip is not from a clipping campaign."), status: 409 };
-  const { results } = await env.DB.prepare(`SELECT id, platform, status, buffer_post_id FROM posts WHERE clip_id = ? AND status IN ${ACTIVE_LIST}`).bind(id).all<{
+  const { results } = await env.DB.prepare(`SELECT id, platform, status, scheduled_at, buffer_post_id FROM posts WHERE clip_id = ? AND status IN ${ACTIVE_LIST}`).bind(id).all<{
     id: string;
     platform: Platform;
     status: string;
+    scheduled_at: string;
     buffer_post_id: string | null;
   }>();
   let pulled = 0;
@@ -750,8 +754,12 @@ export async function pullBack(env: Env, id: string, client: Pick<BufferClient, 
       alreadyOut.push(p.platform);
       continue;
     }
-    if (p.buffer_post_id && !(await client.deletePost(p.buffer_post_id)))
-      return { ...stopped("BUFFER_REFUSED", "Buffer did not let us take it back. Delete it in Buffer now, then try again."), status: 502 };
+    const taken = p.buffer_post_id ? await takeBack(client, p.buffer_post_id, p.scheduled_at) : "out";
+    if (taken === "sent") {
+      alreadyOut.push(p.platform);
+      continue;
+    }
+    if (taken === "kept") return { ...stopped("BUFFER_REFUSED", TAKE_BACK_REFUSED), status: 502 };
     await env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL, error = ? WHERE id = ?").bind("Pulled back", p.id).run();
     pulled++;
   }

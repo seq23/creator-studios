@@ -287,7 +287,7 @@ describe("3. the campaign approve re-checks rights and disclosure, then posts th
     await req("POST", `/api/clipping/clips/${id}/approve`, { platforms: ["tiktok"] });
     raw.exec(`UPDATE posts SET status = 'in_buffer', buffer_post_id = 'bp_1' WHERE clip_id = '${id}'`);
     raw.exec("UPDATE clip_campaigns SET status = 'dead'");
-    expect(await holdCampaignPosts(env, { deletePost: async () => false })).toBe(0);
+    expect(await holdCampaignPosts(env, { deletePost: async () => false, getPost: async (id: string) => ({ id, status: "queued" as const, url: null, error: null }) })).toBe(0);
     expect(posts(id)[0]).toMatchObject({ status: "in_buffer", buffer_post_id: "bp_1" });
     expect(one<{ light: string }>("SELECT light FROM health WHERE name = ?", POST_LIGHT).light).toBe("red");
   });
@@ -510,7 +510,7 @@ describe("Do it for me", () => {
     raw.exec(`UPDATE posts SET status = 'in_buffer', buffer_post_id = 'bp_ig' WHERE clip_id = '${id}' AND platform = 'instagram'`);
     raw.exec(`UPDATE posts SET status = 'posted' WHERE clip_id = '${id}' AND platform = 'tiktok'`);
     const deleted: string[] = [];
-    const r = await pullBack(env, id, { deletePost: async (b: string) => (deleted.push(b), true) }, "owner");
+    const r = await pullBack(env, id, { deletePost: async (b: string) => (deleted.push(b), true), getPost: async (id: string) => ({ id, status: "queued" as const, url: null, error: null }) }, "owner");
     expect(r).toMatchObject({ ok: true, pulled: 1, alreadyOut: ["tiktok"] });
     expect(deleted).toEqual(["bp_ig"]);
     expect(posts(id).find((p) => p.platform === "instagram")!.status).toBe("unscheduled");
@@ -523,7 +523,7 @@ describe("Do it for me", () => {
     const [id] = await cut(cutClip(1));
     await autoPostCut(env, [id], YES);
     raw.exec(`UPDATE posts SET status = 'in_buffer', buffer_post_id = 'bp_x' WHERE clip_id = '${id}'`);
-    const r = await pullBack(env, id, { deletePost: async () => false }, "owner");
+    const r = await pullBack(env, id, { deletePost: async () => false, getPost: async (id: string) => ({ id, status: "queued" as const, url: null, error: null }) }, "owner");
     expect(r).toMatchObject({ ok: false, stop: "BUFFER_REFUSED" });
     expect(posts(id).every((p) => p.status === "in_buffer")).toBe(true);
   });
