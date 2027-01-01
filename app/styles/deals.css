@@ -335,7 +335,7 @@
   font-size: var(--text-sm);
 }
 .before-send li.ok {
-  color: var(--success);
+  color: var(--success-ink);
 }
 .before-send li.miss {
   color: var(--warning-ink);
@@ -351,7 +351,7 @@
   border-left: 4px solid var(--gold);
 }
 .verdict.reply {
-  border-left-color: var(--success);
+  border-left-color: var(--success-ink);
 }
 .verdict.counter {
   border-left-color: var(--warning);

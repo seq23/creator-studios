@@ -10,7 +10,7 @@
 // Every decision is a pure function in domain/sync.ts. Logs carry counts only.
 import type { Env } from "../env";
 import { fakeServices } from "../env";
-import { inPracticeOnly } from "../lib/practice";
+import { hydrate, inPracticeOnly } from "../lib/practice";
 import { getSetting, parseJson, recordEvent, setHealth, setSetting } from "../lib/db";
 import { getConnectionSecret, getOpenRouterFallback, markConnection, type Service } from "../lib/connections";
 import { mediaToken, nowIso } from "../lib/ids";
@@ -579,6 +579,14 @@ export async function serviceHealthRows(env: Env): Promise<void> {
   else await setHealth(env.DB, "Job runner (GitHub)", "green", fake ? "Test mode · jobs are simulated" : "Ready", null);
 
   await clipCuttingLight(env);
+}
+
+/**
+ * The same lights after a key is removed. The request's env still holds that key (hydrate laid it
+ * on when the request began), so the keys are read again first.
+ */
+export async function serviceHealthRowsAfterRemove(env: Env): Promise<void> {
+  await serviceHealthRows(await hydrate(env.BEFORE_STORED_KEYS ?? env));
 }
 
 /**

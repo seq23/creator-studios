@@ -107,6 +107,10 @@ const MARKS: [string, string, string][] = [
   ["dump.css", ".door-card.on", "border-color"],
   ["steer.css", ".steer-chip.on", "border-color"],
   ["global.css", ".dot.red", "background"],
+  ["global.css", ".dot.green", "background"],
+  ["global.css", ".meter.ok > span", "background"],
+  ["calendar.css", ".taste-row .btn.on", "border-color"],
+  ["deals.css", ".verdict.reply", "border-left-color"],
   ["global.css", ".meter.bad > span", "background"],
 ];
 
@@ -123,6 +127,10 @@ describe("picked, ticked, alarm and gold marks, every studio theme", () => {
       for (const [file, selector, prop] of MARKS) {
         expect.soft(contrast(colour(value(file, selector, prop)), ground), `${selector} ${prop} on ${g}`).toBeGreaterThanOrEqual(3);
       }
+      // green words: the Health page's "Working" on the card, and on the soft green pill
+      expect.soft(contrast(colour(value("settings.css", ".light-word.green", "color")), ground), `.light-word.green on ${g}`).toBeGreaterThanOrEqual(4.5);
+      const pillFill = colour(value("global.css", ".pill.ok", "background"), ground);
+      expect.soft(contrast(colour(value("global.css", ".pill.ok", "color")), pillFill), `.pill.ok on ${g}`).toBeGreaterThanOrEqual(4.5);
       // red words: on the card, on the soft red pill, and on the red button while it is pressed
       const red = colour(value("global.css", ".btn.danger", "color"));
       expect.soft(contrast(red, ground), `.btn.danger on ${g}`).toBeGreaterThanOrEqual(4.5);
@@ -150,4 +158,10 @@ describe("picked, ticked, alarm and gold marks, every studio theme", () => {
     );
     expect(bad).toEqual([]);
   });
+});
+
+// --success stays the deep fill: drawn as words or a glyph it vanishes into a dark card.
+it("no stylesheet writes words in the deep success fill", () => {
+  const deep = Object.keys(sheets).filter((f) => /(^|[;{\s])color:\s*var\(--success\)/.test(sheets[f]!));
+  expect(deep).toEqual([]);
 });

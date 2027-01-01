@@ -132,6 +132,8 @@ export interface Env {
   HOST_STORAGE_GB?: string;
   /** Set by hydrate(): where new files go (own storage, the host's, or none yet). */
   FILES_PLACE?: "own" | "host" | "none";
+  /** Set by hydrate(): this env before her stored keys were laid over it (host rules applied), to read the keys again after one is removed. */
+  BEFORE_STORED_KEYS?: Env;
   /** Set by hydrate() when her storage settings could not be read: nothing is counted as gone until they can. */
   FILES_UNSURE?: string;
   /** studios/<slug>.json "clipping" as JSON (shared/clipping.ts parseClipping); missing = off. */

@@ -131,7 +131,7 @@
   font-weight: 700;
 }
 .setup-steps li[data-done] .setup-mark {
-  color: var(--success);
+  color: var(--success-ink);
 }
 .setup-note {
   display: block;

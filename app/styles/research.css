@@ -31,7 +31,7 @@
 }
 .rs-pill.upload {
   background: var(--success-soft);
-  color: var(--success);
+  color: var(--success-ink);
 }
 .rs-pill.unsure {
   background: var(--warning-soft);

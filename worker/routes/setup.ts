@@ -155,7 +155,9 @@ setup.post("/:service/remove", requireOwner, async (c) => {
   const id = stepOr404(c.req.param("service"));
   if (!id) return fail(c, 404, "Unknown setup step.");
   await disconnect(c.env, id as Service);
-  await setHealth(c.env.DB, LIGHT[id] ?? lightName(id), "grey", "Practice mode", setupStep(id)!.guide);
+  // Email and the job runner can still run on the Worker's or the host's key: their check says what is true.
+  if (id === "resend" || id === "github") await (await import("../crons/buffer-sync")).serviceHealthRowsAfterRemove(c.env);
+  else await setHealth(c.env.DB, LIGHT[id] ?? lightName(id), "grey", "Practice mode", setupStep(id)!.guide);
   await recordEvent(c.env.DB, "setup.removed", id, {}, c.get("user").email);
   return c.json({ ok: true });
 });

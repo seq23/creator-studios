@@ -1,10 +1,12 @@
 // The health list shows one row per thing, under the name the running code writes, and an old
 // green from a pasted key is not re-stated as "Working" (1 Jan 2027: sample1 still listed two
 // rows last written on 7 Nov).
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import type { Env, Vars } from "@worker/env";
+import { saveConnection } from "@worker/lib/connections";
 import { listHealth, setHealth } from "@worker/lib/db";
+import { hydrate } from "@worker/lib/practice";
 import { connections } from "@worker/routes/connections";
 import { setup } from "@worker/routes/setup";
 import { foldHealth, STALE_AFTER_MS } from "@shared/health";
@@ -64,6 +66,41 @@ describe("bare service rows", () => {
     expect((await post("/api/connections/meta/disconnect")).status).toBe(200);
     expect((await post("/api/setup/elevenlabs/remove")).status).toBe(200);
     expect((await stored()).map((h) => h.name).sort()).toEqual(["Instagram stats", "Voice · ElevenLabs"]);
+  });
+});
+
+describe("her own Resend or GitHub key is removed", () => {
+  const live = (host: Record<string, string>) =>
+    ({ ...env(), FAKE_SERVICES: undefined, SECRETS_KEY: "YcLVEjArFviauClfN6thsYumeyr3wqfUT9D2VnMNTm0=", ...host }) as unknown as Env;
+  // as worker/index.ts does it: the stored keys are laid over the env when the request starts
+  const call = async (path: string, raw: Env) =>
+    app.request(`http://studio.example${path}`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` } }, await hydrate(raw));
+  const light = async (name: string) => (await stored()).find((h) => h.name === name);
+  const keys = async (raw: Env) => {
+    await saveConnection(raw, "resend", JSON.stringify({ key: "re_test_key" }), "ok", {});
+    await saveConnection(raw, "github", JSON.stringify({ token: "test-token", repo: "owner/jobs" }), "ok", {});
+  };
+  beforeEach(() => vi.stubGlobal("fetch", async () => { throw new Error("no network in this test"); }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  for (const [how, paths] of [
+    ["Disconnect everything", ["/api/connections/disconnect-all"]],
+    ["one Disconnect each", ["/api/connections/resend/disconnect", "/api/connections/github/disconnect"]],
+    ["Setup's Remove", ["/api/setup/resend/remove", "/api/setup/github/remove"]],
+  ] as [string, string[]][]) {
+    it(`${how}: nothing stays Ready on a key that is gone`, async () => {
+      const raw = live({});
+      await keys(raw);
+      for (const path of paths) expect((await call(path, raw)).status).toBe(200);
+      for (const name of ["Email (Resend)", "Job runner (GitHub)"]) expect(await light(name)).toMatchObject({ light: "grey" });
+    });
+  }
+
+  it("a studio on the host's email key still reads Ready to send", async () => {
+    const raw = live({ STUDIO_KIND: "host-accounts", HOST_KEYS: "RESEND_API_KEY", RESEND_API_KEY: "re_host_key" });
+    await keys(raw);
+    expect((await call("/api/setup/resend/remove", raw)).status).toBe(200);
+    expect(await light("Email (Resend)")).toMatchObject({ light: "green", note: "Ready to send" });
   });
 });
 

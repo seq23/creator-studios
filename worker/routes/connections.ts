@@ -102,7 +102,7 @@ export async function writeServiceHealth(env: Env, service: Service, ok: boolean
 /** The light after a key is removed, on the row the screen shows (never a second one under the bare name). */
 async function writeDisconnectedLight(env: Env, service: Service) {
   // Email and the job runner can run on a key that is not this stored one: their timed check says what is true.
-  if (service === "resend" || service === "github") await (await import("../crons/buffer-sync")).serviceHealthRows(env);
+  if (service === "resend" || service === "github") await (await import("../crons/buffer-sync")).serviceHealthRowsAfterRemove(env);
   else await setHealth(env.DB, lightName(service), "grey", "Disconnected", `connect-${service}`);
 }
 

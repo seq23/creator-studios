@@ -49,7 +49,7 @@
 }
 .clip-rights.ok::before {
   content: "✓ ";
-  color: var(--success);
+  color: var(--success-ink);
 }
 .clip-rights.bad {
   color: var(--warning-ink);
