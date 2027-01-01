@@ -26,7 +26,7 @@ import { editCaption, movePost, skipPost } from "../lib/photoPosts";
 import { clipWeekLimits, postItem, postsList, readSummary } from "../lib/postsList";
 import type { FillResult, FillState } from "@shared/posts";
 import { readSettings } from "./settings";
-import { ALREADY_OUT, getBuffer, takeBack, TAKE_BACK_REFUSED } from "../services/buffer";
+import { ALREADY_OUT, getBuffer, takeBack, TAKE_BACK_REFUSED, type BufferClient } from "../services/buffer";
 import { newId, nowIso } from "../lib/ids";
 import { PLATFORMS, PLATFORM_LABEL, type Platform } from "@shared/constants";
 import { channelCap } from "@shared/bufferPlan";
@@ -71,7 +71,7 @@ async function slotTable(env: Env) {
  * nothing the second time. `respectHeld` (the cron) leaves alone clips she took off the
  * calendar herself; the "Fill the calendar" button (her own action) uses them again.
  */
-export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: number; respectHeld: boolean; actor?: string; kept?: Set<string> }): Promise<{ added: number; perPlatform: Record<Platform, number>; slotsFrom: "brief" | "launch"; state: FillState; weeks: number }> {
+export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: number; respectHeld: boolean; actor?: string; kept?: Set<string>; client?: BufferClient }): Promise<{ added: number; perPlatform: Record<Platform, number>; slotsFrom: "brief" | "launch"; state: FillState; weeks: number }> {
   const s = await readSettings(env);
   const tz = s.audience_timezone;
   const { slots, source } = await slotTable(env);
@@ -87,7 +87,7 @@ export async function planAhead(env: Env, opts: { weeks?: number; startWeek?: nu
   const now = nowIso();
   // Smart fill: a planned post whose holiday window has passed comes off (OUT_OF_SEASON) before
   // the fill, so an evergreen clip takes its slot; it comes back inside next year's window.
-  const seasonPulled = up.smartFill ? await pullOutOfSeason(env, tz, now, opts.kept) : 0;
+  const seasonPulled = up.smartFill ? await pullOutOfSeason(env, tz, now, opts.kept, opts.client) : 0;
   const existing = await activePosts(env);
   const hasActive = new Set(existing.map((p) => p.clip_id));
   // Calendar control (switch bulkCalendar): what she took off stays off per clip and platform, for the
@@ -188,7 +188,7 @@ async function smartInputs(env: Env, cooldownDays: number, pool: { id: string; a
 }
 
 /** Take planned posts off whose holiday window has passed by their date (smart fill). Never a posted one. */
-async function pullOutOfSeason(env: Env, tz: string, now: string, kept?: Set<string>): Promise<number> {
+async function pullOutOfSeason(env: Env, tz: string, now: string, kept?: Set<string>, client?: BufferClient): Promise<number> {
   const { results } = await env.DB.prepare(
     "SELECT p.id, p.scheduled_at, p.status, p.buffer_post_id, c.hook_text, c.caption FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status IN ('planned','in_buffer') AND p.scheduled_at > ?",
   ).bind(now).all<{ id: string; scheduled_at: string; status: string; buffer_post_id: string | null; hook_text: string | null; caption: string | null }>();
@@ -196,11 +196,11 @@ async function pullOutOfSeason(env: Env, tz: string, now: string, kept?: Set<str
   for (const r of results) {
     const season = seasonOf(`${r.hook_text ?? ""} ${r.caption ?? ""}`);
     if (!season || inSeason(season, localDate(r.scheduled_at, tz))) continue;
-    if (r.status === "in_buffer" && (await pullFromBuffer(env, r))) {
+    if (r.status === "in_buffer" && (await pullFromBuffer(env, r, client))) {
       kept?.add(r.id);
       continue;
     }
-    await env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL, error = ? WHERE id = ?").bind(`OUT_OF_SEASON: ${season}`, r.id).run();
+    await env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL, error = ? WHERE id = ? AND buffer_post_id IS ?").bind(`OUT_OF_SEASON: ${season}`, r.id, r.buffer_post_id).run();
     await recordEvent(env.DB, "post.out_of_season", r.id, { season }, "system");
     pulled++;
   }
@@ -222,9 +222,9 @@ async function capFor(env: Env, platform: Platform): Promise<number> {
 
 /** Pull a post back out of Buffer (move, unschedule, swap). Null = it is out. Anything else is why
  * not: the caller changes nothing about that post, so it keeps its Buffer id and is never sent twice. */
-async function pullFromBuffer(env: Env, post: { buffer_post_id: string | null; scheduled_at: string }): Promise<{ status: 409 | 502; error: string } | null> {
+async function pullFromBuffer(env: Env, post: { buffer_post_id: string | null; scheduled_at: string }, client?: BufferClient): Promise<{ status: 409 | 502; error: string } | null> {
   if (!post.buffer_post_id) return null;
-  const taken = await takeBack(await getBuffer(env), post.buffer_post_id, post.scheduled_at);
+  const taken = await takeBack(client ?? (await getBuffer(env)), post.buffer_post_id, post.scheduled_at);
   if (taken === "out") return null;
   if (taken === "sent") return { status: 409, error: ALREADY_OUT };
   log.warn("posts.buffer_delete_failed");
@@ -421,13 +421,14 @@ posts.post("/swap", async (c) => {
   const noB = await pullFromBuffer(c.env, b);
   if (noB) {
     // The first one is already out of Buffer: it waits on its own time, and the next run sends it once.
-    if (a.buffer_post_id) await c.env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL WHERE id = ?").bind(a.id).run();
+    if (a.buffer_post_id) await c.env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL WHERE id = ? AND buffer_post_id IS ?").bind(a.id, a.buffer_post_id).run();
     return fail(c, noB.status, noB.error, "move-or-remove-a-post");
   }
-  await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE posts SET scheduled_at = ?, status = 'planned', buffer_post_id = NULL, error = NULL, retries = 0 WHERE id = ?").bind(b.scheduled_at, a.id),
-    c.env.DB.prepare("UPDATE posts SET scheduled_at = ?, status = 'planned', buffer_post_id = NULL, error = NULL, retries = 0 WHERE id = ?").bind(a.scheduled_at, b.id),
+  const swapped = await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE posts SET scheduled_at = ?, status = 'planned', buffer_post_id = NULL, error = NULL, retries = 0 WHERE id = ? AND buffer_post_id IS ?").bind(b.scheduled_at, a.id, a.buffer_post_id),
+    c.env.DB.prepare("UPDATE posts SET scheduled_at = ?, status = 'planned', buffer_post_id = NULL, error = NULL, retries = 0 WHERE id = ? AND buffer_post_id IS ?").bind(a.scheduled_at, b.id, b.buffer_post_id),
   ]);
+  if (swapped.some((r) => !r.meta.changes)) return fail(c, 409, POST_CHANGED, "move-or-remove-a-post");
   await recordEvent(c.env.DB, "posts.swapped", a.id, { other: b.id }, c.get("user").email);
   await followYouTube(c.env, [a.clip_id, b.clip_id]);
   return c.json({ ok: true });
@@ -451,7 +452,8 @@ posts.patch("/:id", async (c) => {
   if (refusal) return fail(c, 409, refusal, "change-posts-per-week");
   const no = await pullFromBuffer(c.env, post);
   if (no) return fail(c, no.status, no.error, "move-or-remove-a-post");
-  await c.env.DB.prepare("UPDATE posts SET scheduled_at = ?, status = 'planned', buffer_post_id = NULL, error = NULL, retries = 0 WHERE id = ?").bind(at, id).run();
+  const moved = await c.env.DB.prepare("UPDATE posts SET scheduled_at = ?, status = 'planned', buffer_post_id = NULL, error = NULL, retries = 0 WHERE id = ? AND buffer_post_id IS ?").bind(at, id, post.buffer_post_id).run();
+  if (!moved.meta.changes) return fail(c, 409, POST_CHANGED, "move-or-remove-a-post");
   await recordEvent(c.env.DB, "post.moved", id, { platform: post.platform }, c.get("user").email);
   await followYouTube(c.env, [post.clip_id]);
   return c.json({ ok: true, scheduled_at: at });
@@ -466,13 +468,17 @@ posts.post("/:id/unschedule", async (c) => {
   if (post.status === "unscheduled") return c.json({ ok: true });
   const no = await pullFromBuffer(c.env, post);
   if (no) return fail(c, no.status, no.error, "move-or-remove-a-post");
-  await c.env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL WHERE id = ?").bind(id).run();
+  const off = await c.env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL WHERE id = ? AND buffer_post_id IS ?").bind(id, post.buffer_post_id).run();
+  if (!off.meta.changes) return fail(c, 409, POST_CHANGED, "move-or-remove-a-post");
   await recordEvent(c.env.DB, "post.unscheduled", id, { platform: post.platform }, c.get("user").email);
   await followYouTube(c.env, [post.clip_id]);
   return c.json({ ok: true });
 });
 
 // ---------------------------------------------------------------- calendar control (bulk)
+
+/** A tap's write found a different Buffer copy on the row than the one it took back. */
+const POST_CHANGED = "This post just changed. Refresh the calendar and try again.";
 
 /** The most posts one bulk action takes (a month of three platforms with room to spare). */
 export const MAX_BULK_POSTS = 200;
@@ -543,7 +549,8 @@ posts.post("/bulk", async (c) => {
         refusedClips.set(r.clip_id, no.error);
         continue;
       }
-      await env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL, error = ? WHERE id = ?").bind(error, r.id).run();
+      const off = await env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL, error = ? WHERE id = ? AND buffer_post_id IS ?").bind(error, r.id, r.buffer_post_id).run();
+      if (!off.meta.changes) { skipped.push({ id: r.id, reason: POST_CHANGED }); refusedClips.set(r.clip_id, POST_CHANGED); continue; }
       touchedClips.add(r.clip_id);
       done++;
     }
@@ -566,7 +573,8 @@ posts.post("/bulk", async (c) => {
       if (refusal) { skipped.push({ id: r.id, reason: refusal }); continue; }
       const no = await pullFromBuffer(env, r);
       if (no) { skipped.push({ id: r.id, reason: no.error }); continue; }
-      await env.DB.prepare("UPDATE posts SET scheduled_at = ?, status = 'planned', buffer_post_id = NULL, error = NULL, retries = 0 WHERE id = ?").bind(at, r.id).run();
+      const moved = await env.DB.prepare("UPDATE posts SET scheduled_at = ?, status = 'planned', buffer_post_id = NULL, error = NULL, retries = 0 WHERE id = ? AND buffer_post_id IS ?").bind(at, r.id, r.buffer_post_id).run();
+      if (!moved.meta.changes) { skipped.push({ id: r.id, reason: POST_CHANGED }); continue; }
       touchedClips.add(r.clip_id);
       done++;
     }
@@ -596,7 +604,8 @@ posts.post("/bulk", async (c) => {
       for (const l of loaded) {
         const no = await pullFromBuffer(env, l);
         if (no) { refusedClips.set(clipId, no.error); continue; }
-        await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL WHERE id = ?").bind(l.id).run();
+        const back = await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL WHERE id = ? AND buffer_post_id IS ?").bind(l.id, l.buffer_post_id).run();
+        if (!back.meta.changes) refusedClips.set(clipId, POST_CHANGED);
       }
       // A post still in Buffer carries the old words: the clip keeps them too, until it is out.
       if (refusedClips.has(clipId)) continue;

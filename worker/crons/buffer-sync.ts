@@ -204,26 +204,36 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   // A post leaves Buffer here only when Buffer confirms it. Otherwise it keeps its Buffer id and stays
   // "in Buffer", is asked again next run, and is never sent a second time meanwhile (`kept`).
   const kept = new Set<string>();
-  const plan = await planAhead(env, { respectHeld: true, kept });
+  // A post more than a day past its time that Buffer has not let go of is asked about every six hours,
+  // not every hour (Buffer allows few requests a month). It stays on the red light meanwhile. A forced
+  // run asks at once. Campaign clips keep their approval time, so only a refused one rests.
+  const slot = opts.force || new Date(now).getUTCHours() % 6 === 0;
+  const dayAgo = new Date(Date.parse(now) - 86_400_000).toISOString();
+  const resting = (p: { scheduled_at: string; buffer_post_id: string | null }) => !slot && !!p.buffer_post_id && p.scheduled_at < dayAgo;
+  const plan = await planAhead(env, { respectHeld: true, kept, client });
   const { results: unapproved } = await env.DB.prepare(
-    `SELECT p.id, p.buffer_post_id, p.scheduled_at FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status IN ('planned','in_buffer') AND NOT (${POSTABLE_CLIP_SQL}) AND c.redo_now IS NULL`,
-  ).all<{ id: string; buffer_post_id: string | null; scheduled_at: string }>();
+    `SELECT p.id, p.buffer_post_id, p.scheduled_at, c.campaign_id FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.status IN ('planned','in_buffer') AND NOT (${POSTABLE_CLIP_SQL}) AND c.redo_now IS NULL`,
+  ).all<{ id: string; buffer_post_id: string | null; scheduled_at: string; campaign_id: string | null }>();
   let pulledUnapproved = 0;
   for (const p of unapproved) {
     if (kept.has(p.id)) continue;
+    if (!p.campaign_id && resting(p)) {
+      kept.add(p.id);
+      continue;
+    }
     if (p.buffer_post_id) {
       const taken = await takeBack(client, p.buffer_post_id, p.scheduled_at);
       if (taken === "kept") kept.add(p.id);
       if (taken !== "out") continue;
     }
-    await env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL WHERE id = ?").bind(p.id).run();
+    await env.DB.prepare("UPDATE posts SET status = 'unscheduled', buffer_post_id = NULL WHERE id = ? AND buffer_post_id IS ?").bind(p.id, p.buffer_post_id).run();
     pulledUnapproved++;
   }
 
   // A campaign clip whose switch, written rights or campaign no longer pass comes off now, out of
   // Buffer too: the last moment before it posts that the studio controls (lib/clipping.ts).
   const campaignKept = new Set<string>(); // on the campaign's own light
-  const campaignHeld = await holdCampaignPosts(env, client, campaignKept);
+  const campaignHeld = await holdCampaignPosts(env, client, campaignKept, resting);
 
   // Posting off (Settings, per-studio switch pausePosting) or stopped from Boss OS: nothing new goes to
   // Buffer, and what is waiting there comes back out to the calendar, keeping its slot. Posts due in
@@ -242,7 +252,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
         kept.add(p.id);
         continue;
       }
-      await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL WHERE id = ?").bind(p.id).run();
+      await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL WHERE id = ? AND buffer_post_id IS ?").bind(p.id, p.buffer_post_id).run();
       pausedBack++;
     }
   }
@@ -337,6 +347,11 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
         await env.DB.prepare("UPDATE posts SET status = 'planned' WHERE id = ?").bind(p.id).run();
         continue;
       }
+      // An errored copy or a take-back already refused this run, a day old: asked again in its slot.
+      if (resting(p)) {
+        if (p.error?.startsWith(TAKE_BACK)) kept.add(p.id);
+        if (kept.has(p.id) || campaignKept.has(p.id)) continue;
+      }
       const read = await client.getPost(p.buffer_post_id);
       // An errored copy she has since deleted in Buffer: "no longer there" ends the wait.
       const st = read.gone && p.error?.startsWith(TAKE_BACK) ? { ...read, status: "failed" as const, error: p.error.slice(TAKE_BACK.length) } : read;
@@ -359,7 +374,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
         retried++;
         const ch = buf.channels[p.platform];
         if (paused) {
-          await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL, retries = ?, error = ? WHERE id = ?").bind(d.retries, st.error, p.id).run();
+          await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL, retries = ?, error = ? WHERE id = ? AND buffer_post_id IS ?").bind(d.retries, st.error, p.id, p.buffer_post_id).run();
           continue;
         }
         const ovr = overrideOf(p);
@@ -380,11 +395,11 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
         }
         const again = ready[p.platform] && ch && p.media_token && prepAgain.ok ? await client.createPost({ channelId: ch.id, platform: p.platform, title: prepAgain.title, text: prepAgain.text, mediaUrl: `${env.PUBLIC_BASE_URL}/media/${p.media_token}`, scheduledAt: bufferDueAt(p.scheduled_at, now), aiGenerated: p.ai_voice > 0, ...fullVideoArgs(p) }) : null;
         if (again?.ok && again.id) await env.DB.prepare("UPDATE posts SET buffer_post_id = ?, retries = ?, error = ? WHERE id = ?").bind(again.id, d.retries, st.error, p.id).run();
-        else await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL, retries = ?, error = ? WHERE id = ?").bind(d.retries, again?.error ?? st.error, p.id).run();
+        else await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL, retries = ?, error = ? WHERE id = ? AND buffer_post_id IS ?").bind(d.retries, again?.error ?? st.error, p.id, p.buffer_post_id).run();
         continue;
       }
       failed++;
-      await env.DB.prepare("UPDATE posts SET status = 'failed', buffer_post_id = NULL, error = ? WHERE id = ?").bind(st.error ?? "The post did not go out.", p.id).run();
+      await env.DB.prepare("UPDATE posts SET status = 'failed', buffer_post_id = NULL, error = ? WHERE id = ? AND buffer_post_id IS ?").bind(st.error ?? "The post did not go out.", p.id, p.buffer_post_id).run();
       await recordEvent(env.DB, "post.failed", p.id, { platform: p.platform });
       if (p.full_video) await fullVideoHandoff(env, p.clip_id);
       if (d.email) await postingProblemEmail(env, { id: p.id, platform: p.platform, scheduled_at: p.scheduled_at, hook_text: p.hook_text, error: st.error });
@@ -395,7 +410,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   const waitingSafely = loadPlan.waitingDisconnected;
   await writeHealth(env, buf, waitingSafely);
   if (kept.size) {
-    await setHealth(env.DB, TAKE_BACK_LIGHT, "red", `Buffer did not confirm it took back ${kept.size} post(s), so they are still marked as in Buffer and may still go out. Delete them in Buffer now; we ask again every hour.`, "health-lights");
+    await setHealth(env.DB, TAKE_BACK_LIGHT, "red", `Buffer did not confirm it took back ${kept.size} post(s), so they are still marked as in Buffer and may still go out. Delete them in Buffer now; we keep asking.`, "health-lights");
   } else if (buf.ok && stop !== "unreadable") {
     await env.DB.prepare("DELETE FROM health WHERE name = ?").bind(TAKE_BACK_LIGHT).run();
   }

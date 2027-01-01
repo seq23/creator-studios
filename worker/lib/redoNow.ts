@@ -37,7 +37,7 @@ export async function redoNow(env: Env, postId: string, parts: RedoPart[], actor
       log.warn("redo_now.buffer_delete_failed");
       return { ok: false, status: 502, error: TAKE_BACK_REFUSED, started: [], skipped: [] };
     }
-    await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL WHERE id = ?").bind(l.id).run();
+    await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL WHERE id = ? AND buffer_post_id IS ?").bind(l.id, l.buffer_post_id).run();
   }
   await env.DB.prepare("UPDATE posts SET status = 'planned', error = NULL, retries = 0 WHERE id = ? AND status = 'failed'").bind(post.id).run();
 

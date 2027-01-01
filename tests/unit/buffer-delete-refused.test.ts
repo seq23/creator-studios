@@ -6,7 +6,9 @@ import worker from "@worker/index";
 import type { Env } from "@worker/env";
 import { bufferSync } from "@worker/crons/buffer-sync";
 import { pullBack } from "@worker/lib/clipping";
-import { saveConnection } from "@worker/lib/connections";
+import { disconnect, saveConnection } from "@worker/lib/connections";
+import { applyDumpClips } from "@worker/jobs/cut";
+import fixtureJson from "./fixtures/cut-result.sample.json";
 import { setSetting } from "@worker/lib/db";
 import { POSTING_ON_KEY } from "@worker/lib/upgrades";
 import { planAhead } from "@worker/routes/posts";
@@ -325,5 +327,195 @@ describe("the owner's taps when Buffer refuses", () => {
     expect(r.skipped[0]!.reason).toMatch(/Delete it in Buffer now/);
     untouched(when);
     expect(clip()).toEqual(before);
+  });
+});
+
+const draftClip = () => raw.exec("UPDATE clips SET status = 'draft'");
+const campaignClip = () => {
+  raw.exec("PRAGMA foreign_keys = OFF");
+  raw.exec("UPDATE clips SET campaign_id = 'cmp_1'");
+};
+const second = (when: string) => raw.prepare("INSERT INTO posts (id, clip_id, platform, scheduled_at, status, buffer_post_id) VALUES ('pst_b', 'clp_0', 'instagram', ?, 'in_buffer', 'bp_2')").run(when);
+const ids = () => (raw.prepare("SELECT buffer_post_id AS id FROM posts ORDER BY id").all() as { id: string | null }[]).map((r) => r.id);
+/** The studio goes live: every request out is counted, and Buffer's get the given answer. */
+function live(answer: () => Response) {
+  (env as unknown as { FAKE_SERVICES: string }).FAKE_SERVICES = "0";
+  const asked = vi.fn(async (_url: unknown) => answer());
+  vi.stubGlobal("fetch", asked);
+  return () => asked.mock.calls.filter((c) => String(c[0]).includes("buffer.com")).length;
+}
+
+describe("a live studio with Buffer disconnected", () => {
+  async function disconnected(when?: string) {
+    await studio({ inBuffer: "bp_1", when });
+    await disconnect(env, "buffer");
+    live(() => new Response("{}", { status: 500 }));
+  }
+
+  it.each([
+    ["take off", () => call("POST", "/api/posts/pst_a/unschedule")],
+    ["move", () => call("PATCH", "/api/posts/pst_a", { scheduled_at: at(48 * HOURS) })],
+  ])("%s: 502 and the id stays", async (_name, tap) => {
+    await disconnected();
+    const when = post().scheduled_at;
+    expect((await tap()).status).toBe(502);
+    untouched(when);
+  });
+
+  it("the posting-off run keeps the id and lights red", async () => {
+    await disconnected();
+    const when = post().scheduled_at;
+    await setSetting(env.DB, POSTING_ON_KEY, false);
+    await run();
+    untouched(when);
+    expect(light()).toMatchObject({ light: "red" });
+  });
+
+  it("past its time, the post is read as unknown: not posted, not gone", async () => {
+    await disconnected(at(-HOURS));
+    const when = post().scheduled_at;
+    draftClip();
+    await run();
+    untouched(when);
+    expect(light()).toMatchObject({ light: "red" });
+  });
+});
+
+describe("after Buffer says we asked too often, nothing more is asked that run", () => {
+  const status429 = () => new Response("{}", { status: 429 });
+  const code = () => new Response(JSON.stringify({ errors: [{ message: "slow down", extensions: { code: "RATE_LIMIT_EXCEEDED" } }], data: null }));
+
+  it.each([
+    ["a 429", status429, "Watch this porch", "2035-03-10T17:00:00.000Z"],
+    ["the rate limit code", code, "Watch this porch", "2035-03-10T17:00:00.000Z"],
+    ["a 429 on an out-of-season post", status429, "Christmas porch", "2035-07-10T17:00:00.000Z"],
+  ])("%s: one request, both posts kept", async (_name, answer, hook, when) => {
+    await studio({ inBuffer: "bp_1", when, hook });
+    second(when);
+    const asked = live(answer);
+    await setSetting(env.DB, POSTING_ON_KEY, false);
+    await run();
+    expect(asked()).toBe(1);
+    expect(ids()).toEqual(["bp_1", "bp_2"]);
+  });
+});
+
+describe("a post a day past its time that Buffer keeps is asked about every six hours", () => {
+  afterEach(() => vi.useRealTimers());
+  const hour = (h: number) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(Date.UTC(2035, 0, 10, h)));
+  };
+  const old = "2035-01-08T17:00:00.000Z";
+
+  it("unapproved: skipped between the six-hour slots, still on the red light", async () => {
+    hour(7);
+    await studio({ inBuffer: "bp_1", when: old });
+    draftClip();
+    answers("queued");
+    const del = refuse();
+    await bufferSync(env);
+    expect(del).not.toHaveBeenCalled();
+    expect(post()).toMatchObject({ status: "in_buffer", buffer_post_id: "bp_1" });
+    expect(light()).toMatchObject({ light: "red" });
+    hour(12);
+    await bufferSync(env);
+    expect(del).toHaveBeenCalledTimes(1);
+  });
+
+  it("less than a day past its time: asked every hour", async () => {
+    hour(7);
+    await studio({ inBuffer: "bp_1", when: "2035-01-10T05:00:00.000Z" });
+    draftClip();
+    answers("queued");
+    const del = refuse();
+    await bufferSync(env);
+    expect(del).toHaveBeenCalledTimes(1);
+  });
+
+  it("an errored copy already refused: not read again until the slot", async () => {
+    hour(7);
+    await studio({ inBuffer: "bp_1", when: old });
+    raw.exec("UPDATE posts SET error = 'TAKE_BACK: Instagram said no'");
+    const read = answers("failed", { error: "Instagram said no" });
+    refuse();
+    await bufferSync(env);
+    expect(read).not.toHaveBeenCalled();
+    expect(light()).toMatchObject({ light: "red" });
+    hour(12);
+    await bufferSync(env);
+    expect(read).toHaveBeenCalled();
+  });
+
+  it("a campaign post is taken back at once the first time, then only in the slot", async () => {
+    hour(7);
+    await studio({ inBuffer: "bp_1", when: old });
+    campaignClip();
+    const read = answers("queued");
+    const del = refuse();
+    await bufferSync(env);
+    expect(del).toHaveBeenCalledTimes(1);
+    const reads = read.mock.calls.length;
+    hour(8);
+    await bufferSync(env);
+    expect(del).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls.length).toBe(reads);
+    hour(12);
+    await bufferSync(env);
+    expect(del).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("an update after a delete never wipes a newer Buffer id", () => {
+  /** Buffer confirms, but by then the row holds another copy's id. */
+  const raced = () => vi.spyOn(FakeBuffer.prototype, "deletePost").mockImplementation(async (id) => {
+    raw.prepare("UPDATE posts SET buffer_post_id = 'bp_new' WHERE buffer_post_id = ?").run(id);
+    return true;
+  });
+  const postingOff = async () => {
+    await setSetting(env.DB, POSTING_ON_KEY, false);
+    await run();
+  };
+
+  it.each<[string, () => unknown, { when?: string; hook?: string }?]>([
+    ["take off", () => call("POST", "/api/posts/pst_a/unschedule")],
+    ["move", () => call("PATCH", "/api/posts/pst_a", { scheduled_at: at(48 * HOURS) })],
+    ["redo now", () => call("POST", "/api/posts/pst_a/redo-now", { parts: ["caption"] })],
+    ["bulk take off", () => call("POST", "/api/posts/bulk", { ids: ["pst_a"], action: "take_off" })],
+    ["bulk move", () => call("POST", "/api/posts/bulk", { ids: ["pst_a"], action: "move", days: 2 })],
+    ["bulk edit", () => call("POST", "/api/posts/bulk", { ids: ["pst_a"], action: "edit_words", find: "porch", replace: "patio" })],
+    ["unapproved clip", async () => { draftClip(); await run(); }],
+    ["posting off", postingOff],
+    ["out of season", () => planAhead(env, { respectHeld: true }), { when: "2035-07-10T17:00:00.000Z", hook: "Christmas porch" }],
+    ["campaign hold", async () => { campaignClip(); await run(); }],
+    ["pull it back", async () => { campaignClip(); await pullBack(env, "clp_0", await getBuffer(env), "owner"); }],
+    ["errored copy", async () => { answers("failed", { error: "no" }); creates().mockResolvedValue({ ok: false, error: "no" } as never); await run(); }, { when: at(-HOURS) }],
+  ])("%s", async (_name, act, opts) => {
+    await studio({ inBuffer: "bp_1", ...opts });
+    raced();
+    await act();
+    expect(post().buffer_post_id).toBe("bp_new");
+  });
+
+  it("swap: says the post changed", async () => {
+    await studio({ inBuffer: "bp_1" });
+    second(at(5 * HOURS));
+    raced();
+    expect((await call("POST", "/api/posts/swap", { a: "pst_a", b: "pst_b" })).status).toBe(409);
+    expect(ids()[0]).toBe("bp_new");
+  });
+});
+
+describe("a re-cut", () => {
+  it("does not delete a clip whose post still waits in Buffer", async () => {
+    await studio({ inBuffer: "bp_1" });
+    draftClip();
+    raw.exec("UPDATE assets SET duration_s = 60");
+    await env.FILES.put("clips/dmp_t/new.mp4", new Uint8Array([4]));
+    await env.FILES.put("clips/dmp_t/new.jpg", new Uint8Array([5]));
+    const clip = { ...fixtureJson.result.clips[0]!, asset_id: "ast_0", r2_key: "clips/dmp_t/new.mp4", cover_r2_key: "clips/dmp_t/new.jpg", start_s: 0, end_s: 10, parts: null, part_assets: null, hero_asset_id: "ast_0", files_used: ["ast_0"] };
+    await applyDumpClips(env, "job_1", "dmp_t", { engine: fixtureJson.result.engine, clips: [clip] }, {});
+    expect(post()).toMatchObject({ status: "in_buffer", buffer_post_id: "bp_1" });
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM clips").get()).toEqual({ n: 2 });
   });
 });

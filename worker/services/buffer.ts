@@ -46,7 +46,7 @@ export interface BufferPostStatus {
 }
 
 /** What the owner reads when a tap needed a post out of Buffer and Buffer did not confirm it. */
-export const TAKE_BACK_REFUSED = "Buffer did not let us take it back. Delete it in Buffer now, then try again.";
+export const TAKE_BACK_REFUSED = "Buffer did not let us take it back. Delete it in Buffer now, then try again (connect Buffer here first if it is disconnected).";
 
 export const ALREADY_OUT = "This one already went out.";
 
@@ -342,13 +342,27 @@ export function classifyBufferFailure(status: number, errors: { message?: string
   return "unavailable";
 }
 
+/** A live studio with no key (Buffer disconnected) cannot know what Buffer still holds: no delete is
+ * confirmed and no read is an answer, so a post keeps its Buffer id until Buffer is connected again. */
+class DisconnectedBuffer extends FakeBuffer {
+  async deletePost() {
+    return false;
+  }
+  async getPost(id: string): Promise<BufferPostStatus> {
+    return { id, status: "unknown", url: null, error: "Buffer is not connected." };
+  }
+}
 /** HTTP requests sent to Buffer by this isolate (the free plan's budget counts requests, not method calls). */
 export const bufferRequests = { n: 0 };
 
 class RealBuffer implements BufferClient {
   private orgId: string | null = null;
   constructor(private key: string, private category: string = YOUTUBE_CATEGORY_ID) {}
+  /** Buffer said we asked too often: nothing more is asked through this client (one cron run). */
+  private limited = false;
   private async gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+    const tooOften = "Buffer says we asked too often. We will try again next hour.";
+    if (this.limited) throw new Error(tooOften);
     bufferRequests.n++;
     const res = await fetch("https://api.buffer.com/", {
       method: "POST",
@@ -356,11 +370,15 @@ class RealBuffer implements BufferClient {
       body: JSON.stringify({ query, variables }),
     });
     if (res.status === 401) throw new Error("Buffer says this key is not valid.");
-    if (res.status === 429) throw new Error("Buffer says we asked too often. We will try again next hour.");
+    if (res.status === 429) {
+      this.limited = true;
+      throw new Error(tooOften);
+    }
     if (!res.ok) throw new Error(`Buffer answered ${res.status}`);
     const data = (await res.json()) as { data?: T; errors?: { message: string; extensions?: { code?: string } }[] };
     if (data.errors?.length) {
       const e = data.errors[0];
+      if (e.extensions?.code === "RATE_LIMIT_EXCEEDED") this.limited = true;
       if (e.extensions?.code === "UNAUTHENTICATED") throw new Error("Buffer says this key is not valid.");
       throw Object.assign(new Error(e.message.slice(0, 120)), { code: e.extensions?.code });
     }
@@ -556,7 +574,7 @@ export async function getBuffer(env: Env, keyOverride?: string): Promise<BufferC
   if (fakeServices(env)) return new FakeBuffer(key, category);
   if (!key) {
     log.warn("buffer.nokey");
-    return new FakeBuffer(null, category);
+    return new DisconnectedBuffer(null, category);
   }
   return new RealBuffer(key, category);
 }
