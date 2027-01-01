@@ -9,7 +9,7 @@ import worker from "@worker/index";
 import type { Env } from "@worker/env";
 import { hydrate, practice, practiceList } from "@worker/lib/practice";
 import { saveConnection } from "@worker/lib/connections";
-import { getBuffer } from "@worker/services/buffer";
+import { FakeBuffer, getBuffer } from "@worker/services/buffer";
 import { getLlm } from "@worker/services/openrouter";
 import { getYouTubePublic } from "@worker/services/youtube";
 import { getYouTubeDirect } from "@worker/services/youtubeDirect";
@@ -83,7 +83,7 @@ describe("an empty real studio runs entirely in practice mode", () => {
   it("each vendor hands back its stand-in: posting waits safely, AI writes starter text, YouTube numbers wait labelled, uploads are simulated", async () => {
     const h = await hydrate(env);
     const buffer = await getBuffer(h);
-    expect(buffer.constructor.name).toBe("FakeBuffer");
+    expect(buffer).toBeInstanceOf(FakeBuffer); // a stand-in; it confirms no delete
     expect((await getLlm(h)).constructor.name).toBe("FakeLlm");
     expect(getYouTubePublic(h)).toBeNull(); // no invented numbers stored as hers: Stats names the wait
     const { refreshYouTubePublic } = await import("@worker/lib/publicStats");
