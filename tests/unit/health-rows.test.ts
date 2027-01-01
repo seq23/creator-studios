@@ -104,6 +104,18 @@ describe("her own Resend or GitHub key is removed", () => {
   });
 });
 
+describe("Check everything now, on a pasted-key green whose key is gone", () => {
+  it("turns it grey Not connected, and adds no row for a service she never had", async () => {
+    await setHealth(db.DB, "openrouter", "green", "Connected");
+    await setHealth(db.DB, "vizard", "green", "Vizard connected");
+    const { recheckEverything } = await import("@worker/crons/buffer-sync");
+    await recheckEverything(env());
+    const rows = await stored();
+    for (const name of ["openrouter", "vizard"]) expect(rows.find((h) => h.name === name)).toMatchObject({ light: "grey", note: "Not connected" });
+    expect(rows.filter((h) => ["firecrawl", "hunter", "klap"].includes(h.name))).toEqual([]);
+  });
+});
+
 describe("an old green from a pasted key", () => {
   const checked = "2026-11-07T18:00:00.000Z";
   const at = Date.parse(checked);

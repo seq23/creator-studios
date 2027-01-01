@@ -55,7 +55,7 @@
   --success: #2e6b3f;
   --success-soft: rgba(46, 107, 63, 0.14);
   /* the success green for words, borders and marks; --success itself stays the deep fill */
-  --success-ink: var(--success);
+  --success-ink: color-mix(in srgb, var(--success) 90%, #000000);
   --warning: #b8720f; /* fills and dots only */
   --warning-ink: #85510a; /* warning as text: 5.2:1 on its soft fill */
   --warning-soft: rgba(184, 114, 15, 0.14);
