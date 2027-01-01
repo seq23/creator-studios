@@ -6,6 +6,7 @@ import { requireOwner, requireUser } from "../lib/auth";
 import { disconnect, listConnections, saveConnection, type Service } from "../lib/connections";
 import { recordEvent, setHealth } from "../lib/db";
 import { fail, readJson } from "../lib/http";
+import { lightName } from "@shared/health";
 import { log } from "../lib/log";
 import { checkBufferKey, checkEditor, checkElevenLabs, checkFirecrawl, checkHunter, checkOpenRouter } from "../services/keychecks";
 import { API_EDITORS, isApiEditor } from "../domain/editors";
@@ -98,6 +99,13 @@ export async function writeServiceHealth(env: Env, service: Service, ok: boolean
   await setHealth(env.DB, service, ok ? "green" : "red", ok ? "Connected" : (error ?? "Needs you"), ok ? null : `reconnect-${service}`);
 }
 
+/** The light after a key is removed, on the row the screen shows (never a second one under the bare name). */
+async function writeDisconnectedLight(env: Env, service: Service) {
+  // Email and the job runner can run on a key that is not this stored one: their timed check says what is true.
+  if (service === "resend" || service === "github") await (await import("../crons/buffer-sync")).serviceHealthRowsAfterRemove(env);
+  else await setHealth(env.DB, lightName(service), "grey", "Disconnected", `connect-${service}`);
+}
+
 connections.post("/:service/disconnect", requireOwner, async (c) => {
   const service = c.req.param("service") as Service;
   // The clone lives in her ElevenLabs account: delete it while the key still works.
@@ -105,7 +113,7 @@ connections.post("/:service/disconnect", requireOwner, async (c) => {
   await disconnect(c.env, service);
   if (service === "elevenlabs") await writeElevenLabsLight(c.env, { state: "not_connected" });
   else if (service === "youtube") await writeYouTubeLight(c.env);
-  else await setHealth(c.env.DB, service, "grey", "Disconnected", `connect-${service}`);
+  else await writeDisconnectedLight(c.env, service);
   await recordEvent(c.env.DB, "connection.disconnected", service, {}, c.get("user").email);
   return c.json({ ok: true });
 });
@@ -117,7 +125,7 @@ connections.post("/disconnect-all", requireOwner, async (c) => {
     await disconnect(c.env, s);
     if (s === "elevenlabs") await writeElevenLabsLight(c.env, { state: "not_connected" });
     else if (s === "youtube") await writeYouTubeLight(c.env);
-    else await setHealth(c.env.DB, s, "grey", "Disconnected", `connect-${s}`);
+    else await writeDisconnectedLight(c.env, s);
   }
   await recordEvent(c.env.DB, "connection.disconnected_all", null, {}, c.get("user").email);
   return c.json({ ok: true });

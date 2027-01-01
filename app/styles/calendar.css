@@ -214,7 +214,7 @@
   color: var(--text-muted);
 }
 .cal-status.posted {
-  color: var(--success);
+  color: var(--success-ink);
   font-weight: 700;
 }
 .cal-status.failed {
@@ -650,7 +650,7 @@
   min-height: 44px;
 }
 .taste-row .btn.on {
-  border-color: var(--success);
+  border-color: var(--success-ink);
   background: var(--success-soft);
   font-weight: 600;
 }

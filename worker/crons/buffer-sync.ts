@@ -10,7 +10,7 @@
 // Every decision is a pure function in domain/sync.ts. Logs carry counts only.
 import type { Env } from "../env";
 import { fakeServices } from "../env";
-import { inPracticeOnly } from "../lib/practice";
+import { hydrate, inPracticeOnly } from "../lib/practice";
 import { getSetting, parseJson, recordEvent, setHealth, setSetting } from "../lib/db";
 import { getConnectionSecret, getOpenRouterFallback, markConnection, type Service } from "../lib/connections";
 import { mediaToken, nowIso } from "../lib/ids";
@@ -582,6 +582,20 @@ export async function serviceHealthRows(env: Env): Promise<void> {
 }
 
 /**
+ * The same lights after a key is removed. The request's env still holds that key (hydrate laid it
+ * on when the request began), so the keys are read again first.
+ */
+export async function serviceHealthRowsAfterRemove(env: Env): Promise<void> {
+  await serviceHealthRows(await hydrate(env.BEFORE_STORED_KEYS ?? env));
+}
+
+/** A green left by a key that is gone: "Check everything now" has nothing to test, so it says so. */
+async function keyGone(env: Env, service: Service): Promise<void> {
+  const row = await env.DB.prepare("SELECT light FROM health WHERE name = ?").bind(service).first<{ light: string }>();
+  if (row?.light === "green") await setHealth(env.DB, service, "grey", "Not connected", `connect-${service}`);
+}
+
+/**
  * "Check everything now" (Settings): re-check Buffer and every pasted key right away, then
  * rewrite the health rows. Posting is not touched.
  */
@@ -596,14 +610,20 @@ export async function recheckEverything(env: Env): Promise<void> {
   for (const [service, check] of checks) {
     // Her connection row speaks for her own key: on a host-first studio that is the backup, not the host's.
     const key = (service === "openrouter" ? await getOpenRouterFallback(env) : null) ?? (await getConnectionSecret(env, service));
-    if (!key) continue;
+    if (!key) {
+      await keyGone(env, service);
+      continue;
+    }
     const r = await check(env, key);
     await markConnection(env, service, r.ok ? "ok" : "error", r.error, r.meta);
     await setHealth(env.DB, service, r.ok ? "green" : "red", r.ok ? "Connected" : (r.error ?? "Needs you"), r.ok ? null : `reconnect-${service}`);
   }
   for (const editor of API_EDITORS) {
     const key = await getConnectionSecret(env, editor);
-    if (!key) continue;
+    if (!key) {
+      await keyGone(env, editor);
+      continue;
+    }
     const r = await checkEditor(editor)(env, key);
     await markConnection(env, editor, r.ok ? "ok" : "error", r.error, r.meta);
     await writeEditorCheckLight(env, editor, r.ok, r.error, r.meta);

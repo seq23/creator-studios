@@ -61,7 +61,7 @@
   color: var(--warning-ink);
 }
 .light-word.green {
-  color: var(--success);
+  color: var(--success-ink);
 }
 
 /* ---------- Connect */

@@ -2,45 +2,57 @@
 // them: Home's card and Settings' Health section read the same rows and must fold them the same
 // way, or Home shows "buffer" and "Buffer" as two lights (25 Sep 2026).
 //
-// Rows written by Connect under the bare service name get a plain label, and are hidden when the
-// hourly check has written the fuller row for the same thing.
+// A row under a bare service name gets a plain label, and is hidden when the fuller row for the
+// same thing exists. A pasted key is only re-checked when she asks, so an old green is not "Working".
 import type { HealthItem } from "./types";
 
-export const SERVICE_NAMES: Record<string, { label: string; supersededBy?: string }> = {
+export const SERVICE_NAMES: Record<string, { label: string; supersededBy?: string; pastedKey?: boolean }> = {
   buffer: { label: "Buffer", supersededBy: "Buffer" },
   resend: { label: "Email (Resend)", supersededBy: "Email (Resend)" },
   github: { label: "Job runner (GitHub)", supersededBy: "Job runner (GitHub)" },
-  openrouter: { label: "AI (OpenRouter)" },
-  firecrawl: { label: "Web research (Firecrawl)" },
-  hunter: { label: "Hunter (brand contacts)" },
-  meta: { label: "Instagram stats" },
-  google: { label: "YouTube stats" },
-  tiktok: { label: "TikTok stats" },
+  openrouter: { label: "AI (OpenRouter)", pastedKey: true },
+  firecrawl: { label: "Web research (Firecrawl)", pastedKey: true },
+  hunter: { label: "Hunter (brand contacts)", pastedKey: true },
+  meta: { label: "Instagram stats", supersededBy: "Instagram stats" },
+  google: { label: "YouTube stats", supersededBy: "YouTube stats" },
+  tiktok: { label: "TikTok stats", supersededBy: "TikTok stats" },
   elevenlabs: { label: "Voice overs · ElevenLabs", supersededBy: "Voice · ElevenLabs" },
   // rows the voice code writes under its own names (kept), shown under the screen's name
   Voice: { label: "Voice overs" },
   "Voice · ElevenLabs": { label: "Voice overs · ElevenLabs" },
   // connected editors (docs/EDITORS.md)
-  opusclip: { label: "Editor · Opus Clip" },
-  vizard: { label: "Editor · Vizard" },
-  klap: { label: "Editor · Klap" },
-  submagic: { label: "Editor · Submagic" },
-  descript: { label: "Editor · Descript" },
+  opusclip: { label: "Editor · Opus Clip", pastedKey: true },
+  vizard: { label: "Editor · Vizard", pastedKey: true },
+  klap: { label: "Editor · Klap", pastedKey: true },
+  submagic: { label: "Editor · Submagic", pastedKey: true },
+  descript: { label: "Editor · Descript", pastedKey: true },
 };
 
 export const LIGHT_ORDER: Record<HealthItem["light"], number> = { red: 0, yellow: 1, grey: 2, green: 3 };
 
-export type HealthRow = HealthItem & { label: string };
+export type HealthRow = HealthItem & { label: string; stale: boolean };
 
-/** Plain labels, superseded rows dropped, worst light first, then by name. */
-export function foldHealth(health: HealthItem[] | null | undefined): HealthRow[] {
-  const rows = health ?? [];
-  const names = new Set(rows.map((h) => h.name));
-  return rows
-    .filter((h) => {
+/** A green pasted-key light older than this is not re-stated as "Working". */
+export const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The row a service's light is written to: its bare name, unless a fuller row speaks for it. */
+export function lightName(service: string): string {
+  return SERVICE_NAMES[service]?.supersededBy ?? service;
+}
+
+/** Rows without the bare ones a fuller row replaced. Hidden here, never deleted. */
+export function currentRows<T extends { name: string }>(rows: T[]): T[] {
+  const names = new Set(rows.map((r) => r.name));
+  return rows.filter((r) => lightName(r.name) === r.name || !names.has(lightName(r.name)));
+}
+
+/** Plain labels, superseded rows dropped, old pasted-key greens turned grey, worst light first, then by name. */
+export function foldHealth(health: HealthItem[] | null | undefined, now = Date.now()): HealthRow[] {
+  return currentRows(health ?? [])
+    .map((h) => {
       const s = SERVICE_NAMES[h.name];
-      return !(s?.supersededBy && s.supersededBy !== h.name && names.has(s.supersededBy));
+      const stale = Boolean(s?.pastedKey) && h.light === "green" && now - Date.parse(h.checked_at) > STALE_AFTER_MS;
+      return { ...h, light: stale ? ("grey" as const) : h.light, label: s?.label ?? h.name, stale };
     })
-    .map((h) => ({ ...h, label: SERVICE_NAMES[h.name]?.label ?? h.name }))
     .sort((a, b) => LIGHT_ORDER[a.light] - LIGHT_ORDER[b.light] || a.label.localeCompare(b.label));
 }

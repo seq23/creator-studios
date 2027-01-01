@@ -587,7 +587,7 @@ p {
   border-radius: var(--radius-xs);
 }
 .meter.ok > span {
-  background: var(--success);
+  background: var(--success-ink);
 }
 .meter.warn > span {
   background: var(--warning);
@@ -933,7 +933,7 @@ p {
 }
 .pill.ok {
   background: var(--success-soft);
-  color: var(--success);
+  color: var(--success-ink);
   border-color: transparent;
 }
 .pill.warn {
@@ -954,7 +954,7 @@ p {
   background: var(--grey);
 }
 .dot.green {
-  background: var(--success);
+  background: var(--success-ink);
 }
 .dot.yellow {
   background: var(--warning);
@@ -1163,7 +1163,7 @@ a.list-row:hover .title {
   border-color: var(--danger-ink);
 }
 .toast a {
-  color: var(--gold);
+  color: color-mix(in srgb, var(--gold) 55%, var(--on-dark));
   font-weight: 700;
 }
 @keyframes rise {
@@ -1532,7 +1532,7 @@ a.list-row:hover .title {
   text-align: center;
 }
 .get-set-up li[data-done] .mark {
-  color: var(--success);
+  color: var(--success-ink);
 }
 .get-set-up .row.wrap {
   margin-top: var(--space-3xs);

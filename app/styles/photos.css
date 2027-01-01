@@ -64,7 +64,7 @@
   border-bottom: 1px solid var(--line);
 }
 .photos-uploads .ok {
-  color: var(--success);
+  color: var(--success-ink);
 }
 .photos-uploads .bad {
   color: var(--danger-ink);

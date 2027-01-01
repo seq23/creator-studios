@@ -2,7 +2,8 @@
 // in every studio theme, light and dark. --espresso, --gold-deep and --danger do not brighten in dark
 // mode, so what they drew vanished into the card.
 // Reads the real CSS and the real themes; cascade order is the one worker/routes/studio.ts builds:
-// tokens < tokens dark < theme light < theme dark.
+// tokens < tokens dark < theme light < theme dark. Dark is reached two ways (the switch, and the
+// phone's own setting), each with its own block in tokens.css, so both are read.
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -58,15 +59,17 @@ function contrast(a: Rgb, b: Rgb): number {
 }
 
 const names = Object.keys(themes).filter((k) => !k.startsWith("_"));
-const cases = names.flatMap((name) => (["light", "dark"] as const).map((mode) => ({ name, mode })));
+const DARK_BLOCKS = { dark: ':root[data-theme="dark"]', "system-dark": '  :root:not([data-theme="light"])' };
+type Mode = "light" | keyof typeof DARK_BLOCKS;
+const cases = names.flatMap((name) => (["light", "dark", "system-dark"] as const).map((mode) => ({ name, mode })));
 
-function palette(name: string, mode: "light" | "dark"): Vars {
+function palette(name: string, mode: Mode): Vars {
   const t = themes[name]!;
   return {
     ...rule(tokens, ":root"),
-    ...(mode === "dark" ? rule(tokens, ':root[data-theme="dark"]') : {}),
+    ...(mode === "light" ? {} : rule(tokens, DARK_BLOCKS[mode])),
     ...t.light,
-    ...(mode === "dark" ? t.dark : {}),
+    ...(mode === "light" ? {} : t.dark),
   };
 }
 
@@ -104,6 +107,10 @@ const MARKS: [string, string, string][] = [
   ["dump.css", ".door-card.on", "border-color"],
   ["steer.css", ".steer-chip.on", "border-color"],
   ["global.css", ".dot.red", "background"],
+  ["global.css", ".dot.green", "background"],
+  ["global.css", ".meter.ok > span", "background"],
+  ["calendar.css", ".taste-row .btn.on", "border-color"],
+  ["deals.css", ".verdict.reply", "border-left-color"],
   ["global.css", ".meter.bad > span", "background"],
 ];
 
@@ -120,6 +127,10 @@ describe("picked, ticked, alarm and gold marks, every studio theme", () => {
       for (const [file, selector, prop] of MARKS) {
         expect.soft(contrast(colour(value(file, selector, prop)), ground), `${selector} ${prop} on ${g}`).toBeGreaterThanOrEqual(3);
       }
+      // green words: the Health page's "Working" on the card, and on the soft green pill
+      expect.soft(contrast(colour(value("settings.css", ".light-word.green", "color")), ground), `.light-word.green on ${g}`).toBeGreaterThanOrEqual(4.5);
+      const pillFill = colour(value("global.css", ".pill.ok", "background"), ground);
+      expect.soft(contrast(colour(value("global.css", ".pill.ok", "color")), pillFill), `.pill.ok on ${g}`).toBeGreaterThanOrEqual(4.5);
       // red words: on the card, on the soft red pill, and on the red button while it is pressed
       const red = colour(value("global.css", ".btn.danger", "color"));
       expect.soft(contrast(red, ground), `.btn.danger on ${g}`).toBeGreaterThanOrEqual(4.5);
@@ -127,10 +138,16 @@ describe("picked, ticked, alarm and gold marks, every studio theme", () => {
         expect.soft(contrast(words, colour(value("global.css", selector, "background"), ground)), `${selector} on ${g}`).toBeGreaterThanOrEqual(4.5);
       }
     }
-    // words on their own fill
-    for (const [file, selector] of [["global.css", '.chip-filter[aria-pressed="true"]'], ["global.css", ".help-btn"], ["global.css", ".step-num"]] as const) {
+    // words on their own fill; a link has none of its own, so it is read on the box it sits in
+    for (const [file, selector, box] of [
+      ["global.css", '.chip-filter[aria-pressed="true"]'],
+      ["global.css", ".help-btn"],
+      ["global.css", ".step-num"],
+      ["global.css", ".toast a", ".toast"],
+      ["dump.css", ".door-card.on .door-icon"],
+    ] as [string, string, string?][]) {
       const words = colour(value(file, selector, "color"));
-      expect.soft(contrast(words, colour(value(file, selector, "background"))), `${selector} words`).toBeGreaterThanOrEqual(4.5);
+      expect.soft(contrast(words, colour(value(file, box ?? selector, "background"))), `${selector} words`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -141,4 +158,10 @@ describe("picked, ticked, alarm and gold marks, every studio theme", () => {
     );
     expect(bad).toEqual([]);
   });
+});
+
+// --success stays the deep fill: drawn as words or a glyph it vanishes into a dark card.
+it("no stylesheet writes words in the deep success fill", () => {
+  const deep = Object.keys(sheets).filter((f) => /(^|[;{\s])color:\s*var\(--success\)/.test(sheets[f]!));
+  expect(deep).toEqual([]);
 });

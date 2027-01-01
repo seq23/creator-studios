@@ -131,6 +131,7 @@ export async function hydrate(env: Env): Promise<Env> {
     }
   }
   out.PRACTICE = practiceList(out, new Set(stored.keys()));
+  out.BEFORE_STORED_KEYS = hostBase(env);
   return out;
 }
 

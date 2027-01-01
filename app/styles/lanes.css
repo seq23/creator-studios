@@ -41,7 +41,7 @@
   color: var(--text-soft);
 }
 .lane-auto.on {
-  color: var(--success);
+  color: var(--success-ink);
 }
 .lane-stats {
   list-style: none;

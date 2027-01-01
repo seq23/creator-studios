@@ -55,8 +55,8 @@
   color: var(--gold-ink);
 }
 .door-card.on .door-icon {
-  background: var(--gold);
-  color: var(--espresso);
+  background: var(--espresso);
+  color: color-mix(in srgb, var(--gold) 55%, var(--on-dark));
 }
 .door-card .door-text {
   display: flex;
@@ -131,7 +131,7 @@
   font-weight: 700;
 }
 .setup-steps li[data-done] .setup-mark {
-  color: var(--success);
+  color: var(--success-ink);
 }
 .setup-note {
   display: block;
