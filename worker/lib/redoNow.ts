@@ -6,7 +6,7 @@
 import type { Env } from "../env";
 import { parseJson, recordEvent } from "./db";
 import { log } from "./log";
-import { getBuffer } from "../services/buffer";
+import { ALREADY_OUT, getBuffer, takeBack, TAKE_BACK_REFUSED } from "../services/buffer";
 import { keptWords, REDO_HOLD_MS, type RedoPart } from "@shared/redoNow";
 import { clipForScript, draftScript, redoVoiceOver, voiceReady } from "./autoVoice";
 
@@ -29,13 +29,15 @@ export async function redoNow(env: Env, postId: string, parts: RedoPart[], actor
   if (clip.pending_look || clip.words_pending) return { ok: false, status: 409, error: "This post is already being made again. It will be ready in a few minutes.", started: [], skipped: [] };
 
   // Every post of this clip that sits in Buffer comes back to planned on its own day and time.
-  const { results: loaded } = await env.DB.prepare("SELECT id, buffer_post_id FROM posts WHERE clip_id = ? AND status = 'in_buffer'").bind(clip.id).all<{ id: string; buffer_post_id: string | null }>();
+  const { results: loaded } = await env.DB.prepare("SELECT id, scheduled_at, buffer_post_id FROM posts WHERE clip_id = ? AND status = 'in_buffer'").bind(clip.id).all<{ id: string; scheduled_at: string; buffer_post_id: string | null }>();
   for (const l of loaded) {
-    if (l.buffer_post_id) {
-      const ok = await (await getBuffer(env)).deletePost(l.buffer_post_id);
-      if (!ok) log.warn("redo_now.buffer_delete_failed");
+    const taken = l.buffer_post_id ? await takeBack(await getBuffer(env), l.buffer_post_id, l.scheduled_at) : "out";
+    if (taken === "sent") return { ok: false, status: 409, error: ALREADY_OUT, started: [], skipped: [] };
+    if (taken === "kept") {
+      log.warn("redo_now.buffer_delete_failed");
+      return { ok: false, status: 502, error: TAKE_BACK_REFUSED, started: [], skipped: [] };
     }
-    await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL WHERE id = ?").bind(l.id).run();
+    await env.DB.prepare("UPDATE posts SET status = 'planned', buffer_post_id = NULL WHERE id = ? AND buffer_post_id IS ?").bind(l.id, l.buffer_post_id).run();
   }
   await env.DB.prepare("UPDATE posts SET status = 'planned', error = NULL, retries = 0 WHERE id = ? AND status = 'failed'").bind(post.id).run();
 

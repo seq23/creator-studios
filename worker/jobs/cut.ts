@@ -1101,7 +1101,7 @@ export async function applyDumpClips(env: Env, jobId: string, dumpId: string, re
   // Clip numbers: the dump's own sequence, never reused (shared/clipNumber.ts). A style takes its clip's number.
   const seq = (await env.DB.prepare("SELECT clip_seq FROM dumps WHERE id = ?").bind(dumpId).first<{ clip_seq: number }>())?.clip_seq ?? 0;
   const numbers = numberClips(clips, seq);
-  const stmts: D1PreparedStatement[] = [env.DB.prepare("DELETE FROM clips WHERE dump_id = ? AND status = 'draft'").bind(dumpId)];
+  const stmts: D1PreparedStatement[] = [env.DB.prepare("DELETE FROM clips WHERE dump_id = ? AND status = 'draft' AND id NOT IN (SELECT clip_id FROM posts WHERE status = 'in_buffer')").bind(dumpId)];
   for (const c of clips) {
     stmts.push(
       env.DB.prepare(

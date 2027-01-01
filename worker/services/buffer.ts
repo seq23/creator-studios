@@ -41,7 +41,29 @@ export interface BufferPostStatus {
   status: "queued" | "posted" | "failed" | "unknown";
   url: string | null;
   error: string | null;
+  /** Buffer answered that it no longer has this post. */
+  gone?: boolean;
 }
+
+/** What the owner reads when a tap needed a post out of Buffer and Buffer did not confirm it. */
+export const TAKE_BACK_REFUSED = "Buffer did not let us take it back. Delete it in Buffer now, then try again (connect Buffer here first if it is disconnected).";
+
+export const ALREADY_OUT = "This one already went out.";
+
+/** Take a queued post out of Buffer. "out": Buffer confirms it is gone. "sent": its time has come and
+ * Buffer says it was published, so it is left for the read-back (taking it off would let the same clip
+ * go out again). "kept": not confirmed, so the caller changes nothing about the post. */
+export async function takeBack(client: Pick<BufferClient, "deletePost" | "getPost">, id: string, dueAt: string): Promise<"out" | "sent" | "kept"> {
+  if (dueAt <= new Date().toISOString()) {
+    const st = await client.getPost(id);
+    if (st.status === "posted") return "sent";
+    if (st.status === "unknown" && !st.gone) return "kept";
+  }
+  return (await client.deletePost(id)) ? "out" : "kept";
+}
+
+/** Buffer's own error code for a post it does not have (developers.buffer.com/guides/error-handling.md). */
+const notFound = (e: unknown) => (e as { code?: unknown } | null)?.code === "NOT_FOUND";
 
 /** One number Buffer gives for a sent post (docs: developers.buffer.com/guides/post-metrics). */
 export interface BufferMetric {
@@ -320,13 +342,27 @@ export function classifyBufferFailure(status: number, errors: { message?: string
   return "unavailable";
 }
 
+/** A live studio with no key (Buffer disconnected) cannot know what Buffer still holds: no delete is
+ * confirmed and no read is an answer, so a post keeps its Buffer id until Buffer is connected again. */
+class DisconnectedBuffer extends FakeBuffer {
+  async deletePost() {
+    return false;
+  }
+  async getPost(id: string): Promise<BufferPostStatus> {
+    return { id, status: "unknown", url: null, error: "Buffer is not connected." };
+  }
+}
 /** HTTP requests sent to Buffer by this isolate (the free plan's budget counts requests, not method calls). */
 export const bufferRequests = { n: 0 };
 
 class RealBuffer implements BufferClient {
   private orgId: string | null = null;
   constructor(private key: string, private category: string = YOUTUBE_CATEGORY_ID) {}
+  /** Buffer said we asked too often: nothing more is asked through this client (one cron run). */
+  private limited = false;
   private async gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+    const tooOften = "Buffer says we asked too often. We will try again next hour.";
+    if (this.limited) throw new Error(tooOften);
     bufferRequests.n++;
     const res = await fetch("https://api.buffer.com/", {
       method: "POST",
@@ -334,13 +370,17 @@ class RealBuffer implements BufferClient {
       body: JSON.stringify({ query, variables }),
     });
     if (res.status === 401) throw new Error("Buffer says this key is not valid.");
-    if (res.status === 429) throw new Error("Buffer says we asked too often. We will try again next hour.");
+    if (res.status === 429) {
+      this.limited = true;
+      throw new Error(tooOften);
+    }
     if (!res.ok) throw new Error(`Buffer answered ${res.status}`);
     const data = (await res.json()) as { data?: T; errors?: { message: string; extensions?: { code?: string } }[] };
     if (data.errors?.length) {
       const e = data.errors[0];
+      if (e.extensions?.code === "RATE_LIMIT_EXCEEDED") this.limited = true;
       if (e.extensions?.code === "UNAUTHENTICATED") throw new Error("Buffer says this key is not valid.");
-      throw new Error(e.message.slice(0, 120));
+      throw Object.assign(new Error(e.message.slice(0, 120)), { code: e.extensions?.code });
     }
     return data.data as T;
   }
@@ -428,24 +468,27 @@ class RealBuffer implements BufferClient {
         `query($id: PostId!) { post(input: { id: $id }) { id status error { message supportUrl } externalLink sentAt dueAt } }`,
         { id },
       );
-      if (!data.post) return { id, status: "failed", url: null, error: "Buffer no longer has this post." };
+      if (!data.post) return { id, status: "failed", url: null, error: "Buffer no longer has this post.", gone: true };
       const s = data.post.status.toLowerCase();
       const err = data.post.error ? (data.post.error.message?.slice(0, 200) || "Buffer reported a problem with this post.") : null;
       return { id, status: s === "sent" ? "posted" : s === "error" ? "failed" : "queued", url: data.post.externalLink, error: err };
     } catch (e) {
       // A read that did not get through says nothing about the post: never count it as a failure.
-      return { id, status: "unknown", url: null, error: e instanceof Error ? e.message : "Buffer did not answer." };
+      return { id, status: "unknown", url: null, error: e instanceof Error ? e.message : "Buffer did not answer.", ...(notFound(e) && { gone: true }) };
     }
   }
+  /** True only when Buffer confirms the post is gone: it deleted it now, or it no longer has it. A
+   * refusal, a limit or an outage is false, and the caller keeps the post's id and asks again. */
   async deletePost(id: string) {
     try {
       const data = await this.gql<{ deletePost: { __typename: string; message?: string } }>(
         `mutation($id: PostId!) { deletePost(input: { id: $id }) { __typename ... on MutationError { message } } }`,
         { id },
       );
-      return !data.deletePost.message;
-    } catch {
-      return false;
+      if (data.deletePost.__typename === "DeletePostSuccess") return true;
+      return !!(await this.getPost(id)).gone;
+    } catch (e) {
+      return notFound(e);
     }
   }
   async queueCount(channelId: string) {
@@ -531,7 +574,7 @@ export async function getBuffer(env: Env, keyOverride?: string): Promise<BufferC
   if (fakeServices(env)) return new FakeBuffer(key, category);
   if (!key) {
     log.warn("buffer.nokey");
-    return new FakeBuffer(null, category);
+    return new DisconnectedBuffer(null, category);
   }
   return new RealBuffer(key, category);
 }
