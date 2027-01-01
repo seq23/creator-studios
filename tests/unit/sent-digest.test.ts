@@ -79,6 +79,13 @@ function yes() {
 }
 
 /** One TEST campaign clip, cut the real way, auto-posted through every gate. Returns its id. */
+/** A campaign post's time is when it was approved, so it is past by now: a real Buffer still holding
+ * it answers "queued" (the fake answers "posted" for an id it never made). */
+async function stillQueued() {
+  const { FakeBuffer } = await import("@worker/services/buffer");
+  return vi.spyOn(FakeBuffer.prototype, "getPost").mockImplementation(async (id) => ({ id, status: "queued", url: null, error: null }));
+}
+
 async function postedClip(n = 1): Promise<string> {
   if (!one("SELECT 1 AS x FROM clip_campaigns WHERE id = 'cmp_1'")) campaign();
   const id = `clp_${String(n).padStart(16, "0")}`;
@@ -254,6 +261,7 @@ describe("the links", () => {
 
   it("Pull back takes every post not yet out off the calendar and out of Buffer, once; a replay does nothing", async () => {
     const id = await postedClip();
+    const queued = await stillQueued();
     raw.exec(`UPDATE posts SET status = 'in_buffer', buffer_post_id = 'bp_ig' WHERE clip_id = '${id}' AND platform = 'instagram'`);
     raw.exec(`UPDATE posts SET status = 'posted', url = 'https://www.tiktok.com/@t/video/1' WHERE clip_id = '${id}' AND platform = 'tiktok'`);
     const url = await link("pull", id);
@@ -271,12 +279,14 @@ describe("the links", () => {
     // the same link again: refused, nothing changes
     raw.exec(`UPDATE posts SET status = 'planned' WHERE clip_id = '${id}' AND platform = 'instagram'`);
     const again = await go("POST", url);
+    queued.mockRestore();
     expect(again.status).toBe(409);
     expect(posts(id).find((p) => p.platform === "instagram")!.status).toBe("planned");
   });
 
   it("Buffer refusing: not pulled back, said so, and the link still works for a retry", async () => {
     const id = await postedClip();
+    const queued = await stillQueued();
     raw.exec(`UPDATE posts SET status = 'in_buffer', buffer_post_id = 'bp_x' WHERE clip_id = '${id}'`);
     const buffer = await import("@worker/services/buffer");
     const spy = vi.spyOn(buffer.FakeBuffer.prototype, "deletePost").mockResolvedValue(false);
@@ -286,6 +296,7 @@ describe("the links", () => {
     expect(posts(id).every((p) => p.status === "in_buffer")).toBe(true);
     spy.mockRestore();
     expect((await go("POST", url)).status).toBe(200);
+    queued.mockRestore();
     expect(posts(id).every((p) => p.status === "unscheduled")).toBe(true);
   });
 

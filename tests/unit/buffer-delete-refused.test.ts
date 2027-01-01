@@ -42,7 +42,7 @@ async function studio(opts: { when?: string; inBuffer?: string; hook?: string } 
   await saveConnection(env, "buffer", "good-key-000000", "ok", {});
   raw.exec("INSERT INTO dumps (id, door, notes, status) VALUES ('dmp_t', 'new', '', 'reviewed')");
   raw.exec("INSERT INTO assets (id, dump_id, file_name, mime_type, r2_key, upload_status) VALUES ('ast_0', 'dmp_t', 'a.mp4', 'video/mp4', 'raw/a', 'uploaded')");
-  raw.prepare("INSERT INTO clips (id, asset_id, dump_id, start_s, end_s, recipe, hook_text, caption, hashtags, score, r2_key, cover_r2_key, media_token, status) VALUES ('clp_0', 'ast_0', 'dmp_t', 0, 20, 'hook_first', ?, 'Sarah party, porch ready', '#porchparty', 90, 'clips/c.mp4', 'clips/c.jpg', ?, 'approved')").run(opts.hook ?? "Watch this porch", "tok0".padEnd(32, "x"));
+  raw.prepare("INSERT INTO clips (id, asset_id, dump_id, start_s, end_s, recipe, hook_text, caption, hashtags, score, r2_key, cover_r2_key, media_token, status, platforms) VALUES ('clp_0', 'ast_0', 'dmp_t', 0, 20, 'hook_first', ?, 'Sarah party, porch ready', '#porchparty', 90, 'clips/c.mp4', 'clips/c.jpg', ?, 'approved', '[\"tiktok\"]')").run(opts.hook ?? "Watch this porch", "tok0".padEnd(32, "x"));
   await env.FILES.put("raw/a", new Uint8Array([1]));
   await env.FILES.put("clips/c.mp4", new Uint8Array([2]));
   await env.FILES.put("clips/c.jpg", new Uint8Array([3]));
