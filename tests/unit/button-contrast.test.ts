@@ -2,7 +2,8 @@
 // in every studio theme, light and dark. --espresso, --gold-deep and --danger do not brighten in dark
 // mode, so what they drew vanished into the card.
 // Reads the real CSS and the real themes; cascade order is the one worker/routes/studio.ts builds:
-// tokens < tokens dark < theme light < theme dark.
+// tokens < tokens dark < theme light < theme dark. Dark is reached two ways (the switch, and the
+// phone's own setting), each with its own block in tokens.css, so both are read.
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -58,15 +59,17 @@ function contrast(a: Rgb, b: Rgb): number {
 }
 
 const names = Object.keys(themes).filter((k) => !k.startsWith("_"));
-const cases = names.flatMap((name) => (["light", "dark"] as const).map((mode) => ({ name, mode })));
+const DARK_BLOCKS = { dark: ':root[data-theme="dark"]', "system-dark": '  :root:not([data-theme="light"])' };
+type Mode = "light" | keyof typeof DARK_BLOCKS;
+const cases = names.flatMap((name) => (["light", "dark", "system-dark"] as const).map((mode) => ({ name, mode })));
 
-function palette(name: string, mode: "light" | "dark"): Vars {
+function palette(name: string, mode: Mode): Vars {
   const t = themes[name]!;
   return {
     ...rule(tokens, ":root"),
-    ...(mode === "dark" ? rule(tokens, ':root[data-theme="dark"]') : {}),
+    ...(mode === "light" ? {} : rule(tokens, DARK_BLOCKS[mode])),
     ...t.light,
-    ...(mode === "dark" ? t.dark : {}),
+    ...(mode === "light" ? {} : t.dark),
   };
 }
 
@@ -127,10 +130,16 @@ describe("picked, ticked, alarm and gold marks, every studio theme", () => {
         expect.soft(contrast(words, colour(value("global.css", selector, "background"), ground)), `${selector} on ${g}`).toBeGreaterThanOrEqual(4.5);
       }
     }
-    // words on their own fill
-    for (const [file, selector] of [["global.css", '.chip-filter[aria-pressed="true"]'], ["global.css", ".help-btn"], ["global.css", ".step-num"]] as const) {
+    // words on their own fill; a link has none of its own, so it is read on the box it sits in
+    for (const [file, selector, box] of [
+      ["global.css", '.chip-filter[aria-pressed="true"]'],
+      ["global.css", ".help-btn"],
+      ["global.css", ".step-num"],
+      ["global.css", ".toast a", ".toast"],
+      ["dump.css", ".door-card.on .door-icon"],
+    ] as [string, string, string?][]) {
       const words = colour(value(file, selector, "color"));
-      expect.soft(contrast(words, colour(value(file, selector, "background"))), `${selector} words`).toBeGreaterThanOrEqual(4.5);
+      expect.soft(contrast(words, colour(value(file, box ?? selector, "background"))), `${selector} words`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
