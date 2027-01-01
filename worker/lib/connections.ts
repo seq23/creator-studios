@@ -78,7 +78,8 @@ export async function disconnect(env: Env, service: StoredService) {
 /**
  * Every connection row. On a host-accounts studio, a service the host's key runs (no key of her
  * own stored) reads as connected with meta.host true, so Connect, Deals and the brand finder treat
- * it as live; a row a check marked "error" keeps its error.
+ * it as live; a row a check marked "error" keeps its error. Once she disconnects her own key, its
+ * check date and credit count go with it: the host's key reads as one never checked here.
  */
 export async function listConnections(env: Env): Promise<ConnectionView[]> {
   const { results } = await env.DB.prepare("SELECT service, status, meta, last_ok_at, last_error, secret_enc IS NOT NULL AS has_key FROM connections").all<{
@@ -91,8 +92,9 @@ export async function listConnections(env: Env): Promise<ConnectionView[]> {
   }>();
   const out: ConnectionView[] = results.map(({ has_key, ...r }) => {
     const v = { ...r, meta: parseJson<Record<string, unknown>>(r.meta, {}) };
-    if (!has_key && r.status !== "error" && hostKeyFor(env, r.service)) return { ...v, status: "ok", meta: { ...v.meta, host: true } };
-    return v;
+    if (has_key || r.status === "error" || !hostKeyFor(env, r.service)) return v;
+    if (r.status === "disconnected") return { ...v, status: "ok", meta: { host: true }, last_ok_at: null, last_error: null };
+    return { ...v, status: "ok", meta: { ...v.meta, host: true } };
   });
   for (const service of Object.keys(HOST_KEY_SERVICES) as Service[]) {
     if (!out.some((r) => r.service === service) && hostKeyFor(env, service)) out.push({ service, status: "ok", meta: { host: true }, last_ok_at: null, last_error: null });
