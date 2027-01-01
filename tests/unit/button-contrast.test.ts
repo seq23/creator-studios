@@ -8,10 +8,10 @@ import { readFileSync } from "node:fs";
 type Vars = Record<string, string>;
 type Rgb = [number, number, number];
 
-const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const read = (p: string) => readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const tokens = read("app/styles/tokens.css");
 const global = read("app/styles/global.css");
-const themes = JSON.parse(readFileSync(new URL("../../studios/themes.json", import.meta.url), "utf8")) as Record<string, { light?: Vars; dark?: Vars }>;
+const themes = JSON.parse(readFileSync("studios/themes.json", "utf8")) as Record<string, { light?: Vars; dark?: Vars }>;
 
 function rule(css: string, selector: string): Vars {
   const at = css.indexOf(`\n${selector} {`);
