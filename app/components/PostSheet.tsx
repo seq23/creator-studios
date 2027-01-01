@@ -5,7 +5,7 @@
 // each change goes through that kind's own route.
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import type { PostItem } from "@shared/posts";
+import type { BufferLook, PostItem } from "@shared/posts";
 import { plainDay, plainWhen } from "@shared/posts";
 import { REDO_PARTS, REDO_PART_LABEL, type RedoPart } from "@shared/redoNow";
 import { ApiFailure, get, patch, post } from "../lib/api";
@@ -17,6 +17,81 @@ function ymdIn(iso: string, tz: string): string {
 function nextDays(today: string, n: number): string[] {
   const [y, m, d] = today.split("-").map(Number);
   return Array.from({ length: n }, (_, i) => new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10));
+}
+
+/** A send Buffer never answered: what Buffer has at its time, and her word on it. */
+function HeldSend({ p, tz, busy, run }: { p: PostItem; tz: string; busy: boolean; run: (fn: () => Promise<unknown>, ok: string, stay?: boolean) => Promise<void> }) {
+  const toast = useToast();
+  const [look, setLook] = useState<BufferLook | null>(null);
+  const [looking, setLooking] = useState(false);
+  const off = p.state === "off";
+
+  async function see() {
+    setLooking(true);
+    try {
+      setLook(await get<BufferLook>(`/api/posts/item/${p.id}/buffer`));
+    } catch (e) {
+      toast.bad(e);
+    } finally {
+      setLooking(false);
+    }
+  }
+
+  const release = (label: string) => (
+    <button
+      type="button"
+      className="btn"
+      disabled={busy || looking}
+      onClick={() =>
+        run(
+          () => post(`/api/posts/item/${p.id}/not-mine`, { seen: look?.result === "other" ? look.posts.map((x) => x.id) : [] }),
+          off ? "Cleared. Nothing was sent." : p.source === "clip" ? "Done. We send it again on the next hourly check." : "Planned again. Its new time is on this screen.",
+          true,
+        )
+      }
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="field" data-held-send>
+      <div className="notice warn">Buffer did not answer when we sent this, so it may already have it. We have not sent it again.</div>
+      <button type="button" className="btn dark" disabled={busy || looking} onClick={() => void see()}>
+        {look ? "Look again" : "See what Buffer has"}
+      </button>
+      {look?.result === "unreadable" ? <p className="hint">Buffer could not be read just now, so nothing changed. Try again in a few minutes.</p> : null}
+      {look?.result === "ours" ? (
+        <p className="hint">
+          Buffer has it with your words.{" "}
+          {off ? "The next hourly check takes it back out, unless it already went out." : p.source === "clip" ? "The next hourly check matches it up, so it is not sent twice." : "Press Try again below. It is matched to that post and not sent a second time."}
+        </p>
+      ) : null}
+      {look?.result === "none" ? (
+        <>
+          <p className="hint">Buffer shows no post at that time.</p>
+          {release(off ? "Clear the warning" : "Send my post")}
+        </>
+      ) : null}
+      {look?.result === "other" ? (
+        <>
+          <p className="hint">Buffer has this at the same time, with different words:</p>
+          {look.posts.map((x) => (
+            <div key={x.id} className="notice info">
+              <div className="field">
+                <span className="hint">{plainWhen(x.due, tz)}</span>
+                <span className="post-caption">{x.text || "No words."}</span>
+              </div>
+            </div>
+          ))}
+          <p className="hint">
+            {off ? "If it is yours and you do not want it out, delete it in Buffer. Clearing the warning sends nothing." : "If it is yours with the words changed in Buffer, leave it. Sending ours as well would post it twice."}
+          </p>
+          {release(off ? "Not mine, clear the warning" : "Not mine, send my post")}
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 export function PostSheet({ id, tz, today, others, onClose, onChanged, redo }: { id: string; tz: string; today: string; /** other reels it can swap places with */ others: PostItem[]; onClose: () => void; onChanged: () => void; /** Redo now (switch calendarQueue) */ redo?: boolean }) {
@@ -125,7 +200,7 @@ export function PostSheet({ id, tz, today, others, onClose, onChanged, redo }: {
           </span>
         </div>
         {p.source === "clip" ? <h3 className="post-headline">{p.headline}</h3> : null}
-        {p.reason ? <div className={`notice ${p.state === "failed" ? "bad" : "warn"}`}>{p.reason}</div> : null}
+        {p.held ? <HeldSend key={p.id} p={p} tz={tz} busy={busy} run={run} /> : p.reason ? <div className={`notice ${p.state === "failed" ? "bad" : "warn"}`}>{p.reason}</div> : null}
 
         {/* "More like this" / "Less like this" (owner, 13 Nov 2026): what she says here shapes the next batch. */}
         <div className="taste-row" data-taste>

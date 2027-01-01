@@ -40,6 +40,10 @@ Fix the reason first (often: reconnect the app in Buffer), then tap **Try again*
 
 Rather skip it? Tap **Take it off the calendar**; the clip goes back to your pool.
 
+## If it says Buffer did not answer
+
+We sent it and no reply came back, so Buffer may already have it. We do not send it again on a guess. Open the post and tap **See what Buffer has**. If Buffer shows a different post at that time and it is not yours, tap **Not mine, send my post**.
+
 ## Check the app's light
 
 ![Step 5](/help/screenshots/a-post-failed-5.png)

@@ -75,7 +75,15 @@ export interface PostItem {
   lane?: import("./lanes").LaneKey | null;
   /** Redo now is making parts of it again (switch "calendarQueue"); it keeps its day and time. */
   redoing?: boolean;
+  /** Buffer never answered when it was sent and it has not been settled: it is not sent again until
+   * the hourly run matches it, or she says what Buffer has is not it. */
+  held?: boolean;
 }
+
+/** What Buffer has at the time of a held post that no other post here accounts for. */
+export type BufferLook =
+  | { result: "unreadable" | "ours" | "none" }
+  | { result: "other"; posts: { id: string; text: string; due: string }[] };
 
 /** Posts that cannot go out yet, by reason, each group with one button. */
 export interface BlockedGroup {

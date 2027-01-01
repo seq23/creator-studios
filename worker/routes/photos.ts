@@ -7,7 +7,7 @@ import { developerEmail, requireUser } from "../lib/auth";
 import { fail, readJson } from "../lib/http";
 import { dispatchJob } from "../services/github";
 import { readSettings } from "./settings";
-import { REVIEW_HOLD, approvePost, contentRules, createPack, editCaption, makePack, movePost, packView, photoConfig, photosHome, reviewPhotoPosts, schedulePack, sendTestHeadsUp, skipPost, unskipPost } from "../lib/photoPosts";
+import { approvePost, contentRules, createPack, editCaption, makePack, movePost, packView, photosHome, retryPhoto, reviewPhotoPosts, schedulePack, sendTestHeadsUp, skipPost, unskipPost } from "../lib/photoPosts";
 import { textProblems } from "@shared/contentRules";
 
 export const photos = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -99,12 +99,7 @@ photos.post("/posts/:id/unskip", async (c) => {
 
 /** A post that did not go out: plan it again (with a fresh heads-up). */
 photos.post("/posts/:id/retry", async (c) => {
-  const cfg = photoConfig(c.env);
-  // Where photo posts are not on, a retry goes back to Review for her OK; it never posts on its own.
-  const r = cfg.on
-    ? await c.env.DB.prepare("UPDATE social_posts SET status = 'scheduled', error = NULL, heads_up_at = NULL, scheduled_at = ? WHERE id = ? AND status = 'failed'").bind(new Date(Date.now() + cfg.headsUpHours * 3_600_000).toISOString(), c.req.param("id")).run()
-    : await c.env.DB.prepare("UPDATE social_posts SET status = 'waiting', error = ?, heads_up_at = NULL, scheduled_at = ? WHERE id = ? AND status = 'failed'").bind(REVIEW_HOLD, new Date(Date.now() + cfg.headsUpHours * 3_600_000).toISOString(), c.req.param("id")).run();
-  if (!r.meta.changes) return fail(c, 409, "This post is not waiting for a retry.", "photo-posts");
+  if (!(await retryPhoto(c.env, c.req.param("id")))) return fail(c, 409, "This post is not waiting for a retry.", "photo-posts");
   return c.json({ ok: true });
 });
 

@@ -467,6 +467,17 @@ export function labelFor(madeBy: string, platform: Social, caption: string, aiMa
 
 // ------------------------------------------------------------------ Skip
 
+/** A photo post that did not go out is planned again, with a fresh heads-up. Where photo posts are
+ * not on, it goes back to Review for her OK; it never posts on its own. False: it had not failed. */
+export async function retryPhoto(env: Env, postId: string): Promise<boolean> {
+  const cfg = photoConfig(env);
+  const at = new Date(Date.now() + cfg.headsUpHours * 3_600_000).toISOString();
+  const r = cfg.on
+    ? await env.DB.prepare("UPDATE social_posts SET status = 'scheduled', error = NULL, heads_up_at = NULL, scheduled_at = ? WHERE id = ? AND status = 'failed'").bind(at, postId).run()
+    : await env.DB.prepare("UPDATE social_posts SET status = 'waiting', error = ?, heads_up_at = NULL, scheduled_at = ? WHERE id = ? AND status = 'failed'").bind(REVIEW_HOLD, at, postId).run();
+  return !!r.meta.changes;
+}
+
 /** Skip: the post never goes out. Only a post that has not started going out can be skipped. */
 export async function skipPost(env: Env, postId: string, actor: string): Promise<boolean> {
   const r = await env.DB.prepare("UPDATE social_posts SET status = 'skipped', skipped_at = ? WHERE id = ? AND status IN ('scheduled', 'waiting', 'held', 'failed')").bind(nowIso(), postId).run();
