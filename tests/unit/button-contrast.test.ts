@@ -136,7 +136,8 @@ describe("picked, ticked, alarm and gold marks, every studio theme", () => {
 
   it("no stylesheet draws a word, border or tick in a colour that stays dark in dark mode", () => {
     const bad = Object.entries(sheets).flatMap(([file, css]) =>
-      (css.match(/(?<![\w-])(?:(?:border(?:-[a-z]+)?-|outline-|accent-)color: var\(--(?:danger|espresso)\)|accent-color: var\(--gold-deep\)|color: var\(--danger\))/g) ?? []).map((d) => `${file} ${d}`),
+      // any border or outline declaration, shorthand included; ticks; red words
+      (css.match(/(?<![\w-])(?:(?:border|outline)[a-z-]*:[^;{}]*var\(--(?:danger|espresso)\)|accent-color: var\(--(?:danger|espresso|gold-deep)\)|color: var\(--danger\))/g) ?? []).map((d) => `${file} ${d}`),
     );
     expect(bad).toEqual([]);
   });
