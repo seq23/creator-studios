@@ -396,7 +396,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   await writeHealth(env, buf, waitingSafely);
   if (kept.size) {
     await setHealth(env.DB, TAKE_BACK_LIGHT, "red", `Buffer did not confirm it took back ${kept.size} post(s), so they are still marked as in Buffer and may still go out. Delete them in Buffer now; we ask again every hour.`, "health-lights");
-  } else if (buf.ok && stop !== "unknown") {
+  } else if (buf.ok && stop !== "unreadable") {
     await env.DB.prepare("DELETE FROM health WHERE name = ?").bind(TAKE_BACK_LIGHT).run();
   }
 
