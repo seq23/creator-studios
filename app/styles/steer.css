@@ -40,7 +40,7 @@
   cursor: pointer;
 }
 .steer-chip.on {
-  border-color: var(--gold-deep);
+  border-color: var(--gold-ink);
   background: var(--gold-faint);
   font-weight: 700;
 }

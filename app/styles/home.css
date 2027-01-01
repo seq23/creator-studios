@@ -92,7 +92,7 @@
   color: var(--text-soft);
 }
 .home-voice-line.bad {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 .home-voice .home-go {
   min-height: var(--touch);

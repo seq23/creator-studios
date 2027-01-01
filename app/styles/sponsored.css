@@ -186,7 +186,7 @@
   width: 22px;
   height: 22px;
   margin: 0;
-  accent-color: var(--espresso);
+  accent-color: var(--primary);
 }
 .sp-todo li.done .grow {
   color: var(--text-muted);

@@ -59,6 +59,8 @@
   --warning-soft: rgba(184, 114, 15, 0.14);
   --danger: #a63a2b;
   --danger-soft: rgba(166, 58, 43, 0.12);
+  /* the alarm red for words, borders and marks; --danger itself stays the deep fill */
+  --danger-ink: var(--danger);
   --grey: #b8b3a8;
   --knob: var(--ivory);
   --brand-mark-bg: linear-gradient(145deg, #ffffff, #e6e9ec);
@@ -159,6 +161,7 @@
     --warning-ink: #e3a347;
     --warning-soft: rgba(184, 114, 15, 0.28);
     --danger-soft: rgba(166, 58, 43, 0.28);
+    --danger-ink: color-mix(in srgb, var(--danger) 55%, white);
     --focus-color: #8fb6d3;
     --glass: rgba(26, 29, 33, 0.92);
     --login-bg: radial-gradient(circle at 85% 10%, rgba(143, 182, 211, 0.14), transparent 32%), linear-gradient(135deg, #1a1d21, #121417);
@@ -186,6 +189,7 @@
   --warning-ink: #e3a347;
   --warning-soft: rgba(184, 114, 15, 0.28);
   --danger-soft: rgba(166, 58, 43, 0.28);
+  --danger-ink: color-mix(in srgb, var(--danger) 55%, white);
   --focus-color: #8fb6d3;
   --glass: rgba(26, 29, 33, 0.92);
   --login-bg: radial-gradient(circle at 85% 10%, rgba(143, 182, 211, 0.14), transparent 32%), linear-gradient(135deg, #1a1d21, #121417);

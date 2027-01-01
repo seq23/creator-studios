@@ -41,7 +41,7 @@
   border-color: var(--gold);
 }
 .door-card.on {
-  border-color: var(--gold-deep);
+  border-color: var(--gold-ink);
   background: var(--gold-faint);
 }
 .door-card .door-icon {

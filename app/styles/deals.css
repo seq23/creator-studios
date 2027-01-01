@@ -97,7 +97,7 @@
   box-shadow: var(--shadow-soft);
 }
 .deal-card.overdue {
-  border-color: var(--danger);
+  border-color: var(--danger-ink);
 }
 .deal-card-top {
   display: flex;
@@ -267,7 +267,7 @@
   line-height: var(--lh-snug);
 }
 .next-card.overdue {
-  border-color: var(--danger);
+  border-color: var(--danger-ink);
 }
 .next-card .pill {
   align-self: flex-start;
@@ -357,7 +357,7 @@
   border-left-color: var(--warning);
 }
 .verdict.decline {
-  border-left-color: var(--danger);
+  border-left-color: var(--danger-ink);
 }
 .offer-terms,
 .memo {
@@ -400,7 +400,7 @@
   gap: var(--space-2xs);
 }
 .flags strong {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 .quote {
   display: block;

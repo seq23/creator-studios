@@ -383,7 +383,7 @@ p {
     background: var(--surface-2);
   }
   .more-sheet a.active {
-    border-color: var(--espresso);
+    border-color: var(--primary);
   }
   .more-sheet a .icon {
     color: var(--rose);
@@ -593,7 +593,7 @@ p {
   background: var(--warning);
 }
 .meter.bad > span {
-  background: var(--danger);
+  background: var(--danger-ink);
 }
 
 .section {
@@ -679,8 +679,8 @@ p {
 }
 .btn.danger {
   background: transparent;
-  border-color: var(--danger);
-  color: var(--danger);
+  border-color: var(--danger-ink);
+  color: var(--danger-ink);
   box-shadow: none;
 }
 .btn.danger:hover {
@@ -794,7 +794,7 @@ p {
   cursor: not-allowed;
 }
 .input[aria-invalid="true"] {
-  border-color: var(--danger);
+  border-color: var(--danger-ink);
 }
 .textarea {
   min-height: 96px;
@@ -893,7 +893,7 @@ p {
   width: 20px;
   height: 20px;
   margin: 0;
-  accent-color: var(--espresso);
+  accent-color: var(--primary);
 }
 
 /* ---------- small pieces */
@@ -943,7 +943,7 @@ p {
 }
 .pill.bad {
   background: var(--danger-soft);
-  color: var(--danger);
+  color: var(--danger-ink);
   border-color: transparent;
 }
 .dot {
@@ -960,7 +960,7 @@ p {
   background: var(--warning);
 }
 .dot.red {
-  background: var(--danger);
+  background: var(--danger-ink);
 }
 .row {
   display: flex;
@@ -1094,8 +1094,8 @@ a.list-row:hover .title {
   border-color: var(--gold);
 }
 .door.on {
-  border-color: var(--espresso);
-  outline-color: var(--espresso);
+  border-color: var(--primary);
+  outline-color: var(--primary);
   box-shadow: var(--shadow-soft);
 }
 .door .door-key {
@@ -1118,7 +1118,7 @@ a.list-row:hover .title {
   height: 48px;
   border-radius: 50%;
   background: var(--espresso);
-  color: var(--gold);
+  color: color-mix(in srgb, var(--gold) 55%, var(--on-dark));
   border: 1px solid var(--gold);
   box-shadow: var(--shadow-soft);
   display: grid;
@@ -1160,7 +1160,7 @@ a.list-row:hover .title {
   animation: rise var(--dur-med) var(--ease-out);
 }
 .toast.bad {
-  border-color: var(--danger);
+  border-color: var(--danger-ink);
 }
 .toast a {
   color: var(--gold);
@@ -1265,7 +1265,7 @@ a.list-row:hover .title {
   height: 32px;
   border-radius: 50%;
   background: var(--espresso);
-  color: var(--gold);
+  color: color-mix(in srgb, var(--gold) 55%, var(--on-dark));
   font-family: var(--font-display);
   font-size: var(--text-sm);
   font-weight: 700;
@@ -1427,9 +1427,9 @@ a.list-row:hover .title {
   cursor: pointer;
 }
 .chip-filter[aria-pressed="true"] {
-  border-color: var(--espresso);
-  background: var(--espresso);
-  color: var(--on-dark);
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
 }
 .archived-tag {
   font-size: var(--text-2xs);
