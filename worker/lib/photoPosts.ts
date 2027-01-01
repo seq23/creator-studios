@@ -38,7 +38,7 @@ import { moveToDate } from "../domain/sync";
 import { localDate, planPack, postLine, skipToken, starterCaptions, whenLine } from "../domain/photoPosts";
 import { hasRules, parseRules, priceList, textProblems, withAiLabel, type ContentRules } from "@shared/contentRules";
 import { loadTaste } from "../domain/studioMemory";
-import { sendPhotoOnce } from "./unansweredCreate";
+import { sendPhotoOnce, UNSURE_PHOTO } from "./unansweredCreate";
 import {
   AI_MADE,
   PACK_MAX_PHOTOS,
@@ -557,6 +557,7 @@ export async function editCaption(env: Env, postId: string, caption: string): Pr
   const text = String(caption ?? "").replace(/\r/g, "").trim().slice(0, 2000);
   const problems = textProblems(text, contentRules(env));
   if (problems.length) return { ok: false, problems };
+  if (await env.DB.prepare("SELECT 1 AS x FROM social_posts WHERE id = ? AND create_unanswered IS NOT NULL").bind(postId).first()) return { ok: false, problems: [UNSURE_PHOTO] };
   const r = await env.DB.prepare("UPDATE social_posts SET caption = ?, status = CASE WHEN status = 'held' THEN 'scheduled' ELSE status END, error = CASE WHEN status = 'held' THEN NULL ELSE error END WHERE id = ? AND status IN ('scheduled', 'waiting', 'held')").bind(text, postId).run();
   return { ok: !!r.meta.changes, problems: r.meta.changes ? [] : ["This post has already gone out or was skipped."] };
 }

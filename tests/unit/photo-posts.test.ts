@@ -687,6 +687,10 @@ describe("a photo post Buffer never answered", () => {
     expect(row().create_unanswered).not.toBeNull();
 
     expect((await req("POST", `/api/photos/posts/${tiktok.id}/retry`)).status).toBe(200);
+    // Scheduled again but not settled: new words would be saved while the old copy goes out.
+    const edit = await req("PATCH", `/api/photos/posts/${tiktok.id}`, { caption: "New words for the steps." });
+    expect(edit.status).toBe(422);
+    expect(((await edit.json()) as { problems: string[] }).problems[0]).toMatch(/did not answer/);
     await tick(Date.parse(row().scheduled_at) - 3_600_000);
     await tick(Date.parse(row().scheduled_at) + 60_000);
     expect(made).toHaveBeenCalledTimes(1);

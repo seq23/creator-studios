@@ -443,7 +443,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   const waitingSafely = loadPlan.waitingDisconnected;
   await writeHealth(env, buf, waitingSafely);
   const unsure = (await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE create_unanswered IS NOT NULL").first<{ n: number }>())?.n ?? 0;
-  if (unsure) await setHealth(env.DB, UNANSWERED_LIGHT, "red", `Buffer did not answer about ${unsure} post(s) we sent, so we do not know if it has them. They are not sent again until Buffer shows no copy. Check Buffer.`, "health-lights");
+  if (unsure) await setHealth(env.DB, UNANSWERED_LIGHT, "red", `Buffer did not answer about ${unsure} post(s) we sent, so we do not know if it has them, and they may still go out. They are not sent again while Buffer cannot be read or shows a post at that time that could be theirs. Check Buffer.`, "health-lights");
   else await env.DB.prepare("DELETE FROM health WHERE name = ?").bind(UNANSWERED_LIGHT).run();
   if (kept.size) {
     await setHealth(env.DB, TAKE_BACK_LIGHT, "red", `Buffer did not confirm it took back ${kept.size} post(s), so they are still marked as in Buffer and may still go out. Delete them in Buffer now; we keep asking.`, "health-lights");

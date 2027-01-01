@@ -2,6 +2,7 @@
 // Buffer sync (crons/buffer-sync.ts) hands Buffer only the next 7 days. Every rule that
 // decides something lives in domain/slotting.ts and domain/sync.ts; this file gathers rows.
 import { activeLaneRules } from "../lib/lanes";
+import { UNSURE_LOCK, unsureSend } from "../lib/unansweredCreate";
 import { fitsLane, laneOfClipPost } from "@shared/lanes";
 import { clipLabel, parseClipSearch } from "@shared/clipNumber";
 import { POSTABLE_CLIP_SQL } from "../domain/sourceCheck";
@@ -600,6 +601,7 @@ posts.post("/bulk", async (c) => {
       } else if ((clip.clip_type && clip.clip_type !== "imported") || isFinalCaption(caption)) caption = retag(caption, tags, mode);
       else hashtags = retag(hashtags, tags, mode);
       if (caption === (clip.caption ?? "") && hashtags === (clip.hashtags ?? "") && hook === (clip.hook_text ?? "")) continue;
+      if (await unsureSend(env.DB, clipId)) { refusedClips.set(clipId, UNSURE_LOCK); continue; }
       const { results: loaded } = await env.DB.prepare("SELECT id, scheduled_at, buffer_post_id FROM posts WHERE clip_id = ? AND status = 'in_buffer'").bind(clipId).all<{ id: string; scheduled_at: string; buffer_post_id: string | null }>();
       for (const l of loaded) {
         const no = await pullFromBuffer(env, l);

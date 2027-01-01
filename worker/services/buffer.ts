@@ -165,10 +165,16 @@ export interface FindPostsArgs {
   due: string;
 }
 
-/** The same words (Buffer may trim them or change line ends) at the same minute. */
-const samePost = (a: { text?: string | null; dueAt?: string | null }, b: FindPostsArgs) => {
+/** A post of the channel at the minute we sent ours; `same`: with our words too. */
+export interface FoundPost {
+  id: string;
+  same: boolean;
+}
+
+/** Buffer may trim our words or change their line ends: those still count as the same. */
+const atThatMinute = (posts: { id: string; text?: string | null; dueAt?: string | null }[], b: FindPostsArgs): FoundPost[] => {
   const words = (t: string) => t.replace(/\r\n/g, "\n").trim();
-  return !!a.dueAt && words(a.text ?? "") === words(b.text) && Math.abs(Date.parse(a.dueAt) - Date.parse(b.due)) < 60_000;
+  return posts.filter((p) => !!p.dueAt && Math.abs(Date.parse(p.dueAt) - Date.parse(b.due)) < 60_000).map((p) => ({ id: p.id, same: words(p.text ?? "") === words(b.text) }));
 };
 
 export interface BufferClient {
@@ -180,8 +186,8 @@ export interface BufferClient {
   checkKey(opts?: { plan?: boolean }): Promise<{ ok: boolean; channels: BufferChannel[]; error: string | null; organizationId?: string; facebook?: BufferFacebookPage | null; plan?: BufferPlanRead | null }>;
   /** `unanswered`: no answer came, so Buffer may or may not have the post (worker/lib/unansweredCreate.ts). */
   createPost(input: CreatePostArgs): Promise<{ ok: boolean; id: string | null; error: string | null; unanswered?: boolean }>;
-  /** Ids of the channel's posts with these words at this time; null when Buffer could not be read. */
-  findPosts(args: FindPostsArgs): Promise<string[] | null>;
+  /** The channel's posts at this time; null when Buffer could not be read. */
+  findPosts(args: FindPostsArgs): Promise<FoundPost[] | null>;
   getPost(id: string): Promise<BufferPostStatus>;
   deletePost(id: string): Promise<boolean>;
   /** Posts waiting in the channel's queue; -1 when Buffer could not say. */
@@ -296,7 +302,8 @@ export class FakeBuffer implements BufferClient {
   }
   async findPosts(args: FindPostsArgs) {
     if (!this.key || this.key.startsWith("bad")) return null;
-    return [...FAKE_POSTS.entries()].filter(([, v]) => v.channelId === args.channelId && !v.deleted && samePost({ text: v.sent?.text, dueAt: v.sent?.due }, args)).map(([id]) => id);
+    const held = [...FAKE_POSTS.entries()].filter(([, v]) => v.channelId === args.channelId && !v.deleted);
+    return atThatMinute(held.map(([id, v]) => ({ id, text: v.sent?.text, dueAt: v.sent?.due })), args);
   }
   async queueCount(channelId: string) {
     let n = 0;
@@ -526,7 +533,7 @@ class RealBuffer implements BufferClient {
         `query($channelId: ChannelId!) { posts(first: 100, input: { organizationId: ${JSON.stringify(org)}, filter: { channelIds: [$channelId] }, sort: [{ field: createdAt, direction: desc }] }) { edges { node { id text dueAt } } } }`,
         { channelId: args.channelId },
       );
-      return data.posts.edges.filter((e) => samePost(e.node, args)).map((e) => e.node.id);
+      return atThatMinute(data.posts.edges.map((e) => e.node), args);
     } catch {
       return null;
     }

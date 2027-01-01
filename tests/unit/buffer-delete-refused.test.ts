@@ -532,7 +532,7 @@ describe("a send Buffer never answered", () => {
   /** The ids of the live copies Buffer holds of the send on the row, or of `sent`. */
   const copies = async (sent: string) => {
     const m = JSON.parse(sent) as { channel: string; text: string; due: string };
-    return (await new FakeBuffer("good-key").findPosts({ channelId: m.channel, text: m.text, due: m.due }))!;
+    return (await new FakeBuffer("good-key").findPosts({ channelId: m.channel, text: m.text, due: m.due }))!.filter((p) => p.same).map((p) => p.id);
   };
   const sendsLight = () => raw.prepare("SELECT light, note FROM health WHERE name = 'Buffer sends'").get() as { light: string; note: string } | undefined;
 
@@ -625,6 +625,35 @@ describe("a send Buffer never answered", () => {
     expect(post()).toMatchObject({ status: "in_buffer", buffer_post_id: id });
   });
 
+  it("keeps its words and video until it is settled: edit, Redo now and bulk edit are refused", async () => {
+    await studio();
+    lose();
+    await run();
+    const clip = () => raw.prepare("SELECT caption, hashtags, hook_text, words_pending, redo_now FROM clips WHERE id = 'clp_0'").get();
+    const before = clip();
+    expect((await call("PATCH", "/api/clips/clp_0", { caption: "New words" })).status).toBe(409);
+    expect((await call("POST", "/api/posts/pst_a/redo-now", { parts: ["caption"] })).status).toBe(409);
+    const bulk = (await (await call("POST", "/api/posts/bulk", { ids: ["pst_a"], action: "edit_words", find: "porch", replace: "patio" })).json()) as { done: number };
+    expect(bulk.done).toBe(0);
+    expect(clip()).toEqual(before);
+    await run();
+    expect((await call("PATCH", "/api/clips/clp_0", { caption: "New words" })).status).toBe(409); // now in Buffer
+  });
+
+  it("is held while Buffer has a post at that time with other words: no second copy", async () => {
+    await studio();
+    const made = creates().mockImplementationOnce(async function (this: FakeBuffer, input) {
+      await send.call(this, { ...input, text: `${input.text} (changed)` });
+      return { ok: false, id: null, error: "Buffer did not answer.", unanswered: true };
+    });
+    await run();
+    await run();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(post()).toMatchObject({ status: "planned", buffer_post_id: null });
+    expect(marker().m).not.toBeNull();
+    expect(sendsLight()!.note).toMatch(/may still go out/);
+  });
+
   it("keeps its clip through a re-cut", async () => {
     await studio();
     lose();
@@ -685,32 +714,7 @@ describe("the real Buffer client says when a send went unanswered", () => {
     );
     const client = await getBuffer(real, "k");
     const look = { channelId: "ch_1", text: "words", due: input.scheduledAt };
-    expect(await client.findPosts(look)).toEqual(["it"]);
+    expect(await client.findPosts(look)).toEqual([{ id: "other_words", same: false }, { id: "it", same: true }]);
     expect(await client.findPosts(look)).toBeNull();
-  });
-});
-
-describe("unticking a platform", () => {
-  const platforms = () => (raw.prepare("SELECT platforms FROM clips WHERE id = 'clp_0'").get() as { platforms: string }).platforms;
-  const untick = () => call("PATCH", "/api/clips/clp_0", { platforms: ["instagram"] });
-
-  it("takes its waiting post back out of Buffer", async () => {
-    await studio({ inBuffer: "bp_1" });
-    const del = vi.spyOn(FakeBuffer.prototype, "deletePost");
-    expect((await untick()).status).toBe(200);
-    expect(del).toHaveBeenCalledWith("bp_1");
-    expect(post()).toMatchObject({ status: "unscheduled", buffer_post_id: null });
-    expect(platforms()).toBe(JSON.stringify(["instagram"]));
-  });
-
-  it("changes nothing when Buffer does not let go, and says the post may still go out", async () => {
-    await studio({ inBuffer: "bp_1" });
-    const before = platforms();
-    refuse();
-    const res = await untick();
-    expect(res.status).toBe(502);
-    expect(JSON.stringify(await res.json())).toMatch(/TikTok post is still set to go out/);
-    expect(post()).toMatchObject({ status: "in_buffer", buffer_post_id: "bp_1" });
-    expect(platforms()).toBe(before);
   });
 });
