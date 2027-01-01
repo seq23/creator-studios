@@ -24,6 +24,8 @@ Open **Posts**. A post that didn't go out is listed under **Did not go out**, ou
 
 Tap **Open ›**. The red note says what the app said.
 
+If it says Buffer did not answer, it may already have your post, so we don't send it twice. Tap **See what Buffer has**. A different post there that isn't yours? Tap **Not mine, send my post**.
+
 ## Tap Try again
 
 ![Step 3](/help/screenshots/a-post-failed-3.png)
@@ -39,10 +41,6 @@ Fix the reason first (often: reconnect the app in Buffer), then tap **Try again*
 <!-- target: role=button[name="Take it off the calendar"] -->
 
 Rather skip it? Tap **Take it off the calendar**; the clip goes back to your pool.
-
-## If it says Buffer did not answer
-
-We sent it and no reply came back, so Buffer may already have it. We do not send it again on a guess. Open the post and tap **See what Buffer has**. If Buffer shows a different post at that time and it is not yours, tap **Not mine, send my post**.
 
 ## Check the app's light
 

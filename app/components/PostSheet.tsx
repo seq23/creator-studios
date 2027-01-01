@@ -57,7 +57,7 @@ function HeldSend({ p, tz, busy, run }: { p: PostItem; tz: string; busy: boolean
   return (
     <div className="field" data-held-send>
       <div className="notice warn">Buffer did not answer when we sent this, so it may already have it. We have not sent it again.</div>
-      <button type="button" className="btn dark" disabled={busy || looking} onClick={() => void see()}>
+      <button type="button" className="btn quiet" disabled={busy || looking} onClick={() => void see()}>
         {look ? "Look again" : "See what Buffer has"}
       </button>
       {look?.result === "unreadable" ? <p className="hint">Buffer could not be read just now, so nothing changed. Try again in a few minutes.</p> : null}
