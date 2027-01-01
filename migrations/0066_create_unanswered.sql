@@ -4,3 +4,5 @@
 -- NULL = nothing is in doubt (every row today).
 ALTER TABLE posts ADD COLUMN create_unanswered TEXT;
 ALTER TABLE social_posts ADD COLUMN create_unanswered TEXT;
+
+INSERT OR IGNORE INTO schema_version (migration) VALUES ('0066_create_unanswered');
