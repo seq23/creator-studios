@@ -112,7 +112,7 @@
   width: 22px;
   height: 22px;
   margin: 0;
-  accent-color: var(--espresso);
+  accent-color: var(--primary);
   cursor: pointer;
 }
 .clip-body {
@@ -204,7 +204,7 @@
 }
 .danger-text,
 .danger-text:hover {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 /* The selection bar: an espresso surface pinned above the tab bar */
 .select-bar {

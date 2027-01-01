@@ -55,7 +55,7 @@
   font-weight: 600;
 }
 .light-word.red {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 .light-word.yellow {
   color: var(--warning-ink);

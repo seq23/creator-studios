@@ -77,7 +77,7 @@
   color: var(--text-soft);
 }
 .cal-cap.over {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 .cal-layout {
   display: grid;
@@ -139,7 +139,7 @@
 }
 .cal-post.failed {
   background: var(--danger-soft);
-  border-color: var(--danger);
+  border-color: var(--danger-ink);
 }
 .cal-post.posted {
   opacity: 0.8;
@@ -218,7 +218,7 @@
   font-weight: 700;
 }
 .cal-status.failed {
-  color: var(--danger);
+  color: var(--danger-ink);
   font-weight: 700;
 }
 .cal-status.in_buffer {
@@ -285,7 +285,7 @@
   min-width: 0;
 }
 .cal-mini.failed {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 .cal-more {
   font-size: var(--text-2xs);
@@ -442,7 +442,7 @@
   min-width: 0;
 }
 .post-row.failed {
-  border-color: var(--danger);
+  border-color: var(--danger-ink);
 }
 .post-row .grow {
   flex: 1;
@@ -616,7 +616,7 @@
 }
 .cal .danger-text,
 .cal .danger-text:hover {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 /* New posts waiting for her yes (the old Review tab), one row above the list. */

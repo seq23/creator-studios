@@ -52,7 +52,7 @@
   height: 22px;
   margin: 0;
   flex-shrink: 0;
-  accent-color: var(--espresso);
+  accent-color: var(--primary);
   cursor: pointer;
 }
 .voice-audio {

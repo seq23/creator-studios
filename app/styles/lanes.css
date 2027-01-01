@@ -122,7 +122,7 @@
   transition: width var(--dur-short) var(--ease-out);
 }
 .work-stage.failed .work-meter span {
-  background: var(--danger);
+  background: var(--danger-ink);
 }
 .work-stage.done .work-meter span {
   background: var(--success);
@@ -202,6 +202,6 @@
 .post-row[draggable="true"] { cursor: grab; }
 .posts-day.over,
 .drop-off.over { outline: 2px dashed var(--primary); outline-offset: 2px; border-radius: var(--radius); }
-.drop-off { position: sticky; top: 0; z-index: var(--z-sticky); padding: var(--space-sm); margin-bottom: var(--space-sm); border-radius: var(--radius); background: var(--surface-sunk); color: var(--danger); text-align: center; }
+.drop-off { position: sticky; top: 0; z-index: var(--z-sticky); padding: var(--space-sm); margin-bottom: var(--space-sm); border-radius: var(--radius); background: var(--surface-sunk); color: var(--danger-ink); text-align: center; }
 .redo-chip { color: var(--warning-ink); }
 .redo-now fieldset { border: 0; padding: 0; margin: 0 0 var(--space-xs); display: grid; gap: var(--space-3xs); }
