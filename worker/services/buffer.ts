@@ -165,17 +165,23 @@ export interface FindPostsArgs {
   due: string;
 }
 
-/** A post of the channel at the minute we sent ours; `same`: with our words too. */
+/** A post of the channel at the minute we sent ours; `same`: with our words too. `text` and `due`
+ * are Buffer's, shown to her when she has to say whether a look-alike is hers. */
 export interface FoundPost {
   id: string;
   same: boolean;
+  text: string;
+  due: string;
 }
 
 /** Buffer may trim our words or change their line ends: those still count as the same. */
 const atThatMinute = (posts: { id: string; text?: string | null; dueAt?: string | null }[], b: FindPostsArgs): FoundPost[] => {
   const words = (t: string) => t.replace(/\r\n/g, "\n").trim();
-  return posts.filter((p) => !!p.dueAt && Math.abs(Date.parse(p.dueAt) - Date.parse(b.due)) < 60_000).map((p) => ({ id: p.id, same: words(p.text ?? "") === words(b.text) }));
+  return posts.filter((p) => !!p.dueAt && Math.abs(Date.parse(p.dueAt) - Date.parse(b.due)) < 60_000).map((p) => ({ id: p.id, same: words(p.text ?? "") === words(b.text), text: p.text ?? "", due: p.dueAt! }));
 };
+
+/** Pages of 100 read for one minute of one channel; more than this and the answer is "could not read". */
+const FIND_MAX_PAGES = 5;
 
 export interface BufferClient {
   /**
@@ -528,12 +534,26 @@ class RealBuffer implements BufferClient {
   async findPosts(args: FindPostsArgs) {
     try {
       const org = await this.organization();
-      // Newest first, every status: a copy that already went out counts too.
-      const data = await this.gql<{ posts: { edges: { node: { id: string; text: string | null; dueAt: string | null } }[] } }>(
-        `query($channelId: ChannelId!) { posts(first: 100, input: { organizationId: ${JSON.stringify(org)}, filter: { channelIds: [$channelId] }, sort: [{ field: createdAt, direction: desc }] }) { edges { node { id text dueAt } } } }`,
-        { channelId: args.channelId },
-      );
-      return atThatMinute(data.posts.edges.map((e) => e.node), args);
+      // Only the posts due in that minute (docs: developers.buffer.com/reference.html, PostsFiltersInput
+      // dueAt), every status: a copy that already went out counts too, however many newer posts the
+      // channel has had since.
+      const at = Date.parse(args.due);
+      const dueAt = `{ start: ${JSON.stringify(new Date(at - 60_000).toISOString())}, end: ${JSON.stringify(new Date(at + 60_000).toISOString())} }`;
+      const posts: { id: string; text: string | null; dueAt: string | null }[] = [];
+      let after: string | null = null;
+      for (let page = 0; page < FIND_MAX_PAGES; page++) {
+        const data: { posts: { edges: { node: (typeof posts)[number] }[]; pageInfo?: { endCursor?: string | null; hasNextPage?: boolean } } } = await this.gql(
+          `query($channelId: ChannelId!, $after: String) { posts(first: 100, after: $after, input: { organizationId: ${JSON.stringify(org)}, filter: { channelIds: [$channelId], dueAt: ${dueAt} } }) { edges { node { id text dueAt } } pageInfo { endCursor hasNextPage } } }`,
+          { channelId: args.channelId, after },
+        );
+        posts.push(...data.posts.edges.map((e) => e.node));
+        const info = data.posts.pageInfo;
+        if (info?.hasNextPage === false) return atThatMinute(posts, args);
+        // Half a list is no answer: a copy could be on the page we never read.
+        if (!info?.endCursor) return null;
+        after = info.endCursor;
+      }
+      return null;
     } catch {
       return null;
     }

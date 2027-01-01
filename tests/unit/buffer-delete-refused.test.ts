@@ -655,6 +655,64 @@ describe("a send Buffer never answered", () => {
     expect(sendsLight()!.note).toMatch(/may still go out/);
   });
 
+  /** Buffer takes the send with other words and the reply is lost: only she can say whose it is. */
+  const lookAlike = () =>
+    creates().mockImplementationOnce(async function (this: FakeBuffer, input) {
+      await send.call(this, { ...input, text: `${input.text} (changed)` });
+      return { ok: false, id: null, error: "Buffer did not answer.", unanswered: true };
+    });
+  const see = async () => (await (await call("GET", "/api/posts/item/pst_a/buffer")).json()) as { result: string; posts?: { id: string; text: string }[] };
+  const notMine = async (seen: string[]) => (await call("POST", "/api/posts/item/pst_a/not-mine", { seen })).status;
+
+  it("with other words at that time: she is shown them, and only what she saw lets hers go, once", async () => {
+    await studio();
+    const made = lookAlike();
+    await run();
+    expect(await (await call("GET", "/api/posts/item/pst_a")).json()).toMatchObject({ held: true });
+    const look = await see();
+    expect(look).toMatchObject({ result: "other", posts: [{ text: expect.stringMatching(/\(changed\)$/) }] });
+    expect(await notMine([])).toBe(409);
+    expect(marker().m).not.toBeNull();
+    const answer = await call("POST", "/api/posts/item/pst_a/not-mine", { seen: look.posts!.map((p) => p.id) });
+    expect(answer.status).toBe(200);
+    // She is told it waits on posting being on and on room in Buffer, never just "the next check".
+    expect(await answer.json()).toMatchObject({ said: expect.stringMatching(/posting is on.*room/) });
+    expect(marker().m).toBeNull();
+    await run();
+    await run();
+    expect(made).toHaveBeenCalledTimes(2);
+    expect(post()).toMatchObject({ status: "in_buffer", error: null });
+    expect(await notMine([])).toBe(409);
+  });
+
+  it("stays held when Buffer cannot be read, or has a copy with our words", async () => {
+    await studio();
+    const made = lose();
+    await run();
+    const unread = vi.spyOn(FakeBuffer.prototype, "findPosts").mockResolvedValue(null);
+    expect((await see()).result).toBe("unreadable");
+    expect(await notMine([])).toBe(502);
+    unread.mockRestore();
+    expect((await see()).result).toBe("ours");
+    expect(await notMine([])).toBe(409);
+    expect(marker().m).not.toBeNull();
+    expect(made).toHaveBeenCalledTimes(1);
+  });
+
+  it("and taken off: clearing the warning sends nothing", async () => {
+    await studio();
+    const made = lookAlike();
+    await run();
+    expect((await call("POST", "/api/posts/pst_a/unschedule")).status).toBe(200);
+    await run();
+    const look = await see();
+    expect(await notMine(look.posts!.map((p) => p.id))).toBe(200);
+    await run();
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(post().status).toBe("unscheduled");
+    expect(marker().m).toBeNull();
+  });
+
   it("then removed and added again: refused until the send is settled, so one copy goes", async () => {
     await studio();
     const made = lose();
@@ -713,12 +771,13 @@ describe("the real Buffer client says when a send went unanswered", () => {
   const real = { FAKE_SERVICES: "0" } as unknown as Env;
   const input = { channelId: "ch_1", platform: "tiktok" as const, title: "t", text: "words", mediaUrl: `${BASE}/m`, scheduledAt: "2035-07-10T17:00:00.000Z" };
   const answerWith = (...list: (object | number | Error)[]) => {
-    const asked = vi.fn(async () => {
+    const asked = vi.fn(async (_url?: unknown, _init?: { body?: unknown }) => {
       const a = list[asked.mock.calls.length - 1]!;
       if (a instanceof Error) throw a;
       return typeof a === "number" ? new Response("{}", { status: a }) : new Response(JSON.stringify(a), { status: 200 });
     });
     vi.stubGlobal("fetch", asked);
+    return asked;
   };
   const create = async () => (await getBuffer(real, "k")).createPost(input);
 
@@ -745,16 +804,32 @@ describe("the real Buffer client says when a send went unanswered", () => {
     expect(r.unanswered).toBeUndefined();
   });
 
+  const account = { data: { account: { id: "a", organizations: [{ id: "org", name: "o" }] } } };
+  const node = (id: string, text: string, dueAt: string) => ({ node: { id, text, dueAt } });
+  const page = (edges: object[], next?: string) => ({ data: { posts: { edges, pageInfo: { hasNextPage: !!next, endCursor: next ?? null } } } });
+  const look = { channelId: "ch_1", text: "words", due: input.scheduledAt };
+
   it("finds the post with the same words at the same time, and says null when it cannot read", async () => {
-    const node = (id: string, text: string, dueAt: string) => ({ node: { id, text, dueAt } });
-    answerWith(
-      { data: { account: { id: "a", organizations: [{ id: "org", name: "o" }] } } },
-      { data: { posts: { edges: [node("other_words", "else", input.scheduledAt), node("other_time", "words", "2035-07-11T17:00:00.000Z"), node("it", "words\n", "2035-07-10T17:00:00Z")] } } },
-      new Error("offline"),
-    );
+    answerWith(account, page([node("other_words", "else", input.scheduledAt), node("other_time", "words", "2035-07-11T17:00:00.000Z"), node("it", "words\n", "2035-07-10T17:00:00Z")]), new Error("offline"));
     const client = await getBuffer(real, "k");
-    const look = { channelId: "ch_1", text: "words", due: input.scheduledAt };
-    expect(await client.findPosts(look)).toEqual([{ id: "other_words", same: false }, { id: "it", same: true }]);
+    expect(await client.findPosts(look)).toMatchObject([{ id: "other_words", same: false, text: "else" }, { id: "it", same: true }]);
     expect(await client.findPosts(look)).toBeNull();
+  });
+
+  it("asks for that minute only and reads every page of it", async () => {
+    const asked = answerWith(account, page([node("other", "else", input.scheduledAt)], "c1"), page([node("it", "words", input.scheduledAt)]));
+    expect(await (await getBuffer(real, "k")).findPosts(look)).toMatchObject([{ id: "other" }, { id: "it", same: true }]);
+    const sent = asked.mock.calls.slice(1).map((c) => JSON.parse(String(c[1]!.body)) as { query: string; variables: { after: string | null } });
+    expect(sent.map((s) => s.variables.after)).toEqual([null, "c1"]);
+    expect(sent[0]!.query).toContain('dueAt: { start: "2035-07-10T16:59:00.000Z", end: "2035-07-10T17:01:00.000Z" }');
+  });
+
+  it.each([
+    ["a second page that cannot be read", [page([], "c1"), 500]],
+    ["a page that does not say whether there is more", [{ data: { posts: { edges: [] } } }]],
+    ["more pages than it reads", Array.from({ length: 6 }, (_, i) => page([], `c${i}`))],
+  ])("%s is unknown, never 'Buffer has none'", async (_name, answers) => {
+    answerWith(account, ...answers);
+    expect(await (await getBuffer(real, "k")).findPosts(look)).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 // Buffer sync (crons/buffer-sync.ts) hands Buffer only the next 7 days. Every rule that
 // decides something lives in domain/slotting.ts and domain/sync.ts; this file gathers rows.
 import { activeLaneRules } from "../lib/lanes";
-import { UNSURE_AGAIN, UNSURE_LOCK, unsureOnPlatform, unsureSend } from "../lib/unansweredCreate";
+import { heldSend, lookForHer, UNSURE_AGAIN, UNSURE_LOCK, unsureOnPlatform, unsureSend } from "../lib/unansweredCreate";
 import { fitsLane, laneOfClipPost } from "@shared/lanes";
 import { clipLabel, parseClipSearch } from "@shared/clipNumber";
 import { POSTABLE_CLIP_SQL } from "../domain/sourceCheck";
@@ -23,7 +23,7 @@ import { redoNow } from "../lib/redoNow";
 import { cleanRedoParts } from "@shared/redoNow";
 import { replaceWords, retag, type RetagMode } from "@shared/retag";
 import { isFinalCaption } from "@shared/postText";
-import { editCaption, movePost, skipPost } from "../lib/photoPosts";
+import { editCaption, movePost, photoConfig, retryPhoto, skipPost } from "../lib/photoPosts";
 import { clipWeekLimits, postItem, postsList, readSummary } from "../lib/postsList";
 import type { FillResult, FillState } from "@shared/posts";
 import { readSettings } from "./settings";
@@ -263,6 +263,44 @@ posts.get("/item/:id", async (c) => {
   const item = await postItem(c.env, c.req.param("id"));
   if (!item) return fail(c, 404, "That post is gone. Go back to Posts and look again.");
   return c.json(item);
+});
+
+const NOT_HELD = "This post is not waiting on Buffer any more. Refresh the page.";
+
+/** A post held because Buffer never answered: what Buffer has at its time, for her to judge. */
+posts.get("/item/:id/buffer", async (c) => {
+  const row = await heldSend(c.env.DB, c.req.param("id"));
+  if (!row) return fail(c, 409, NOT_HELD);
+  return c.json(await lookForHer(c.env, await getBuffer(c.env), row.mark));
+});
+
+/** Her word that what Buffer has is not this post. Buffer is read again first: the post is let go
+ * only when there is no copy with our words there and no look-alike she has not been shown. */
+posts.post("/item/:id/not-mine", async (c) => {
+  const id = c.req.param("id");
+  const body = await readJson<{ seen?: unknown }>(c);
+  const seen: unknown[] = Array.isArray(body?.seen) ? body.seen : [];
+  const row = await heldSend(c.env.DB, id);
+  if (!row) return fail(c, 409, NOT_HELD);
+  const look = await lookForHer(c.env, await getBuffer(c.env), row.mark);
+  if (look.result === "unreadable") return fail(c, 502, "Buffer could not be read, so nothing changed. Try again in a few minutes.");
+  if (look.result === "ours") return fail(c, 409, "Buffer has this post with your words, so it is not sent again.");
+  if (look.result === "other" && look.posts.some((p) => !seen.includes(p.id))) return fail(c, 409, "Buffer shows a post you have not seen yet. Look again first.");
+  const done =
+    row.source === "clip"
+      ? await c.env.DB.prepare("UPDATE posts SET create_unanswered = NULL, error = NULL WHERE id = ? AND create_unanswered = ?").bind(id, row.mark).run()
+      : await c.env.DB.prepare("UPDATE social_posts SET create_unanswered = NULL WHERE id = ? AND create_unanswered = ? AND status = 'failed'").bind(id, row.mark).run();
+  if (!done.meta.changes) return fail(c, 409, NOT_HELD);
+  if (row.source === "photo") await retryPhoto(c.env, id);
+  await recordEvent(c.env.DB, "post.not_mine", id, { looked_at: look.result === "other" ? look.posts.map((p) => p.id) : [] }, c.get("user").email);
+  // What happens to it now, in words that stay true with posting paused, Buffer full or photo posts off.
+  const said =
+    row.source === "clip"
+      ? "Done. It goes out on its own once posting is on and Buffer has room."
+      : photoConfig(c.env).on
+        ? "Planned again. Its new time is on this screen."
+        : "Done. It is in Review, waiting for your OK.";
+  return c.json({ ok: true, said });
 });
 
 /**

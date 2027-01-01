@@ -8,6 +8,7 @@ import type { Env } from "../env";
 import { parseJson } from "./db";
 import { readSettings } from "../routes/settings";
 import { readStudioRules } from "./studioRules";
+import { isHeldClip, isHeldPhoto, UNANSWERED } from "./unansweredCreate";
 import { weekBounds } from "../domain/slotting";
 import { ACTIVE_STATUSES } from "../domain/sync";
 import { postCounts, type CountRow } from "../domain/postCounts";
@@ -59,6 +60,7 @@ interface ClipPostDb {
   status: "planned" | "in_buffer" | "posted" | "failed" | "unscheduled";
   url: string | null;
   error: string | null;
+  create_unanswered: string | null;
   hook_text: string;
   caption: string;
   hashtags: string;
@@ -75,7 +77,7 @@ interface ClipPostDb {
   campaign_id: string | null;
 }
 
-const CLIP_POST_SQL = `SELECT p.id, p.clip_id, p.platform, p.scheduled_at, p.status, p.url, p.error, c.asset_id,
+const CLIP_POST_SQL = `SELECT p.id, p.clip_id, p.platform, p.scheduled_at, p.status, p.url, p.error, p.create_unanswered, c.asset_id,
     c.hook_text, c.caption, c.hashtags, c.media_token, c.cover_r2_key, c.media_version, c.full_video, c.clip_type, c.uses_ai_images, c.file_deleted_at, c.campaign_id, c.redo_now,
     (SELECT COUNT(*) FROM narrations n WHERE n.clip_id = c.id AND n.mix_status = 'ready' AND n.ai_generated = 1) AS ai_voice,
     EXISTS (SELECT 1 FROM posts q WHERE q.clip_id = c.id AND q.status = 'in_buffer') AS handed_over
@@ -101,7 +103,8 @@ function clipItem(r: ClipPostDb, aiNoteAll: boolean): PostItem {
     platform_label: CLIP_PLATFORM[r.platform] ?? r.platform,
     scheduled_at: r.scheduled_at,
     state,
-    reason: state === "failed" ? `Did not go out: ${plainWords(r.error) || "the platform said no"}` : null,
+    reason: state === "failed" ? `Did not go out: ${plainWords(r.error) || "the platform said no"}` : state === "off" && isHeldClip(r.create_unanswered, r.error) ? "Buffer did not answer when we sent this, so it may still have it." : null,
+    held: isHeldClip(r.create_unanswered, r.error) || undefined,
     headline: r.hook_text || "Untitled",
     caption_line: splitCaption(r.caption).first,
     caption,
@@ -130,6 +133,7 @@ interface PhotoPostDb {
   scheduled_at: string;
   status: SocialPostStatus;
   error: string | null;
+  create_unanswered: string | null;
   url: string | null;
   skipped_at: string | null;
   r2_key: string | null;
@@ -139,7 +143,7 @@ interface PhotoPostDb {
   ai_made: number | null;
 }
 
-const PHOTO_POST_SQL = `SELECT s.id, s.pack_id, s.item_kind, s.platform, s.caption, s.scheduled_at, s.status, s.error, s.url, s.skipped_at,
+const PHOTO_POST_SQL = `SELECT s.id, s.pack_id, s.item_kind, s.platform, s.caption, s.scheduled_at, s.status, s.error, s.create_unanswered, s.url, s.skipped_at,
     i.r2_key, i.cover_r2_key, i.images, i.media_token, i.ai_made
   FROM social_posts s LEFT JOIN pack_items i ON i.pack_id = s.pack_id AND i.kind = s.item_kind`;
 
@@ -188,6 +192,7 @@ function photoItem(r: PhotoPostDb): PostItem {
     images: kind === "photo" || kind === "photo_set" ? m.images : [],
     url: r.url,
     can: { move: editable, swap: false, remove: editable || r.status === "failed", retry: r.status === "failed" },
+    held: isHeldPhoto(r.create_unanswered, r.status) || undefined,
     ref_id: r.pack_id,
     source_id: r.pack_id,
     lane: laneOfPhotoPost(r),
@@ -206,6 +211,7 @@ function blockedGroups(items: PostItem[], raw: Map<string, PhotoPostDb>): Blocke
   for (const it of items) {
     const r = raw.get(it.id);
     if (it.state === "failed") put("failed", "Did not go out", { label: "How to fix ›", to: "/help/a-post-failed" }, it);
+    else if (it.state === "off") put("unsure-off", "Taken off, but Buffer may still have it", null, it);
     else if (r?.status === "held") put("held", "Stopped by a studio rule", null, it);
     else if (r?.error?.startsWith("connect:")) {
       const p = r.error.slice(8) as Social;
@@ -218,7 +224,8 @@ function blockedGroups(items: PostItem[], raw: Map<string, PhotoPostDb>): Blocke
 export async function postsList(env: Env, now = new Date()): Promise<PostsList> {
   const s = await readSettings(env);
   const rules = await readStudioRules(env);
-  const { results: clipRows } = await env.DB.prepare(`${CLIP_POST_SQL} WHERE p.status IN ('planned', 'in_buffer', 'failed') ORDER BY p.scheduled_at, p.platform LIMIT 500`).all<ClipPostDb>();
+  // A post she took off while Buffer had not answered is listed too: its send is still open.
+  const { results: clipRows } = await env.DB.prepare(`${CLIP_POST_SQL} WHERE p.status IN ('planned', 'in_buffer', 'failed') OR (p.status = 'unscheduled' AND p.create_unanswered IS NOT NULL AND p.error = ?) ORDER BY p.scheduled_at, p.platform LIMIT 500`).bind(UNANSWERED).all<ClipPostDb>();
   const { results: photoRows } = await env.DB.prepare(`${PHOTO_POST_SQL} WHERE s.status IN ('scheduled', 'sending', 'waiting', 'held', 'failed') AND s.deleted_at IS NULL ORDER BY s.scheduled_at, s.platform LIMIT 500`).all<PhotoPostDb>();
   const raw = new Map(photoRows.map((r) => [r.id, r]));
   const all = [...clipRows.map((r) => clipItem(r, rules.ai_note === "all")), ...photoRows.map(photoItem)].sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at) || a.platform_label.localeCompare(b.platform_label));

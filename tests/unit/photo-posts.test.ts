@@ -698,4 +698,32 @@ describe("a photo post Buffer never answered", () => {
     expect(row().external_id).toMatch(/^fake_post_/);
     vi.restoreAllMocks();
   });
+
+  it.each([true, false])("with other words in Buffer, photo posts on=%s: her 'not mine' plans it again, or puts it in Review, and says which", async (on) => {
+    await readyPack();
+    const tiktok = posts().find((p) => p.platform === "tiktok")!;
+    raw.prepare("UPDATE social_posts SET status = 'skipped' WHERE id <> ?").run(tiktok.id);
+    const send = FakeBuffer.prototype.createPost;
+    const made = vi.spyOn(FakeBuffer.prototype, "createPost").mockImplementationOnce(async function (this: FakeBuffer, input) {
+      await send.call(this, { ...input, text: `${input.text} (changed)` });
+      return { ok: false, id: null, error: "Buffer did not answer.", unanswered: true };
+    });
+    const row = () => raw.prepare("SELECT status, scheduled_at, create_unanswered FROM social_posts WHERE id = ?").get(tiktok.id) as { status: string; scheduled_at: string; create_unanswered: string | null };
+    await tick(NOW + 3_600_000);
+    await tick(Date.parse(row().scheduled_at) + 60_000);
+    expect(await (await req("GET", `/api/posts/item/${tiktok.id}`)).json()).toMatchObject({ held: true });
+    const look = (await (await req("GET", `/api/posts/item/${tiktok.id}/buffer`)).json()) as { result: string; posts: { id: string }[] };
+    expect(look.result).toBe("other");
+    if (!on) env = { ...env, PHOTO_POSTS: undefined } as Env;
+    const answer = await req("POST", `/api/posts/item/${tiktok.id}/not-mine`, { seen: look.posts.map((p) => p.id) });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toMatchObject({ said: expect.stringMatching(on ? /Planned again/ : /Review/) });
+    expect(row()).toMatchObject({ status: on ? "scheduled" : "waiting", create_unanswered: null });
+    if (!on) return void vi.restoreAllMocks();
+    await tick(Date.parse(row().scheduled_at) - 3_600_000);
+    await tick(Date.parse(row().scheduled_at) + 60_000);
+    expect(made).toHaveBeenCalledTimes(2);
+    expect(row().status).toBe("posted");
+    vi.restoreAllMocks();
+  });
 });

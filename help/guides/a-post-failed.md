@@ -24,6 +24,8 @@ Open **Posts**. A post that didn't go out is listed under **Did not go out**, ou
 
 Tap **Open ›**. The red note says what the app said.
 
+If it says Buffer did not answer, it may already have your post, so we don't send it twice. Tap **See what Buffer has**. A different post there that isn't yours? Tap **Not mine, send my post**.
+
 ## Tap Try again
 
 ![Step 3](/help/screenshots/a-post-failed-3.png)

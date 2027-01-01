@@ -200,7 +200,11 @@ async function settleUnanswered(env: Env, client: BufferClient): Promise<void> {
   const { results } = await env.DB.prepare("SELECT id, clip_id, platform, status, scheduled_at, create_unanswered FROM posts WHERE create_unanswered IS NOT NULL").all<{ id: string; clip_id: string; platform: string; status: string; scheduled_at: string; create_unanswered: string }>();
   for (const row of results) {
     const found = await lookFor(env, client, row.create_unanswered);
-    if (!found) continue;
+    if (!found) {
+      // Still open: the post says so, and that is what lets her say Buffer's look-alike is not hers.
+      await env.DB.prepare("UPDATE posts SET error = ? WHERE id = ? AND create_unanswered = ?").bind(UNANSWERED, row.id, row.create_unanswered).run();
+      continue;
+    }
     const wanted = row.status === "planned" && found.sent.at === row.scheduled_at;
     const taken = !found.id ? "out" : wanted ? "sent" : await takeBack(client, found.id, found.sent.due);
     if (taken === "kept") continue;
@@ -447,7 +451,7 @@ export async function bufferSync(env: Env, opts: { force?: boolean } = {}): Prom
   const waitingSafely = loadPlan.waitingDisconnected;
   await writeHealth(env, buf, waitingSafely);
   const unsure = (await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE create_unanswered IS NOT NULL").first<{ n: number }>())?.n ?? 0;
-  if (unsure) await setHealth(env.DB, UNANSWERED_LIGHT, "red", `Buffer did not answer about ${unsure} post(s) we sent, so we do not know if it has them, and they may still go out. They are not sent again while Buffer cannot be read or shows a post at that time that could be theirs. Check Buffer.`, "health-lights");
+  if (unsure) await setHealth(env.DB, UNANSWERED_LIGHT, "red", `Buffer did not answer about ${unsure} post(s) we sent, so we do not know if it has them, and they may still go out. They are not sent again while Buffer cannot be read or shows a post at that time that could be theirs. Open each one under Posts to see what Buffer has.`, "health-lights");
   else await env.DB.prepare("DELETE FROM health WHERE name = ?").bind(UNANSWERED_LIGHT).run();
   if (kept.size) {
     await setHealth(env.DB, TAKE_BACK_LIGHT, "red", `Buffer did not confirm it took back ${kept.size} post(s), so they are still marked as in Buffer and may still go out. Delete them in Buffer now; we keep asking.`, "health-lights");
