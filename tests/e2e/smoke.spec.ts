@@ -233,6 +233,23 @@ test.describe("home and dump", () => {
     if (before) sql(`UPDATE health SET light = '${before.light}', note = '${before.note.replace(/'/g, "''")}', checked_at = '${before.checked_at}' WHERE name = 'openrouter'`);
     else sql("DELETE FROM health WHERE name = 'openrouter'");
   });
+
+  test("connect: an old check of a pasted key is grey and says when it worked; Check again turns it green", async ({ page }) => {
+    const had = sql("SELECT service FROM connections WHERE service = 'openrouter'").length > 0;
+    expect((await page.request.post("/api/connections/openrouter/key", { data: { key: "good-key-for-the-old-check" } })).ok()).toBe(true);
+    sql("UPDATE connections SET last_ok_at = '2020-11-07T18:00:00.000Z' WHERE service = 'openrouter'");
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto("/settings/connections");
+    const card = page.locator(".card", { has: page.getByRole("heading", { name: "OpenRouter", exact: true }) });
+    const pill = card.locator(".status-pill");
+    await expect(pill).toHaveText("Connected · Worked when last checked · Nov 7, 2020. Press “Check again”.");
+    await expect(pill.getByRole("img", { name: "Worked when last checked" })).toHaveAttribute("data-light", "grey");
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= 320)).toBe(true);
+    await card.getByRole("button", { name: "Check again" }).click();
+    await expect(pill).toHaveText("Connected · checked just now");
+    await expect(pill.getByRole("img", { name: "Working" })).toHaveAttribute("data-light", "green");
+    if (!had) sql("DELETE FROM connections WHERE service = 'openrouter'; DELETE FROM health WHERE name = 'openrouter'");
+  });
 });
 
 test.describe("public", () => {

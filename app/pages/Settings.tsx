@@ -6,7 +6,7 @@ import type { HealthItem, SettingsShape } from "@shared/types";
 import type { PostsSummary } from "@shared/posts";
 import { get, patch, post } from "../lib/api";
 import { ago, fmtDate } from "../lib/format";
-import { foldHealth } from "../lib/health";
+import { foldHealth, STALE_WORD } from "../lib/health";
 import { Card, Dot, Empty, HelpButton, PageHead, Skeleton, Stepper, Switch, useLoad, useToast } from "../components/ui";
 import { useApp } from "../state";
 import { PLATFORMS, PLATFORM_LABEL } from "@shared/constants";
@@ -303,10 +303,9 @@ export function Settings() {
 }
 
 // ---------- Health (section 11): every light, plain names, a How to fix link on anything not green.
-// The labels and the fold live in app/lib/health.ts, shared with Home's card.
+// The labels and the fold live in shared/health.ts, shared with Home's card and Connect.
 
 const LIGHT_WORD: Record<HealthItem["light"], string> = { green: "Working", yellow: "Needs a look", red: "Not working", grey: "Not set up" };
-const STALE_WORD = "Worked when last checked";
 
 function HealthSection({ health, onChange }: { health: HealthItem[] | null; onChange: (rows: HealthItem[]) => void }) {
   const toast = useToast();

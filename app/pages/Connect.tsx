@@ -11,7 +11,8 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { ConnectionView } from "@shared/types";
 import { get, post } from "../lib/api";
-import { ago } from "../lib/format";
+import { ago, fmtDate } from "../lib/format";
+import { isOldCheck, STALE_WORD } from "../lib/health";
 import {
   Card,
   Dot,
@@ -419,12 +420,19 @@ function Section({
   );
 }
 
-function StatusPill({ conn }: { conn: ConnectionView | null }) {
+export function StatusPill({ conn }: { conn: ConnectionView | null }) {
   const status = conn?.status ?? "missing";
-  const light = status === "ok" ? "green" : status === "error" ? "red" : "grey";
+  // Same rule as the Health lights: an old check of a pasted key is not "Working".
+  const old = conn?.status === "ok" && conn.last_ok_at && isOldCheck(conn.service, conn.last_ok_at) ? conn.last_ok_at : null;
+  const light = old ? "grey" : status === "ok" ? "green" : status === "error" ? "red" : "grey";
+  const checked = old
+    ? ` · ${STALE_WORD} · ${fmtDate(old)}. Press “Check again”.`
+    : conn?.last_ok_at
+      ? ` · checked ${ago(conn.last_ok_at)}`
+      : "";
   const text =
     status === "ok"
-      ? `${conn?.meta.host ? "Connected for you" : "Connected"}${conn?.last_ok_at ? ` · checked ${ago(conn.last_ok_at)}` : ""}`
+      ? `${conn?.meta.host ? "Connected for you" : "Connected"}${checked}`
       : status === "error"
         ? (conn?.last_error ?? "Needs you")
         : status === "disconnected"
@@ -432,7 +440,7 @@ function StatusPill({ conn }: { conn: ConnectionView | null }) {
           : "Not connected";
   return (
     <span className="row status-pill">
-      <Dot light={light} />
+      <Dot light={light} words={old ? STALE_WORD : undefined} />
       {text}
     </span>
   );
