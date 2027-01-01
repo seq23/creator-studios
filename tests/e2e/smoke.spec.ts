@@ -216,6 +216,23 @@ test.describe("home and dump", () => {
     expect((await page.request.post("/api/connections/buffer/key", { data: { key: "good-key-ig-missing" } })).ok()).toBe(true);
     for (const r of before) sql(`UPDATE health SET light = '${r.light}' WHERE name = '${r.name.replace(/'/g, "''")}'`);
   });
+
+  test("settings: an old green from a pasted key says when it worked, not Working", async ({ page }) => {
+    const before = sql<{ light: string; note: string; checked_at: string }>("SELECT light, note, checked_at FROM health WHERE name = 'openrouter'")[0];
+    sql("INSERT INTO health (name, light, note, checked_at) VALUES ('openrouter', 'green', 'Connected', '2020-11-07T18:00:00.000Z') ON CONFLICT(name) DO UPDATE SET light = 'green', note = 'Connected', fix_guide = NULL, checked_at = excluded.checked_at");
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto("/settings");
+    const row = page.locator('[data-health="openrouter"]');
+    await expect(row).toContainText("Worked when last checked · Nov 7, 2020. Press “Check everything now” to check again.");
+    await expect(row).not.toContainText("Working");
+    await expect(row.getByRole("img", { name: "Worked when last checked" })).toHaveAttribute("data-light", "grey");
+    // neutral: the words take the line's own colour, and the longer line fits a 320 px phone
+    const color = (css: string) => row.locator(css).evaluate((el) => getComputedStyle(el).color);
+    expect(await color(".light-word")).toBe(await color(".meta"));
+    expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= 320)).toBe(true);
+    if (before) sql(`UPDATE health SET light = '${before.light}', note = '${before.note.replace(/'/g, "''")}', checked_at = '${before.checked_at}' WHERE name = 'openrouter'`);
+    else sql("DELETE FROM health WHERE name = 'openrouter'");
+  });
 });
 
 test.describe("public", () => {

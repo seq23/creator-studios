@@ -150,8 +150,8 @@ export function Stat({ label, value, sub, meter, children }: { label: string; va
 const LIGHT_WORDS: Record<Light, string> = { green: "Working", yellow: "Needs a look", red: "Not working", grey: "Not set up" };
 
 /** A health light. The colour is never the only signal: the name says it in words. */
-export function Dot({ light }: { light: Light }) {
-  return <span className={`dot ${light}`} role="img" data-light={light} aria-label={LIGHT_WORDS[light]} />;
+export function Dot({ light, words }: { light: Light; words?: string }) {
+  return <span className={`dot ${light}`} role="img" data-light={light} aria-label={words ?? LIGHT_WORDS[light]} />;
 }
 
 /** An empty state always says what to do next, with a link to do it. */

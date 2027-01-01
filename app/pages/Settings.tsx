@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import type { HealthItem, SettingsShape } from "@shared/types";
 import type { PostsSummary } from "@shared/posts";
 import { get, patch, post } from "../lib/api";
-import { ago } from "../lib/format";
+import { ago, fmtDate } from "../lib/format";
 import { foldHealth } from "../lib/health";
 import { Card, Dot, Empty, HelpButton, PageHead, Skeleton, Stepper, Switch, useLoad, useToast } from "../components/ui";
 import { useApp } from "../state";
@@ -306,6 +306,7 @@ export function Settings() {
 // The labels and the fold live in app/lib/health.ts, shared with Home's card.
 
 const LIGHT_WORD: Record<HealthItem["light"], string> = { green: "Working", yellow: "Needs a look", red: "Not working", grey: "Not set up" };
+const STALE_WORD = "Worked when last checked";
 
 function HealthSection({ health, onChange }: { health: HealthItem[] | null; onChange: (rows: HealthItem[]) => void }) {
   const toast = useToast();
@@ -343,11 +344,12 @@ function HealthSection({ health, onChange }: { health: HealthItem[] | null; onCh
           <div className="list">
             {rows.map((h) => (
               <div key={h.name} className="list-row" data-health={h.name}>
-                <Dot light={h.light} />
+                <Dot light={h.light} words={h.stale ? STALE_WORD : undefined} />
                 <div className="grow">
                   <div className="title">{h.label}</div>
                   <div className="meta">
-                    <span className={`light-word ${h.light}`} aria-hidden="true">{LIGHT_WORD[h.light]}</span> · {h.note} · checked {ago(h.checked_at)}
+                    <span className={`light-word ${h.light}`} aria-hidden="true">{h.stale ? STALE_WORD : LIGHT_WORD[h.light]}</span> ·{" "}
+                    {h.stale ? `${fmtDate(h.checked_at)}. Press “Check everything now” to check again.` : `${h.note} · checked ${ago(h.checked_at)}`}
                   </div>
                 </div>
                 {h.fix_guide && h.light !== "green" ? (

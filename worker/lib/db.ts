@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { currentRows } from "@shared/health";
 import { newId, nowIso } from "./ids";
 
 /** Read one JSON setting with a typed default. */
@@ -43,7 +44,7 @@ export async function listHealth(db: D1Database) {
     fix_guide: string | null;
     checked_at: string;
   }>();
-  return results;
+  return currentRows(results);
 }
 
 export function parseJson<T>(s: string | null | undefined, fallback: T): T {

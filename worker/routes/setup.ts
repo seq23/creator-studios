@@ -14,6 +14,7 @@ import { log } from "../lib/log";
 import { hasEnvKey } from "../lib/practice";
 import { checkGithubRunner, checkGoogleApp, checkHuggingFace, checkHiggsfield, checkMetaApp, checkResend, checkYouTubeKey, type KeyCheck } from "../services/keychecks";
 import { CHECKS, writeServiceHealth } from "./connections";
+import { lightName } from "@shared/health";
 import { getFacebook } from "../services/facebook";
 import { getPinterest } from "../services/pinterest";
 import { SETUP_STEPS, setupStep, type SetupServiceId, type SetupStatus, type SetupView } from "@shared/setup";
@@ -154,7 +155,7 @@ setup.post("/:service/remove", requireOwner, async (c) => {
   const id = stepOr404(c.req.param("service"));
   if (!id) return fail(c, 404, "Unknown setup step.");
   await disconnect(c.env, id as Service);
-  await setHealth(c.env.DB, LIGHT[id] ?? id, "grey", "Practice mode", setupStep(id)!.guide);
+  await setHealth(c.env.DB, LIGHT[id] ?? lightName(id), "grey", "Practice mode", setupStep(id)!.guide);
   await recordEvent(c.env.DB, "setup.removed", id, {}, c.get("user").email);
   return c.json({ ok: true });
 });
