@@ -19,8 +19,11 @@ function nextDays(today: string, n: number): string[] {
   return Array.from({ length: n }, (_, i) => new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10));
 }
 
+/** The toast after a tap: fixed words, or the ones the server sent back. */
+type Said = string | ((done: unknown) => string);
+
 /** A send Buffer never answered: what Buffer has at its time, and her word on it. */
-function HeldSend({ p, tz, busy, run }: { p: PostItem; tz: string; busy: boolean; run: (fn: () => Promise<unknown>, ok: string, stay?: boolean) => Promise<void> }) {
+function HeldSend({ p, tz, busy, run }: { p: PostItem; tz: string; busy: boolean; run: (fn: () => Promise<unknown>, ok: Said, stay?: boolean) => Promise<void> }) {
   const toast = useToast();
   const [look, setLook] = useState<BufferLook | null>(null);
   const [looking, setLooking] = useState(false);
@@ -44,8 +47,8 @@ function HeldSend({ p, tz, busy, run }: { p: PostItem; tz: string; busy: boolean
       disabled={busy || looking}
       onClick={() =>
         run(
-          () => post(`/api/posts/item/${p.id}/not-mine`, { seen: look?.result === "other" ? look.posts.map((x) => x.id) : [] }),
-          off ? "Cleared. Nothing was sent." : p.source === "clip" ? "Done. We send it again on the next hourly check." : "Planned again. Its new time is on this screen.",
+          () => post<{ said: string }>(`/api/posts/item/${p.id}/not-mine`, { seen: look?.result === "other" ? look.posts.map((x) => x.id) : [] }),
+          off ? "Cleared. Nothing was sent." : (r) => (r as { said: string }).said,
           true,
         )
       }
@@ -138,11 +141,11 @@ export function PostSheet({ id, tz, today, others, onClose, onChanged, redo }: {
   const picked = day || (current >= today ? current : today);
 
   /** Run one change; `stay` keeps the sheet open on the fresh post (a caption, a move). */
-  async function run(fn: () => Promise<unknown>, ok: string, stay = false) {
+  async function run(fn: () => Promise<unknown>, ok: Said, stay = false) {
     setBusy(true);
     try {
-      await fn();
-      toast.ok(ok);
+      const done = await fn();
+      toast.ok(typeof ok === "function" ? ok(done) : ok);
       onChanged();
       if (stay) item.reload();
       else onClose();

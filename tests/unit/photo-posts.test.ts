@@ -699,7 +699,7 @@ describe("a photo post Buffer never answered", () => {
     vi.restoreAllMocks();
   });
 
-  it("with other words in Buffer: her 'not mine' plans it again and it goes out", async () => {
+  it.each([true, false])("with other words in Buffer, photo posts on=%s: her 'not mine' plans it again, or puts it in Review, and says which", async (on) => {
     await readyPack();
     const tiktok = posts().find((p) => p.platform === "tiktok")!;
     raw.prepare("UPDATE social_posts SET status = 'skipped' WHERE id <> ?").run(tiktok.id);
@@ -714,8 +714,12 @@ describe("a photo post Buffer never answered", () => {
     expect(await (await req("GET", `/api/posts/item/${tiktok.id}`)).json()).toMatchObject({ held: true });
     const look = (await (await req("GET", `/api/posts/item/${tiktok.id}/buffer`)).json()) as { result: string; posts: { id: string }[] };
     expect(look.result).toBe("other");
-    expect((await req("POST", `/api/posts/item/${tiktok.id}/not-mine`, { seen: look.posts.map((p) => p.id) })).status).toBe(200);
-    expect(row()).toMatchObject({ status: "scheduled", create_unanswered: null });
+    if (!on) env = { ...env, PHOTO_POSTS: undefined } as Env;
+    const answer = await req("POST", `/api/posts/item/${tiktok.id}/not-mine`, { seen: look.posts.map((p) => p.id) });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toMatchObject({ said: expect.stringMatching(on ? /Planned again/ : /Review/) });
+    expect(row()).toMatchObject({ status: on ? "scheduled" : "waiting", create_unanswered: null });
+    if (!on) return void vi.restoreAllMocks();
     await tick(Date.parse(row().scheduled_at) - 3_600_000);
     await tick(Date.parse(row().scheduled_at) + 60_000);
     expect(made).toHaveBeenCalledTimes(2);

@@ -23,7 +23,7 @@ import { redoNow } from "../lib/redoNow";
 import { cleanRedoParts } from "@shared/redoNow";
 import { replaceWords, retag, type RetagMode } from "@shared/retag";
 import { isFinalCaption } from "@shared/postText";
-import { editCaption, movePost, retryPhoto, skipPost } from "../lib/photoPosts";
+import { editCaption, movePost, photoConfig, retryPhoto, skipPost } from "../lib/photoPosts";
 import { clipWeekLimits, postItem, postsList, readSummary } from "../lib/postsList";
 import type { FillResult, FillState } from "@shared/posts";
 import { readSettings } from "./settings";
@@ -293,7 +293,14 @@ posts.post("/item/:id/not-mine", async (c) => {
   if (!done.meta.changes) return fail(c, 409, NOT_HELD);
   if (row.source === "photo") await retryPhoto(c.env, id);
   await recordEvent(c.env.DB, "post.not_mine", id, { looked_at: look.result === "other" ? look.posts.map((p) => p.id) : [] }, c.get("user").email);
-  return c.json({ ok: true });
+  // What happens to it now, in words that stay true with posting paused, Buffer full or photo posts off.
+  const said =
+    row.source === "clip"
+      ? "Done. It goes out on its own once posting is on and Buffer has room."
+      : photoConfig(c.env).on
+        ? "Planned again. Its new time is on this screen."
+        : "Done. It is in Review, waiting for your OK.";
+  return c.json({ ok: true, said });
 });
 
 /**

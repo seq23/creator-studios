@@ -673,7 +673,10 @@ describe("a send Buffer never answered", () => {
     expect(look).toMatchObject({ result: "other", posts: [{ text: expect.stringMatching(/\(changed\)$/) }] });
     expect(await notMine([])).toBe(409);
     expect(marker().m).not.toBeNull();
-    expect(await notMine(look.posts!.map((p) => p.id))).toBe(200);
+    const answer = await call("POST", "/api/posts/item/pst_a/not-mine", { seen: look.posts!.map((p) => p.id) });
+    expect(answer.status).toBe(200);
+    // She is told it waits on posting being on and on room in Buffer, never just "the next check".
+    expect(await answer.json()).toMatchObject({ said: expect.stringMatching(/posting is on.*room/) });
     expect(marker().m).toBeNull();
     await run();
     await run();
