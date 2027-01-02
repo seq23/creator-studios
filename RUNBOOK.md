@@ -147,6 +147,27 @@ cat "${CS_SECRETS_DIR:-$HOME/.config/creator-studios/secrets}/PLATFORM_RESEND_AP
   | (read -r K; curl -s "https://api.resend.com/emails/<provider_id>" -H "Authorization: Bearer $K") | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("last_event"), d.get("created_at"))'
 ```
 
+### Prove an engine render (it runs on GitHub, not in a Mac log folder)
+
+Engine renders run in `.github/workflows/engine-render.yml`, so GitHub's run record is the proof.
+A log folder on the Mac (`~/Work/tasks/logs`) is not: finding nothing there says nothing.
+
+```bash
+# successful renders of the exact merge commit: expect 1 or more
+gh run list --repo seq23/creator-studios --workflow engine-render.yml --branch main \
+  --commit <full merge sha> --status success --limit 50 --json databaseId --jq length
+# 0 may mean the render ran on a later commit: list recent runs, then confirm the merge is in that headSha
+gh run list --repo seq23/creator-studios --workflow engine-render.yml --branch main \
+  --status success --json databaseId,headSha,createdAt
+git fetch origin && git merge-base --is-ancestor <merge sha> <headSha> && echo included
+# which pieces that run drew
+gh run view <run id> --repo seq23/creator-studios --log | grep -E "ONLY:|✓|OUTPUT [0-9]"
+```
+
+The log names the pieces, not the setting values. To see those, download the run's sheets (kept 3
+days): `gh run download <run id> --repo seq23/creator-studios -n engine-sheets-<plan>`. A render run
+by hand on the Mac (`engine/README.md`) leaves no run record; its files are in `ENGINE_OUT`.
+
 ## Secrets per studio
 
 | Name | Where from | Studios |
